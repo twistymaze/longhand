@@ -343,8 +343,7 @@ pub fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     #[cfg(not(windows))]
     let icon = TRAY_ICON;
     let mut builder = TrayIconBuilder::with_id("main")
-        .icon(Image::from_bytes(icon)?)
-        .icon_as_template(true)
+        .icon_templated(Image::from_bytes(icon)?)
         .tooltip("Longhand")
         .menu(&menu);
 
