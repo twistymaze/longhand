@@ -1066,7 +1066,7 @@ DEALINGS IN THE SOFTWARE.
 ------------------------------------------------------------------------
 
 dpi 0.1.2
-tao 0.37.2
+tao 0.38.0
 
 Apache License
                            Version 2.0, January 2004
@@ -1460,7 +1460,7 @@ third-party/chromium/LICENSE.
 
 ------------------------------------------------------------------------
 
-dom_query 0.28.0
+dom_query 0.30.0
     Copyright (c) 2023 Mykola Humanov
 
 MIT License
@@ -1504,7 +1504,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ------------------------------------------------------------------------
 
-cssparser 0.37.0
+cssparser 0.38.0
 cssparser-macros 0.7.1
 dtoa-short 0.3.5
 symphonia 0.6.1
@@ -1894,7 +1894,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
 ------------------------------------------------------------------------
 
 option-ext 0.2.0
-selectors 0.38.0
+selectors 0.41.0
 
 Mozilla Public License Version 2.0
 ==================================
@@ -2326,9 +2326,9 @@ auto-launch 0.6.0
     Copyright (c) 2022 zzzgydi
 base64 0.23.1
     Copyright (c) 2025 Alice Maz, Marshall Pierce
-bit-set 0.8.0
+bit-set 0.11.1
     Copyright (c) 2023 The Rust Project Developers
-bit-vec 0.8.0
+bit-vec 0.10.2
     Copyright (c) 2023 The Rust Project Developers
 bitflags 2.13.2
     Copyright (c) 2014 The Rust Project Developers
@@ -2346,8 +2346,8 @@ byteorder-lite 0.1.0
 bytes 1.12.2
     Copyright (c) 2018 Carl Lerche
 camino 1.2.6
-cargo-platform 0.1.9
-cargo_metadata 0.19.2
+cargo-platform 0.3.3
+cargo_metadata 0.23.1
 cfb 0.14.0
     Copyright (c) 2017 Matthew D. Steele
 cfg-if 1.0.5
@@ -2355,7 +2355,7 @@ cfg-if 1.0.5
 chrono 0.4.45
 const-oid 0.10.2
     Copyright (c) 2020-2026 The RustCrypto Project Developers
-cookie 0.18.2
+cookie 0.18.3
     Copyright (c) 2014 Alex Crichton
     Copyright (c) 2017 Sergio Benitez
 cpufeatures 0.2.17
@@ -2482,7 +2482,7 @@ hashbrown 0.17.1
     Copyright (c) 2016 Amanieu d'Antras
 heck 0.5.0
     Copyright (c) 2015 The Rust Project Developers
-html5ever 0.39.0
+html5ever 0.40.1
     Copyright (c) 2014 The html5ever Project Developers
 http 1.5.0
     Copyright (c) 2017 http-rs authors
@@ -2519,9 +2519,9 @@ infer 0.22.0
 ipnet 2.12.2
     Copyright 2017 Juniper Networks, Inc.
 itoa 1.0.19
-json-patch 4.2.0
+json-patch 5.0.0
     Copyright (c) 2017 Ivan Dubrov
-jsonptr 0.7.1
+jsonptr 0.8.2
     Copyright (c) 2022 Chance Dinkins
 keepawake 0.6.1
     Copyright (c) 2022 Segev Finer
@@ -2544,7 +2544,7 @@ lock_api 0.4.14
     Copyright (c) 2016 The Rust Project Developers
 log 0.4.35
     Copyright (c) 2014 The Rust Project Developers
-markup5ever 0.39.0
+markup5ever 0.40.0
     Copyright (c) 2014 The html5ever Project Developers
 memchr 2.8.3
     Copyright (c) 2015 Andrew Gallant
@@ -2565,7 +2565,7 @@ miniz_oxide 0.9.1
     Copyright 2013-2014 RAD Game Tools and Valve Software
 mio 1.2.5
     Copyright (c) 2014 Carl Lerche and other MIO contributors
-muda 0.20.0
+muda 0.22.2
     Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
 native-tls 0.2.18
     Copyright (c) 2016 The rust-native-tls Developers
@@ -2609,13 +2609,13 @@ parking_lot_core 0.9.12
 paste 1.0.15
 percent-encoding 2.3.2
     Copyright (c) 2013-2025 The rust-url developers
-phf 0.13.1
+phf 0.14.0
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-phf_generator 0.13.1
+phf_generator 0.14.0
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-phf_macros 0.13.1
+phf_macros 0.14.0
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-phf_shared 0.13.1
+phf_shared 0.14.0
     Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
 pin-project 1.2.0
 pin-project-internal 1.2.0
@@ -2663,7 +2663,7 @@ regex-syntax 0.8.12
     Copyright (c) 2014 The Rust Project Developers
 reqwest 0.13.5
     Copyright (c) 2016-2026 Sean McArthur
-rfd 0.17.2
+rfd 0.18.0
     Copyright (c) 2020 Bilal Elmoussaoui
     Copyright (c) 2022 Bartłomiej Maryńczak
 rig-agent 0.47.0
@@ -2718,7 +2718,7 @@ serialize-to-javascript 0.1.2
     Copyright (c) 2021 Chip Reed
 serialize-to-javascript-impl 0.1.2
     Copyright (c) 2021 Chip Reed
-servo_arc 0.4.3
+servo_arc 0.5.0
 sha2 0.10.9
     Copyright (c) 2006-2009 Graydon Hoare
     Copyright (c) 2009-2013 Mozilla Foundation
@@ -2747,7 +2747,7 @@ stable_deref_trait 1.2.1
     Copyright (c) 2017 Robert Grosse
 strength_reduce 0.2.4
     Copyright (c) 2015 The RustFFT Developers
-string_cache 0.9.0
+string_cache 0.11.0
     Copyright (c) 2012-2013 Mozilla Foundation
 strsim 0.11.1
     Copyright (c) 2015 Danny Guo
@@ -2756,17 +2756,17 @@ syn 2.0.119
 syn 3.0.10
 synstructure 0.14.0
     Copyright 2016 Nika Layzell
-tauri 2.12.5
+tauri 2.13.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
-tauri-codegen 2.7.4
+tauri-codegen 2.8.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
-tauri-macros 2.7.4
+tauri-macros 2.8.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
 tauri-plugin-autostart 2.7.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
-tauri-plugin-dialog 2.8.4
+tauri-plugin-dialog 2.9.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
-tauri-plugin-fs 2.7.1
+tauri-plugin-fs 2.8.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
 tauri-plugin-global-shortcut 2.4.1
     Copyright (c) 2017 - Present Tauri Apps Contributors
@@ -2784,15 +2784,15 @@ tauri-plugin-store 2.5.1
     Copyright (c) 2017 - Present Tauri Apps Contributors
 tauri-plugin-updater 2.14.1
     Copyright (c) 2017 - Present Tauri Apps Contributors
-tauri-plugin-window-state 2.5.0
+tauri-plugin-window-state 2.5.1
     Copyright (c) 2017 - Present Tauri Apps Contributors
-tauri-runtime 2.12.2
+tauri-runtime 2.13.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
-tauri-runtime-wry 2.12.3
+tauri-runtime-wry 2.13.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
 tauri-specta 2.0.0-rc.21
 tauri-specta-macros 2.0.0-rc.16
-tauri-utils 2.10.2
+tauri-utils 2.11.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
 tauri-winrt-notification 0.8.1
     Copyright (c) 2017 - Present Tauri Apps Contributors
@@ -2860,7 +2860,7 @@ transpose 0.2.3
     Copyright (c) 2022 The transpose Developers
 trash 5.3.0
     Copyright 2019 Artúr Barnabás Kovács
-tray-icon 0.25.1
+tray-icon 0.27.0
     Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
 try-lock 0.2.5
     Copyright (c) 2016 Alex Crichton
@@ -2894,7 +2894,7 @@ wasapi 0.26.0
     Copyright (c) 2020 Henrik Enquist
 web-time 1.1.0
     Copyright (c) 2023 dAxpeDDa
-web_atoms 0.2.6
+web_atoms 0.3.0
     Copyright (c) 2014 The html5ever Project Developers
 webview2-com 0.39.1
 webview2-com-macros 0.8.1
@@ -2926,9 +2926,9 @@ windows-version 0.1.7
 windows_x86_64_msvc 0.52.6
 windows_x86_64_msvc 0.53.1
 winnow 1.0.5
-winreg 0.55.0
+winreg 0.56.0
     Copyright (c) 2015 Igor Shaula
-wry 0.57.1
+wry 0.58.2
     Copyright (c) 2020-2023 Ngo Iok Ui & Tauri Programme within The Commons Conservancy
 zerocopy 0.8.63
     Copyright 2023 The Fuchsia Authors
@@ -3300,7 +3300,7 @@ Interface packages
 
 ------------------------------------------------------------------------
 
-@tauri-apps/api 2.12.4
+@tauri-apps/api 2.13.0
 @tauri-apps/plugin-opener 2.7.3
     Copyright (c) 2017 - Present Tauri Apps Contributors
 

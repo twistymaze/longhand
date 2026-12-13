@@ -14,16 +14,16 @@ name = "longhand_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.7.3", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
-tauri = { version = "2.12.5", features = ["tray-icon", "image-png", "macos-private-api"] }
-tauri-plugin-dialog = "2.8"
+tauri = { version = "2.13.0", features = ["tray-icon", "image-png", "macos-private-api"] }
+tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7"
 tauri-plugin-log = "2.10"
 tauri-plugin-notification = "=2.7.0"
 tauri-plugin-store = "2.5"
-tauri-plugin-window-state = "2.5"
+tauri-plugin-window-state = "2.5.1"
 # Compiles to a no-op off macOS; registered everywhere so one capability file
 # resolves on every platform (as Handy does).
 tauri-plugin-macos-permissions = "2.3.0"
@@ -37,7 +37,7 @@ log.workspace = true
 sha2 = "0.10"
 # The startup alerts (src/startup.rs). The same declaration as
 # tauri-plugin-dialog, so no new crate enters Cargo.lock (KTD6).
-rfd = { version = "0.17", default-features = false, features = ["common-controls-v6"] }
+rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }
 # The log file path for the alert after a build error (src/startup.rs).
 # tauri uses the same crate for its paths.
 dirs = "7"
@@ -121,7 +121,7 @@ tauri-plugin-autostart = "=2.7.0"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "UI_Notifications", "Data_Xml_Dom"] }
 # Reads the Windows text size, so the recording widget window grows with it
 # (src/widget.rs), as in Handy. The version that Cargo.lock already has.
-winreg = "0.55"
+winreg = "0.56"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-global-shortcut = "=2.4.1"
