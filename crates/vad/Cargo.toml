@@ -7,7 +7,7 @@ publish.workspace = true
 
 [dependencies]
 anyhow = "1"
-earshot = "1.2.2"
+earshot = "2.0.0"
 
 [dev-dependencies]
 hound = "3.5.1"
