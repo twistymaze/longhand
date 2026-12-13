@@ -18,7 +18,7 @@ Borrowed material in this crate, one record per file (R27). `silero.rs` is not t
 - Source paths: `src-tauri/src/audio_toolkit/vad/earshot.rs`
 - Copyright: Copyright (c) 2025 CJ Pais
 - Licence: MIT, licences/sources/Handy-MIT.txt
-- Status: copied
+- Status: modified — earshot 2.0 API (`predict` returns a `Score`); the clamp buffer is removed because earshot 2 clamps when it converts f32 to i16
 
 ## `src/smoothed.rs`
 

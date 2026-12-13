@@ -2428,7 +2428,7 @@ displaydoc 0.2.7
 dpi 0.1.2
 dtoa 1.0.11
 dyn-clone 1.0.20
-earshot 1.2.2
+earshot 2.0.0
 embed_plist 1.2.2
     Copyright (c) 2020 Nikolai Vazquez
 equivalent 1.0.3
