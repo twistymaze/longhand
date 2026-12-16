@@ -4,11 +4,15 @@ Read the applicable section before manual tests, validation, pushes, or cleanup.
 
 ## Manual tests
 
-At a manual test step, make a signed build immediately:
+At a manual test step, make a signed macOS build immediately:
 
 ```sh
 npm run tauri -- build --bundles app
 ```
+
+Build only the macOS bundle unless the user asks for Windows test steps in that session.
+
+When the user reports an app defect from testing, build a signed non-notarized bundle (without `APPLE_API_*` variables) and wait for the user to verify the fix before committing or pushing.
 
 Test microphone and Keychain behaviour from this bundle. An unsigned `tauri dev` binary attributes microphone requests to the launching terminal.
 
@@ -41,19 +45,24 @@ Code that is not on `main` has no Windows installer from CI. Give the PowerShell
 
 The installer is signed. A file copied with `scp` has no Mark of the Web, so SmartScreen does not check it.
 
+In PowerShell (`pwsh`), quote `--` as `'--'` when passing flags through npm (for example `npm run tauri '--' build --bundles nsis`). Unquoted `--` is removed by PowerShell before `npm.ps1` sees it, which fails with `EUNKNOWNCONFIG`.
+
 ## Checks and CI
 
 The JavaScript tools are Node (`^24.15.0` or `^26`) and npm 12.2 or later. `devEngines` in `package.json` sets these versions. An older npm stops with `EBADDEVENGINES`. No Node release includes npm 12, so install it with `npm install --global npm@12`. In a new worktree, run `npm ci`. Do not copy `node_modules` from another checkout.
 
 Run local checks, including:
 
+- `cargo fmt --all --check`: run before every push. CI runs `rustfmt` first and skips all later steps when formatting fails.
 - `npm run typecheck`: type-checks the app and the scripts (`tsconfig.scripts.json`).
-- `npm test`: runs the frontend tests with Vitest. To run one file, use `npx vitest run src/<path>.test.ts`.
+- `npm test`: runs the frontend tests with Vitest. To run one file, use `npx vitest run src/<path>.test.ts`. Longhand has no JS formatter; do not run `npx prettier`. Match the surrounding style by hand.
 - `npm run test:scripts`: runs the script tests with `node --test`. To run one file, use `node --test scripts/<name>.test.ts`. Run each script with `node scripts/<name>.ts`.
 - `scripts/check-windows.sh`: lints for Windows from macOS in seconds, except crates that build C or C++.
 - `node scripts/check-timing.ts`: finds short real-time limits in tests.
-- `node scripts/check-rules.ts`, after the commit: checks the rule ledger in `rules/` and proves that each check still fails on its negative example. It needs a clean tree. `rules/README.md` describes the ledger.
+- `node scripts/check-rules.ts`, after the commit: checks the rule ledger in `rules/` and proves that each check still fails on its negative example. It needs a clean tree. Run it alone, never while a `cargo` build or test runs, because it temporarily modifies source files to test negative examples. `rules/README.md` describes the ledger.
 - `scripts/check-licences.sh`: requires cargo-about 0.9.2. Fails if the stored full licence list in `licences/generated/` does not match dependencies. Run it after each change that adds or removes a dependency, and commit the files that it writes. It runs `npm ci` first, so `js-packages.json` gets the versions in `package-lock.json`. CI runs the full check only when a licence input changed (`scripts/licence-inputs-changed.sh` names them); otherwise it compares only `js-packages.json`.
+
+During implementation, scope tests per unit: run the new tests first to see them fail, make the change, and run only the new and related crate tests (`cargo test -p <crate>`). Run the full workspace test suite and `clippy` once before the push or PR. Do not add extra `TZ=UTC` runs; time tests must compare parsed `chrono` times, never RFC 3339 text, and CI runs the full suite at UTC.
 
 Dependency rules that apply to each change:
 
@@ -72,7 +81,15 @@ When you must have a younger version, for example for a security fix:
 1. For a direct dependency, run `npm install <name>@<version> --package-lock-only --ignore-scripts --min-release-age-exclude=<name>`.
 2. For a transitive dependency, first add an `overrides` entry for that exact version to `package.json`. Then run the same command.
 3. The exclusion removes the age limit for that package completely. Accept the result only when `package-lock.json` has the exact fixing version. If it has a different version, do not use the result.
-4. Add the version to `min-age-exceptions.toml` with a reason, and remove the entry again after 7 days.
+4. Add the version to `min-age-exceptions.toml` with a reason and a removal date (after checking OSV via `https://api.osv.dev/v1/query`), and remove the entry again after 7 days.
+
+To check dependency ages locally before a push (including transitive crates in `Cargo.lock`), run `main`'s script against the worktree:
+
+```sh
+git archive -o /tmp/longhand-base.tar origin/main
+mkdir -p /tmp/longhand-base && tar -xf /tmp/longhand-base.tar -C /tmp/longhand-base
+(cd /tmp/longhand-base && node scripts/check-dependency-age.ts . <worktree-path>)
+```
 
 ### Install scripts
 
@@ -93,7 +110,11 @@ The repository variables `MACOS_RUNNER` and `WINDOWS_RUNNER` select the runner o
 
 The Markdown files of the agent skill in `plugins/` match the docs pattern of the `main` push filter, so a push to `main` that changes only them runs no CI. They are not docs for the PR rule: each change to `plugins/` goes through a PR, and CI runs on each PR. Agents install the plugin from `main`, so a change there reaches users with no release.
 
-Docs-only changes need no PR. Commit and push them directly on `main`; CI costs more than it checks for these changes. This includes plans, ideas, solutions, `CONCEPTS.md`, and agent guidance.
+Docs-only changes need no PR. Commit and push them directly on `main`; CI costs more than it checks for these changes. This includes plans, ideas, solutions, `CONCEPTS.md`, and agent guidance. Never commit docs-only files to an open PR branch: the `pull_request` trigger has no docs filter and reruns full PR CI.
+
+Every `uses:` in `.github/workflows/` and `.github/actions/` must pin to a full 40-character commit SHA with the tag in a comment (`owner/action@<sha> # vN`). Resolve a tag with `gh api repos/<owner>/<action>/commits/<tag> --jq .sha`. Local composite actions (`./.github/actions/...`) are exempt.
+
+Pass `-R twistymaze/longhand` to `gh` commands (and `--base main --head <branch>` to `gh pr create`), because `origin` can point to a redirecting URL. To read a finished CI job's log while other jobs in the same run are still active, use `gh api --allow-escape-sequences repos/twistymaze/longhand/actions/jobs/<job-id>/logs`.
 
 The `main` ruleset requires the checks `Checks (macos-latest)`, `Checks (windows-latest)`, `cargo deny` and `PR title`. It does not require that a PR branch is up to date with `main`. This setting was on from 2026-10-24 to 2026-10-28, and the maintainer turned it off: docs-only pushes to `main` are frequent and do not make a PR unsafe to merge, and each branch update starts the slow Windows checks again. [Before a PR](#before-a-pr) rebases a branch when `main` has new code changes.
 
@@ -113,6 +134,11 @@ Other worktrees often merge into `main` while a branch is in progress. Immediate
 4. Use `git grep` to find each identifier that the branch removed or renamed. New code on `main` can use a removed name without a conflict.
 5. Read the new code on `main` in the areas that the branch changed. Find text or logic that the change of the branch made incorrect.
 6. Run the local checks again, then create the PR. In the PR, identify the manual and real-audio results that come from before the rebase.
+
+PR title reminders (in addition to `AGENTS.md`):
+
+- A PR that starts from a bug report or `ce-debug` uses `fix`, also when the fix adds user-visible behaviour. Do not propose `feat` or ask patch/minor for it.
+- Because PRs squash-merge and auto-release from the title, name every change in the title when a PR combines more than one fix, or split unrelated changes into separate PRs.
 
 [Rebase before a PR when main moved](solutions/workflow-issues/rebase-before-pr-when-main-moved.md) records the example that caused this rule.
 

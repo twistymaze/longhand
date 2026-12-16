@@ -4,6 +4,9 @@ reference-source/
 # OS / editor
 .DS_Store
 
+# Personal local agent rules (never committed)
+AGENTS.local.md
+
 # Local scratch: Compound Engineering runs, codebase sweep runs, screenshots.
 /.context/
 
