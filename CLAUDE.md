@@ -25,6 +25,18 @@ When `ce-brainstorm` writes a plan, run `ce-doc-review` on that plan before the 
 
 Do the work directly when no skill matches, or when the task is small enough that a skill adds only steps (a simple question, one edit, one command). The rules in this file have priority over the skill when they are different.
 
+## Compound Engineering in Devin
+
+These instructions apply to Devin sessions in Longhand. They take precedence over the general skill defaults above. The Compound Engineering plugin's own contributor instructions apply only when working on that plugin.
+
+- **Plan together.** Use `ce-brainstorm` for open product questions. Ask one question at a time. Agree on scope, acceptance criteria and tests. Use `ce-plan` to fill implementation gaps. Run `ce-doc-review` before handoff. Bring unresolved product choices to the user. Wait for an instruction to implement.
+- **Take the approved plan through delivery.** Treat "go ahead with this plan" and equivalent requests as an instruction to run `lfg` on that plan through one merge-ready PR unless the user sets a narrower scope. Follow the worktree, check, commit and hands-off release rules below. Make reversible engineering decisions, give progress updates and continue. Stop for a material change to an agreed decision, a required permission, or a blocker that needs the user. Skip routine handoff menus during implementation.
+- **Review the same revision.** Run `ce-simplify-code` and `ce-code-review` as directed by `lfg`. Give separate reviewers the plan and diff in fresh contexts. Check acceptance criteria and risks specific to the change. For independent model review, follow the disclosure, read-only and private-file rules below. When Devin's serving family is unknown, use both Claude and Codex if approved routes are available. Collect their findings separately. Verify the serving families before claiming independence between reviewers. A separate session alone proves no model difference. Report missing coverage and continue with available reviewers. Verify findings, fix confirmed defects, run the affected checks again and capture lessons.
+- **Test the native app.** For macOS UI changes, include native tests and recording in the handoff. Use a macOS VM with the required testing approval. Follow the manual test instructions below and the macOS blueprint's `developer-id-local` instructions for a signed build. Exercise the changed behavior in Longhand. Browser checks alone cannot verify WKWebView or OS behavior. Identify any remaining physical device tests for the Mac Studio. A connected local shell provides no direct desktop control.
+- **Finish the PR.** Omit plugin branding. Continue with `ce-babysit-pr` through merge readiness even after the bounded `lfg` watch ends. Report the PR link, checks, native test evidence, reviewer coverage, unresolved findings and release effect. Leave the merge to the user unless explicitly instructed to merge.
+
+If a skill is unavailable, report the gap and perform the equivalent work with available tools. Keep all required checks and approvals.
+
 ## Models and host tools
 
 - Use the host's native models for normal work, including brainstorms and plans: Codex in Codex, Claude in Claude Code. Use another provider only at the user's request.
