@@ -2810,7 +2810,7 @@ time-core 0.1.9
     Copyright (c) Jacob Pratt et al.
 time-macros 0.2.32
     Copyright (c) Jacob Pratt et al.
-tokio 1.54.1
+tokio 1.54.2
     Copyright (c) Tokio Contributors
 tokio-macros 2.7.2
     Copyright (c) 2019 Yoshua Wuyts
@@ -2916,6 +2916,7 @@ windows-numerics 0.3.1
 windows-registry 0.6.1
 windows-result 0.4.1
 windows-strings 0.5.1
+windows-sys 0.52.0
 windows-sys 0.59.0
 windows-sys 0.60.2
 windows-sys 0.61.2
@@ -3125,7 +3126,7 @@ the following restrictions:
 
 ------------------------------------------------------------------------
 
-hashlink 0.12.2
+hashlink 0.12.3
 
 This work is derived in part from the `linked-hash-map` crate, Copyright (c)
 2015 The Rust Project Developers
