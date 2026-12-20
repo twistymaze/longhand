@@ -28,4 +28,8 @@ Use a signed build (the macOS blueprint's `developer-id-local` instructions) and
 
 ## Git proxy
 
-- If `prepare-nemo` cannot fetch NeMo-Speech.cpp through the Devin git proxy (Git LFS errors or HTTP 403), run it with `GIT_CONFIG_GLOBAL=/dev/null`. This bypasses the proxy.
+- The Devin git proxy refuses some public repositories with HTTP 403 (and Git LFS errors). Run the command with `GIT_CONFIG_GLOBAL=/dev/null` to bypass the proxy. This applies to `prepare-nemo` (NeMo-Speech.cpp, also in the signed build) and to `cargo deny` (the RustSec advisory database).
+
+## Windows sessions
+
+- PowerShell finds the WSL `bash`, or no `bash`. Before the script tests, put `C:\Program Files\Git\bin` first on `PATH`. When Git Bash or `gh` is not installed, say which script tests did not run; do not count them as failures of the change.
