@@ -19,7 +19,7 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "libc", "NSBitmapImageRep", "NSImage", "NSImageRep", "NSRunningApplication", "NSWorkspace"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-wasapi = "0.26.0"
+wasapi = "0.28.0"
 windows-core = "0.62"
 windows = { version = "0.62", features = [
     "Wdk_System_SystemServices",
