@@ -272,7 +272,7 @@ fn analyze(
     let segments = &note[saved..];
     let generation = generation(store, id)?;
     let mut turns = Vec::new();
-    let mut limitations = Vec::<String>::new();
+    let limitations = Vec::<String>::new();
     match route {
         Route::SeparatePyannote => {
             let analysis_scope = lock(store)
@@ -389,34 +389,7 @@ fn analyze(
             }
         }
         Route::SeparateNemo | Route::CombinedNemo => {
-            let all = ranges(dir, note)?;
-            let length = |range: &SampleRange| range.end - range.start;
-            // Epochs saved by an earlier run count before new input (KTD2).
-            let mut complete: u64 = all[..saved].iter().map(length).sum();
-            for (segment, range) in segments.iter().zip(&all[saved..]) {
-                let origin = super::nemo::grid_origin(store, id, segment)?;
-                complete += super::nemo::saved_samples(store, id, &generation, origin, *range)?;
-            }
-            speakers.plan(all.iter().map(length).sum(), complete);
-            for (segment, range) in segments.iter().zip(&all[saved..]) {
-                let result = super::nemo::run_file(
-                    store,
-                    id,
-                    spec,
-                    provider,
-                    &dir.join(crate::proc_file(&segment.audio_file)),
-                    super::nemo::grid_origin(store, id, segment)?,
-                    *range,
-                    &generation,
-                    false,
-                    control,
-                    Some(&mut *speakers),
-                )?;
-                turns.extend(result.speakers);
-                limitations.extend(result.coverage_limitations);
-            }
-            // Persistence gives no fraction (KTD3).
-            speakers.unmeasured();
+            return Err(failed("legacy recognition route is not supported"));
         }
         _ => return Err(failed("this route does not use separate speaker analysis")),
     }
@@ -507,7 +480,7 @@ fn transcribe_route(
     };
     if matches!(
         route,
-        Route::Off | Route::SeparateNemo | Route::SeparateTranscribe | Route::SeparatePyannote
+        Route::Off | Route::SeparateTranscribe | Route::SeparatePyannote
     ) {
         // Reuse successful live text and the established ordered gap-fill
         // contract. The fresh slot prevents reuse of a different artifact.
@@ -545,10 +518,8 @@ fn transcribe_route(
             load: &load,
         };
         let cuts: transcribe::TurnCuts = if !native_tokens
-            && matches!(
-                route,
-                Route::SeparatePyannote | Route::SeparateTranscribe | Route::SeparateNemo
-            ) {
+            && matches!(route, Route::SeparatePyannote | Route::SeparateTranscribe)
+        {
             segments
                 .iter()
                 .map(|segment| {
@@ -674,34 +645,7 @@ fn transcribe_route(
             join_separate(&mut result.rows, &result.speakers);
         }
     } else {
-        // Only the combined NeMo route comes here.
-        if !crate::live::rows(store, id)?.is_empty() {
-            return Err(failed(
-                "saved live text lacks this route's speaker output; a second transcription pass requires an explicit replacement choice",
-            ));
-        }
-        for (segment, range) in segments.iter().zip(&expected) {
-            control.proceed()?;
-            let output = super::nemo::run_file(
-                store,
-                id,
-                spec,
-                provider,
-                &dir.join(crate::proc_file(&segment.audio_file)),
-                super::nemo::grid_origin(store, id, segment)?,
-                *range,
-                &generation,
-                true,
-                control,
-                None,
-            )?;
-            result.coverage.extend(output.coverage);
-            result.rows.extend(output.rows);
-            result.speakers.extend(output.speakers);
-            result
-                .coverage_limitations
-                .extend(output.coverage_limitations);
-        }
+        return Err(failed("legacy recognition route is not supported"));
     }
     if result
         .rows
@@ -733,9 +677,6 @@ fn transcribe_route(
     result.coverage_limitations.extend(invalidations);
     result.coverage_limitations.sort();
     result.coverage_limitations.dedup();
-    if route == Route::CombinedNemo && TaskGraph::resolve(spec)?.separate_analysis {
-        join_separate(&mut result.rows, &result.speakers);
-    }
     validate_result(&result, &expected)?;
     super::durable::persist_result(store, id, &result)?;
     checkpoint::mark_complete(store, id, Stage::Transcribe, segments.len())
@@ -861,7 +802,7 @@ pub fn prepare_retry(store: &SharedStore, id: &str) -> Result<(), StageError> {
     crate::verify::prepare_retry(store, id)?;
     let guard = lock(store);
     for (key, _) in guard.checkpoints(id, Stage::Transcribe)? {
-        if key.starts_with(super::nemo::EPOCH_KEY_PREFIX) {
+        if key.starts_with(super::durable::LEGACY_EPOCH_KEY_PREFIX) {
             guard.delete_checkpoint(id, Stage::Transcribe, &key)?;
         }
     }

@@ -106,9 +106,6 @@ struct Provider {
     native_tokens: bool,
 }
 impl EngineProvider for Provider {
-    fn nemo_helper(&self) -> Result<PathBuf, String> {
-        Ok("/synthetic/no-helper-must-run".into())
-    }
     fn artifact_path(&self, _: &models::recognition::ArtifactSpec) -> Result<PathBuf, String> {
         Ok("/synthetic/model".into())
     }
@@ -2799,9 +2796,6 @@ impl Recognizer for Wordless {
 }
 struct WordlessProvider(Provider);
 impl EngineProvider for WordlessProvider {
-    fn nemo_helper(&self) -> Result<PathBuf, String> {
-        self.0.nemo_helper()
-    }
     fn artifact_path(&self, spec: &models::recognition::ArtifactSpec) -> Result<PathBuf, String> {
         self.0.artifact_path(spec)
     }

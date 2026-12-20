@@ -7,6 +7,11 @@ use std::path::Path;
 
 pub const IDENTITY_KEY: &str = "recognition-identity-v1";
 pub const LIVE_IDENTITY_KEY: &str = "recognition-liveidentity-v1";
+pub(crate) const LEGACY_EPOCH_KEY_PREFIX: &str = "recognition-epoch-";
+
+pub(crate) fn legacy_epoch_start(key: &str) -> Option<u64> {
+    key.strip_prefix(LEGACY_EPOCH_KEY_PREFIX)?.parse().ok()
+}
 
 /// An attempt never persists its cached identity. File metadata detects ordinary
 /// changes between stages; publication always checks the exact file contents.
@@ -286,12 +291,12 @@ fn epoch_of_segment(
     value: &str,
     segment: &Segment,
 ) -> Result<Option<EpochRecord>, StageError> {
-    if !key.starts_with(super::nemo::EPOCH_KEY_PREFIX) {
+    if !key.starts_with(LEGACY_EPOCH_KEY_PREFIX) {
         return Ok(None);
     }
     let start = segment.offset_ms * 16;
     let end = (segment.offset_ms + segment.duration_ms) * 16;
-    let at = super::nemo::epoch_start(key);
+    let at = legacy_epoch_start(key);
     if at.is_some_and(|at| at >= end) {
         return Ok(None);
     }
@@ -476,7 +481,7 @@ fn prepare_fingerprints(
     let keep_live_epoch = |key: &str| {
         prefix.is_some()
             && live_matches
-            && super::nemo::epoch_start(key).is_some_and(|start| start >= active[0].offset_ms * 16)
+            && legacy_epoch_start(key).is_some_and(|start| start >= active[0].offset_ms * 16)
     };
     let mut guard = lock(store);
     for stage in [
@@ -678,7 +683,7 @@ pub fn visit_catchup_blocks(
     let mut completed = std::collections::BTreeMap::new();
     for stage in [Stage::Transcribe, Stage::Diarize] {
         for (key, value) in store.checkpoints(id, stage)? {
-            if key.starts_with(super::nemo::EPOCH_KEY_PREFIX) {
+            if key.starts_with(LEGACY_EPOCH_KEY_PREFIX) {
                 let record: CompletedEpoch = serde_json::from_str(&value)?;
                 if record.scope.generation == generation {
                     let output = record.output.unwrap_or(EpochOutput {

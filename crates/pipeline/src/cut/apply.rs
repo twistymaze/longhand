@@ -41,7 +41,7 @@ use session_core::{Segment, Stage};
 use super::{ChunkSpan, CutPlan, CutSettings, PlannedSegment, detect, read_input};
 use crate::live::archive::{self, Archive, ArchiveReader, SourceProof};
 use crate::live::{self, LiveRow, features};
-use crate::recognition::nemo::{EPOCH_KEY_PREFIX, epoch_start};
+use crate::recognition::durable::{LEGACY_EPOCH_KEY_PREFIX, legacy_epoch_start};
 use crate::{Control, RECOVERY_DIR, SharedStore, StageError, checkpoint, lock};
 
 /// The Assemble checkpoint that holds the cut plan of the note.
@@ -274,7 +274,7 @@ fn store_changes(
         .into_iter()
         .flat_map(|(stage, rows)| {
             rows.iter()
-                .filter(|(key, _)| key.starts_with(EPOCH_KEY_PREFIX))
+                .filter(|(key, _)| key.starts_with(LEGACY_EPOCH_KEY_PREFIX))
                 .map(move |(key, payload)| Row {
                     stage,
                     key: key.clone(),
@@ -620,7 +620,7 @@ fn part_proofs(
             .iter()
             .all(|row| (segment.offset_ms + row.end_ms) * 16 <= covered_end);
     for epoch in epochs {
-        let at = epoch_start(&epoch.key);
+        let at = legacy_epoch_start(&epoch.key);
         if at.is_some_and(|at| at >= start && at < end) {
             let record: serde_json::Value = serde_json::from_str(&epoch.payload)?;
             verified &= record["range"]["end"]

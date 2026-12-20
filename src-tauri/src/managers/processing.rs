@@ -446,36 +446,6 @@ fn endpoint_from_settings(
     })
 }
 
-/// Resolve the private helper beside the application, without a PATH search.
-fn packaged_nemo_helper() -> Result<std::path::PathBuf, String> {
-    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-    let parent = executable
-        .parent()
-        .ok_or("The application path has no parent")?;
-    #[cfg(target_os = "macos")]
-    let packaged = parent.join("../Frameworks/LonghandNeMo/longhand-nemo-helper");
-    #[cfg(not(target_os = "macos"))]
-    let packaged = parent.join("nemo-runtime/bin/longhand-nemo-helper.exe");
-    if packaged.is_file() {
-        return Ok(packaged);
-    }
-    #[cfg(debug_assertions)]
-    {
-        let name = if cfg!(target_os = "windows") {
-            "longhand-nemo-helper.exe"
-        } else {
-            "longhand-nemo-helper"
-        };
-        let development = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("nemo-runtime/bin")
-            .join(name);
-        if development.is_file() {
-            return Ok(development);
-        }
-    }
-    Err("The application package does not contain its NeMo helper".into())
-}
-
 struct Models {
     app: AppHandle,
     models: Arc<ModelsManager>,
@@ -569,14 +539,6 @@ impl EngineProvider for Models {
         TranscribeDiarizer::load(path)
             .map(|diarizer| Box::new(diarizer) as Box<dyn Diarizer>)
             .map_err(|error| error.to_string())
-    }
-
-    fn nemo_helper(&self) -> Result<std::path::PathBuf, String> {
-        packaged_nemo_helper()
-    }
-
-    fn nemo_gpu(&self) -> i32 {
-        0
     }
 
     fn summary_endpoint(&self) -> Result<SummaryEndpoint, EndpointProblem> {

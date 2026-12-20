@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import { mkdir, copyFile, chmod, writeFile } from 'node:fs/promises';
 import { capture, sha256File } from './process.ts';
 
-const [pathsFile, wav, helper, directory] = process.argv.slice(2);
-if (!pathsFile || !wav || !helper || !directory) {
-  throw new Error('Use route-matrix.ts MODEL-PATHS.json WAV INSTALLED-HELPER OUTPUT-DIRECTORY');
+const [pathsFile, wav, directory] = process.argv.slice(2);
+if (!pathsFile || !wav || !directory) {
+  throw new Error('Use route-matrix.ts MODEL-PATHS.json WAV OUTPUT-DIRECTORY');
 }
 const root = resolve(import.meta.dirname, '../..');
 const output = resolve(directory);
@@ -18,14 +18,11 @@ const catalog = JSON.parse(readFileSync(join(root, 'crates/models/catalog.json')
 for (const artifact of paths) {
   if ((await sha256File(artifact.path)).sha256 !== artifact.sha256) throw new Error(`Artifact mismatch: ${artifact.id}`);
 }
-const cases: { model: string; speaker: string; runtime: string }[] = [];
+const cases: { model: string; speaker: string }[] = [];
 for (const model of catalog.models.filter((item: { kind: string }) => item.kind === 'asr')) {
-  for (const speaker of ['off', 'pyannote', 'sortformer', 'nemotron']) {
-    cases.push({ model: model.id, speaker, runtime: 'transcribe' });
+  for (const speaker of ['off', 'pyannote', 'nemotron']) {
+    cases.push({ model: model.id, speaker });
   }
-}
-for (const model of ['nemotron-speech-streaming-en-0.6b-q80', 'nemotron-3.5-asr-streaming-0.6b-q80', 'parakeet-tdt-0.6b-v3-q80']) {
-  for (const speaker of ['sortformer', 'nemotron']) cases.push({ model, speaker, runtime: 'nemo' });
 }
 // Compile once so every case uses the same implementation while work continues.
 const { stdout: messages, stderr: buildErrors, code: buildCode } = await capture(['cargo', 'test', '-p', 'pipeline', '--test', 'recognition_native', '--features', 'diarize/coreml', '--no-run', '--message-format=json'], { cwd: root });
@@ -40,15 +37,14 @@ await chmod(testBinary, 0o755);
 const results: object[] = [];
 let failures = 0;
 for (const item of cases) {
-  const id = `${item.model}--${item.speaker}--${item.runtime}`;
+  const id = `${item.model}--${item.speaker}`;
   const started = performance.now();
   const { stdout, stderr, code } = await capture([testBinary, '--exact', 'production_route_recording_excerpt', '--ignored', '--nocapture'], {
     cwd: root,
     env: {
       ...process.env,
       LONGHAND_ROUTE_MODEL: item.model, LONGHAND_ROUTE_SPEAKER: item.speaker,
-      LONGHAND_ROUTE_RUNTIME: item.runtime, LONGHAND_ROUTE_PATHS: resolve(pathsFile),
-      LONGHAND_NEMO_HELPER: resolve(helper), LONGHAND_ROUTE_GPU: '0',
+      LONGHAND_ROUTE_PATHS: resolve(pathsFile),
       LONGHAND_ROUTE_WAV: resolve(wav), LONGHAND_ROUTE_SECONDS: String(seconds),
       LONGHAND_ROUTE_OUTPUT: join(output, `${id}.json`),
     },

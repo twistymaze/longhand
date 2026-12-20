@@ -139,12 +139,6 @@ pub trait EngineProvider: Send + Sync {
     ) -> Result<Box<dyn asr::Diarizer>, String> {
         Err("exact transcribe-cpp diarizer is unavailable".into())
     }
-    fn nemo_helper(&self) -> Result<PathBuf, String> {
-        Err("packaged NeMo helper is unavailable".into())
-    }
-    fn nemo_gpu(&self) -> i32 {
-        -1
-    }
 
     /// A cheap readiness check. Exact loaders still validate artifact bytes.
     fn ready_exact(&self, spec: &models::recognition::ExecutionSpec) -> bool {

@@ -1,7 +1,6 @@
 //! Route-specific recognition on the canonical 16 kHz recording timeline.
 //! Processed-input coverage and timed-text coverage are different evidence.
 pub mod durable;
-pub(crate) mod nemo;
 mod saved_prefix;
 mod stages;
 pub(crate) use stages::execute_prepared;
@@ -50,10 +49,8 @@ impl TaskGraph {
             SpeakerSource::Pyannote => Route::SeparatePyannote,
             SpeakerSource::Nemotron => Route::SeparateTranscribe,
         };
-        let separate_analysis = matches!(
-            route,
-            Route::SeparatePyannote | Route::SeparateTranscribe | Route::SeparateNemo
-        );
+        let separate_analysis =
+            matches!(route, Route::SeparatePyannote | Route::SeparateTranscribe);
         let mut stages = vec![Stage::Assemble];
         if separate_analysis {
             stages.push(Stage::Diarize);

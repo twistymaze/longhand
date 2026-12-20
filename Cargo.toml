@@ -29,8 +29,8 @@ hex = "0.4.3"
 # with one codegen unit made the last step of each release build take 8 to
 # 11 minutes, and no compile cache can skip it. Without it, a release build
 # takes 7 to 11 minutes less, the DMG is about 6% larger, and the Rust code
-# can be a few percent slower. The heavy work runs in C/C++ and in the NeMo
-# helper, which this setting does not change.
+# can be a few percent slower. The inference libraries do the heavy work.
+# This setting does not change them.
 # (docs/solutions/performance-issues/sccache-compile-cache-experiment.md)
 [profile.release]
 lto = false
