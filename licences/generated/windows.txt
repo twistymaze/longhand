@@ -2499,7 +2499,7 @@ getrandom 0.2.17
 getrandom 0.3.4
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018-2025 The rust-random Project Developers
-getrandom 0.4.3
+getrandom 0.4.4
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018-2026 The rust-random Project Developers
 glob 0.3.4
@@ -2529,7 +2529,7 @@ hyper 1.12.0
 hyper-rustls 0.27.10
 hyper-tls 0.6.0
     Copyright (c) 2017 Sean McArthur
-hyper-util 0.1.21
+hyper-util 0.1.22
     Copyright (c) 2023-2025 Sean McArthur
 ico 0.6.0
     Copyright (c) 2018 Matthew D. Steele
@@ -2679,7 +2679,7 @@ realfft 3.5.1
     Copyright (c) 2020 Henrik Enquist and RealFFT contributors
 ref-cast 1.0.27
 ref-cast-impl 1.0.27
-regex 1.13.1
+regex 1.13.2
     Copyright (c) 2014 The Rust Project Developers
 regex-automata 0.4.19
     Copyright (c) 2014 The Rust Project Developers
@@ -2692,17 +2692,17 @@ reqwest 0.13.5
 rfd 0.18.0
     Copyright (c) 2020 Bilal Elmoussaoui
     Copyright (c) 2022 Bartłomiej Maryńczak
-rig-agent 0.47.0
-rig-core 0.47.0
+rig-agent 0.47.2
+rig-core 0.47.2
     Copyright (c) 2024, Playgrounds Analytics Inc.
 rig-http 0.47.2
-rig-memory 0.47.0
+rig-memory 0.47.2
 rtrb 0.4.1
 rubato 0.16.2
     Copyright (c) 2020 Henrik Enquist
 rusqlite 0.41.1
     Copyright (c) 2014 The rusqlite developers
-rustc-hash 2.1.3
+rustc-hash 2.1.4
 rustfft 6.4.1
     Copyright (c) 2015 The RustFFT Developers
 rustls 0.23.49
@@ -2722,10 +2722,10 @@ schemars_derive 1.2.3
 scopeguard 1.2.0
     Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
 semver 1.0.28
-serde 1.0.229
+serde 1.0.230
 serde-untagged 0.1.9
-serde_core 1.0.229
-serde_derive 1.0.229
+serde_core 1.0.230
+serde_derive 1.0.230
 serde_derive_internals 0.29.1
 serde_derive_internals 0.30.0
 serde_json 1.0.157
@@ -3596,7 +3596,7 @@ IN THE SOFTWARE.
     Copyright (c) 2017 - Present Tauri Apps Contributors
 classnames 2.5.1
     Copyright (c) 2018 Jed Watson
-linkify-it 5.0.2
+linkify-it 5.0.3
     Copyright (c) 2015 Vitaly Puzrin.
 markdown-it 14.3.3
     Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
