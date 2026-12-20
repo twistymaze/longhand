@@ -2,12 +2,17 @@
 //! VAD windowing that decides what each recognition call hears. Live
 //! recognition streams audio in parts (KTD4, KTD5).
 
+pub mod diarize;
 pub mod engine;
 mod recovery;
 pub mod result;
 pub mod stream;
 pub mod windows;
 
+pub use diarize::{
+    DiarizeError, DiarizePreset, DiarizeTurn, Diarizer, LiveDiarizeStream, TranscribeDiarizer,
+    postprocess_turns,
+};
 pub use engine::{AsrError, AsrSegment, Engine, Recognizer, WindowText, pad_to_minimum};
 pub use result::{
     Finality, RecognitionId, RecognitionOutput, RecognitionSegment, SampleRange, SpeakerKey,
