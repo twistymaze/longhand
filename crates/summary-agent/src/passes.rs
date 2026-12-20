@@ -37,6 +37,7 @@ pub enum Review {
 /// The data of the passes of one note.
 pub struct Pass<'a> {
     pub shared_layout: bool,
+    pub adaptive_parts: bool,
     pub model: &'a dyn Model,
     /// The note: its transcript, manual notes and details. A writer can
     /// read it as a tool source.
@@ -183,7 +184,7 @@ impl Pass<'_> {
     /// free context already keeps room for the fixed rules. The lines get
     /// at least a quarter of the free context, also when the note's share
     /// is near the budget (KTD8).
-    fn part_lines(&self, lines: usize, chars: usize) -> usize {
+    fn part_lines(&self, lines: usize, chars: usize, ratio: f64) -> usize {
         let request = |notes: &str, user: UserText<'_>| {
             prompts::cost(&prompts::timeline_part(
                 lines, lines, lines, "", notes, "", user,
@@ -200,7 +201,7 @@ impl Pass<'_> {
         }
         // Quoting makes a line about a tenth longer.
         let line_bytes = chars.max(1) as f64 / lines.max(1) as f64 * 1.1;
-        ((tokens as f64 * BYTES_PER_TOKEN / line_bytes) as usize).max(1)
+        ((tokens as f64 * ratio / line_bytes) as usize).max(1)
     }
 
     /// The timeline pipeline for a transcript of `lines` lines and `chars`
@@ -228,7 +229,8 @@ impl Pass<'_> {
         let no_tools = ToolSet::empty();
         let local = matches!(self.limits.reply_kind, ReplyKind::Full | ReplyKind::Ollama);
         let mut done = RunResult::empty();
-        let mut size = self.part_lines(lines, chars);
+        let mut size = self.part_lines(lines, chars, BYTES_PER_TOKEN);
+        let mut resized = false;
         let mut shrinks = 0;
         let mut total = parts_from(1, lines, size);
         self.report(Step::Parts, 0, total);
@@ -251,11 +253,20 @@ impl Pass<'_> {
                 shared: self.shared_layout,
             }
             .timeline(&people);
+            let measure = self.adaptive_parts && first == 1 && last < lines;
+            let bytes = messages.iter().map(|m| m.content.len()).sum::<usize>();
             let name = format!("timeline {}", parts.len() + 1);
             let result = self
                 .agent(&no_tools, messages, &name, RequestKind::Timeline)
                 .await;
-            let cut_off = result.outcome == Outcome::CutOff;
+            let retry = (result.outcome == Outcome::CutOff && !local)
+                || (resized && result.outcome == Outcome::ContextExceeded);
+            if measure && result.totals.input_tokens > 0 {
+                let ratio = bytes as f64 / result.totals.input_tokens as f64 * 0.95;
+                size = self.part_lines(lines, chars, ratio).min(lines);
+                total = 1 + parts_from(next_first(first, last), lines, size);
+                resized = true;
+            }
             let part = result.written();
             done = join(done, result);
             match part {
@@ -267,7 +278,7 @@ impl Pass<'_> {
                     parts.push(timeline);
                     self.report(Step::Parts, parts.len(), total);
                 }
-                None if cut_off && last > first && !local && shrinks < MAX_SHRINKS => {
+                None if retry && last > first && shrinks < MAX_SHRINKS => {
                     shrinks += 1;
                     size = (last - first).div_ceil(2);
                     total = parts.len() + parts_from(first, lines, size);

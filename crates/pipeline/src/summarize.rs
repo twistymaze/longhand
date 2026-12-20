@@ -682,6 +682,8 @@ pub struct PipelineOptions {
     pub cache_markers: bool,
     #[serde(default)]
     pub shared_layout: bool,
+    #[serde(default)]
+    pub adaptive_parts: bool,
 }
 
 /// A summary with the usage of the run that made it.
@@ -839,6 +841,7 @@ pub fn produce_measured(
         (*steps.borrow_mut())(step, done, total);
     };
     let pass = Pass {
+        adaptive_parts: options.adaptive_parts,
         shared_layout: options.shared_layout,
         model: &turns,
         note: MemoryNoteSource::new(

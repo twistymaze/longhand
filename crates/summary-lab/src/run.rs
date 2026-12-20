@@ -1013,6 +1013,7 @@ async fn agent_run(
         shape => shape,
     };
     let pass = Pass {
+        adaptive_parts: false,
         shared_layout: false,
         model: client,
         note: MemoryNoteSource::new(
