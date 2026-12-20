@@ -2390,8 +2390,8 @@ cfb 0.14.0
 cfg-if 1.0.5
     Copyright (c) 2014 Alex Crichton
 chrono 0.4.46
-cidre 0.29.0
-cidre-macros 0.12.0
+cidre 0.30.1
+cidre-macros 0.13.0
 const-oid 0.10.3
     Copyright (c) 2020-2026 The RustCrypto Project Developers
 cookie 0.18.3
