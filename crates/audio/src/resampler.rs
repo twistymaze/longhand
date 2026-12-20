@@ -1,14 +1,15 @@
 //! Fixed-frame resampling. Copied from Handy's
 //! `src/audio_toolkit/audio/resampler.rs`; see PROVENANCE.md.
 
-use rubato::{FftFixedIn, Resampler};
+use rubato::audioadapter_buffers::direct::InterleavedSlice;
+use rubato::{Fft, FixedSync, Indexing, ResampleResult, Resampler, WindowFunction};
 use std::time::Duration;
 
 // Make this a constant you can tweak
 const RESAMPLER_CHUNK_SIZE: usize = 1024;
 
 pub struct FrameResampler {
-    resampler: Option<FftFixedIn<f32>>,
+    resampler: Option<Fft<f32>>,
     chunk_in: usize,
     in_buf: Vec<f32>,
     frame_samples: usize,
@@ -30,8 +31,16 @@ impl FrameResampler {
         let chunk_in = RESAMPLER_CHUNK_SIZE;
 
         let resampler = (in_hz != out_hz).then(|| {
-            FftFixedIn::<f32>::new(in_hz, out_hz, chunk_in, 1, 1)
-                .expect("Failed to create resampler")
+            Fft::new_custom(
+                in_hz,
+                out_hz,
+                chunk_in,
+                1,
+                1,
+                WindowFunction::BlackmanHarris2,
+                FixedSync::Input,
+            )
+            .expect("Failed to create resampler")
         });
 
         Self {
@@ -54,6 +63,7 @@ impl FrameResampler {
         }
         self.in_count += src.len();
 
+        let mut out = Vec::new();
         while !src.is_empty() {
             let space = self.chunk_in - self.in_buf.len();
             let take = space.min(src.len());
@@ -61,17 +71,10 @@ impl FrameResampler {
             src = &src[take..];
 
             if self.in_buf.len() == self.chunk_in {
-                // let start = std::time::Instant::now();
-                if let Ok(out) = self
-                    .resampler
-                    .as_mut()
-                    .unwrap()
-                    .process(&[&self.in_buf[..]], None)
+                if let Ok(data) = process(self.resampler.as_mut().unwrap(), &self.in_buf, &mut out)
                 {
-                    // let duration = start.elapsed();
-                    // log::debug!("Resampler took: {:?}", duration);
-                    self.out_count += out[0].len();
-                    self.emit_frames(&out[0], &mut emit);
+                    self.out_count += data.len();
+                    self.emit_frames(data, &mut emit);
                 }
                 self.in_buf.clear();
             }
@@ -80,16 +83,13 @@ impl FrameResampler {
 
     pub fn finish(&mut self, mut emit: impl FnMut(&[f32])) {
         if self.resampler.is_some() {
+            let mut out = Vec::new();
             // Process any remaining input samples (padded internally).
             if !self.in_buf.is_empty() {
-                let result = self
-                    .resampler
-                    .as_mut()
-                    .unwrap()
-                    .process_partial(Some(&[&self.in_buf[..]]), None);
-                if let Ok(out) = result {
-                    self.out_count += out[0].len();
-                    self.emit_frames(&out[0], &mut emit);
+                if let Ok(data) = process(self.resampler.as_mut().unwrap(), &self.in_buf, &mut out)
+                {
+                    self.out_count += data.len();
+                    self.emit_frames(data, &mut emit);
                 }
                 // Drop the consumed input: a full in_buf would satisfy the
                 // next push()'s chunk check immediately, re-processing this
@@ -106,16 +106,11 @@ impl FrameResampler {
                 let mut rounds = 0;
                 while self.out_count < expected && rounds < 8 {
                     rounds += 1;
-                    let result = self
-                        .resampler
-                        .as_mut()
-                        .unwrap()
-                        .process_partial::<&[f32]>(None, None);
-                    match result {
-                        Ok(out) => {
-                            let take = (expected - self.out_count).min(out[0].len());
+                    match process(self.resampler.as_mut().unwrap(), &[], &mut out) {
+                        Ok(data) => {
+                            let take = (expected - self.out_count).min(data.len());
                             self.out_count += take;
-                            self.emit_frames(&out[0][..take], &mut emit);
+                            self.emit_frames(&data[..take], &mut emit);
                         }
                         Err(_) => break,
                     }
@@ -158,6 +153,21 @@ impl FrameResampler {
             }
         }
     }
+}
+
+fn process<'a>(
+    resampler: &mut Fft<f32>,
+    input: &[f32],
+    out: &'a mut Vec<f32>,
+) -> ResampleResult<&'a [f32]> {
+    let source = InterleavedSlice::new(input, 1, input.len()).expect("one input channel");
+    let frames = resampler.output_frames_max();
+    out.resize(frames, 0.0);
+    let mut dest = InterleavedSlice::new_mut(out, 1, frames).expect("one output channel");
+    let partial = (input.len() < resampler.input_frames_next())
+        .then(|| Indexing::new().partial_len(input.len()));
+    let (_, written) = resampler.process_into_buffer(&source, &mut dest, partial.as_ref())?;
+    Ok(&out[..written])
 }
 
 #[cfg(test)]
@@ -285,6 +295,31 @@ mod tests {
                 "Passthrough mode: pending buffer should be cleared after reset, got max_abs={}",
                 max_abs
             );
+        }
+    }
+
+    #[test]
+    fn passthrough_keeps_samples_and_pads_the_last_frame() {
+        let mut r = FrameResampler::new(16_000, 16_000, Duration::from_millis(30));
+        let input: Vec<f32> = (0..500).map(|i| i as f32 / 500.0).collect();
+        let mut frames = Vec::new();
+        r.push(&input[..200], |frame| frames.push(frame.to_vec()));
+        r.push(&input[200..], |frame| frames.push(frame.to_vec()));
+        r.finish(|frame| frames.push(frame.to_vec()));
+
+        assert_eq!(frames.len(), 2);
+        assert_eq!(frames[0], input[..480]);
+        assert_eq!(frames[1].len(), 480);
+        assert_eq!(frames[1][..20], input[480..]);
+        assert!(frames[1][20..].iter().all(|&sample| sample == 0.0));
+    }
+
+    #[test]
+    fn empty_input_emits_no_frames() {
+        for in_hz in [16_000, 44_100, 48_000] {
+            let mut r = FrameResampler::new(in_hz, 16_000, Duration::from_millis(30));
+            r.push(&[], |_| panic!("empty input emitted a frame"));
+            r.finish(|_| panic!("empty input emitted a frame"));
         }
     }
 

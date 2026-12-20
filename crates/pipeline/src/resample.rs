@@ -6,7 +6,8 @@
 //! timeline, so here the leading filter delay is dropped and the output is
 //! exactly `input × out / in` samples long.
 
-use rubato::{FftFixedIn, Resampler};
+use rubato::audioadapter_buffers::direct::InterleavedSlice;
+use rubato::{Fft, FixedSync, Indexing, ResampleResult, Resampler, WindowFunction};
 
 const CHUNK: usize = 1024;
 
@@ -18,7 +19,7 @@ pub(crate) fn output_sample_count(samples: u64, in_hz: u64, out_hz: u64) -> u64 
 }
 
 pub struct StreamResampler {
-    inner: Option<FftFixedIn<f32>>,
+    inner: Option<Fft<f32>>,
     in_hz: u64,
     out_hz: u64,
     in_buf: Vec<f32>,
@@ -32,7 +33,7 @@ pub struct StreamResampler {
 }
 
 /// The input samples of one FFT block of the resampler from `in_hz` to
-/// `out_hz`, as rubato's `FftFixedIn` computes it for [`CHUNK`]. The
+/// `out_hz`, as rubato computes it for [`CHUNK`] with one sub-chunk. The
 /// output of a block depends only on the input of that block and of the
 /// block before it. So two resamplers that start on the same block grid
 /// give the same samples after their first block. 1 for equal rates.
@@ -54,8 +55,16 @@ fn gcd(mut a: u32, mut b: u32) -> u32 {
 impl StreamResampler {
     pub fn new(in_hz: u32, out_hz: u32) -> Self {
         let inner = (in_hz != out_hz).then(|| {
-            FftFixedIn::<f32>::new(in_hz as usize, out_hz as usize, CHUNK, 1, 1)
-                .expect("resampler accepts any pair of positive rates")
+            Fft::new_custom(
+                in_hz as usize,
+                out_hz as usize,
+                CHUNK,
+                1,
+                1,
+                WindowFunction::BlackmanHarris2,
+                FixedSync::Input,
+            )
+            .expect("resampler accepts any pair of positive rates")
         });
         let skip = inner.as_ref().map_or(0, |r| r.output_delay());
         Self {
@@ -92,19 +101,20 @@ impl StreamResampler {
             emit(src);
             return;
         }
+        let mut out = Vec::new();
         while !src.is_empty() {
             let take = (CHUNK - self.in_buf.len()).min(src.len());
             self.in_buf.extend_from_slice(&src[..take]);
             src = &src[take..];
             if self.in_buf.len() == CHUNK {
-                let out = self
-                    .inner
-                    .as_mut()
-                    .expect("checked above")
-                    .process(&[&self.in_buf[..]], None)
-                    .expect("a full chunk is the size the resampler was built for");
+                let data = process(
+                    self.inner.as_mut().expect("checked above"),
+                    &self.in_buf,
+                    &mut out,
+                )
+                .expect("a full chunk is the size the resampler was built for");
                 self.in_buf.clear();
-                self.emit_trimmed(&out[0], emit);
+                self.emit_trimmed(data, emit);
             }
         }
     }
@@ -114,27 +124,19 @@ impl StreamResampler {
         if self.inner.is_none() {
             return;
         }
+        let mut out = Vec::new();
         if !self.in_buf.is_empty() {
             let tail = std::mem::take(&mut self.in_buf);
-            if let Ok(out) = self
-                .inner
-                .as_mut()
-                .expect("checked above")
-                .process_partial(Some(&[&tail[..]]), None)
+            if let Ok(data) = process(self.inner.as_mut().expect("checked above"), &tail, &mut out)
             {
-                self.emit_trimmed(&out[0], emit);
+                self.emit_trimmed(data, emit);
             }
         }
         let mut rounds = 0;
         while self.out_count < self.expected() && rounds < 16 {
             rounds += 1;
-            match self
-                .inner
-                .as_mut()
-                .expect("checked above")
-                .process_partial::<&[f32]>(None, None)
-            {
-                Ok(out) => self.emit_trimmed(&out[0], emit),
+            match process(self.inner.as_mut().expect("checked above"), &[], &mut out) {
+                Ok(data) => self.emit_trimmed(data, emit),
                 Err(_) => break,
             }
         }
@@ -160,6 +162,21 @@ impl StreamResampler {
             emit(data);
         }
     }
+}
+
+fn process<'a>(
+    resampler: &mut Fft<f32>,
+    input: &[f32],
+    out: &'a mut Vec<f32>,
+) -> ResampleResult<&'a [f32]> {
+    let source = InterleavedSlice::new(input, 1, input.len()).expect("one input channel");
+    let frames = resampler.output_frames_max();
+    out.resize(frames, 0.0);
+    let mut dest = InterleavedSlice::new_mut(out, 1, frames).expect("one output channel");
+    let partial = (input.len() < resampler.input_frames_next())
+        .then(|| Indexing::new().partial_len(input.len()));
+    let (_, written) = resampler.process_into_buffer(&source, &mut dest, partial.as_ref())?;
+    Ok(&out[..written])
 }
 
 #[cfg(test)]
@@ -239,5 +256,14 @@ mod tests {
     fn equal_rates_pass_through_untouched() {
         let input: Vec<f32> = (0..5_000).map(|i| i as f32 / 5_000.0).collect();
         assert_eq!(run(16_000, 16_000, &input, 333), input);
+    }
+
+    #[test]
+    fn empty_input_emits_no_samples() {
+        for in_hz in [16_000, 44_100, 48_000] {
+            let mut r = StreamResampler::new(in_hz, 16_000);
+            r.push(&[], &mut |samples| assert!(samples.is_empty()));
+            r.finish(&mut |_| panic!("empty input emitted samples"));
+        }
     }
 }
