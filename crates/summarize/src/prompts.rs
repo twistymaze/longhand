@@ -957,23 +957,100 @@ pub fn timeline_part<'a>(
     people: &str,
     user: impl Into<UserText<'a>>,
 ) -> Vec<Message> {
-    let background = Background::new(user);
-    let mut content = background.details_block();
-    content.push_str(&notes_block(manual_notes));
-    if !people.trim().is_empty() {
-        content.push_str(&block(
-            Tag::People,
-            "",
-            people.trim().lines().map(str::to_string),
-        ));
+    TranscriptPart {
+        first,
+        last,
+        total,
+        lines,
+        manual_notes,
+        user: user.into(),
+        shared: false,
     }
-    content.push_str(&block(
-        Tag::Transcript,
-        &format!(" lines=\"{first}-{last}\""),
-        lines.lines().map(str::to_string),
-    ));
-    content.push_str(&format!(
-        "\nThese are lines {first} to {last} of {total} transcript lines.\n\nFirst write a \
+    .timeline(people)
+}
+
+pub struct TranscriptPart<'a> {
+    pub first: usize,
+    pub last: usize,
+    pub total: usize,
+    pub lines: &'a str,
+    pub manual_notes: &'a str,
+    pub user: UserText<'a>,
+    pub shared: bool,
+}
+impl TranscriptPart<'_> {
+    fn messages(
+        &self,
+        people: &str,
+        draft: Option<&str>,
+        rules: &str,
+        instructions: String,
+    ) -> Vec<Message> {
+        let background = Background::new(self.user);
+        let mut system = background.opening();
+        let transcript = block(
+            Tag::Transcript,
+            &format!(" lines=\"{}-{}\"", self.first, self.last),
+            self.lines.lines().map(str::to_string),
+        );
+        let people = if people.trim().is_empty() {
+            String::new()
+        } else {
+            block(Tag::People, "", people.trim().lines().map(str::to_string))
+        };
+        let mut content = String::new();
+        if self.shared {
+            system.push_str(&format!("\n\n{AGENT_DATA_RULE}\n\n{PASS_DATA_RULE}"));
+            content.push_str(&transcript);
+            content.push_str(&people);
+        } else {
+            system.push_str(rules);
+        }
+        content.push_str(&background.details_block());
+        content.push_str(&notes_block(self.manual_notes));
+        if let Some(text) = draft {
+            content.push_str(&block(Tag::Draft, "", text.lines().map(str::to_string)));
+        }
+        if self.shared {
+            content.push_str(rules);
+        } else {
+            content.push_str(&people);
+            content.push_str(&transcript);
+        }
+        content.push_str(&instructions);
+        vec![
+            Message {
+                role: "system",
+                content: system,
+            },
+            Message {
+                role: "user",
+                content,
+            },
+        ]
+    }
+    pub fn timeline(&self, people: &str) -> Vec<Message> {
+        let (first, last, total) = (self.first, self.last, self.total);
+        let background = Background::new(self.user);
+        let mut system = String::new();
+        // The detail rules of part notes (`part_shape`) apply; their label rule
+        // (`part_labels`) does not: `TURN_RULE` replaces it.
+        for rule in [
+            PART_WEIGHTING,
+            AGENT_DATA_RULE,
+            PASS_DATA_RULE,
+            TURN_RULE,
+            background.part_shape,
+        ] {
+            system.push_str("\n\n");
+            system.push_str(rule);
+        }
+        self.messages(
+            people,
+            None,
+            &system,
+            format!(
+                "\nThese are lines {first} to {last} of {total} transcript lines.\n\nFirst write a \
          <people> block: one line for each person who takes part in the session or is \
          spoken about, with the correct spelling of the name and the role, as far as the \
          lines, the notes and the earlier <people> block show them. Keep each line of the \
@@ -984,32 +1061,26 @@ pub fn timeline_part<'a>(
          and number. Give the subjects that the notes mention more detail. Leave out small \
          talk and repeats. Write no introduction and no summary: the timelines of the other \
          lines come before and after this one.\n\n{AGENT_DATA_RULE}"
-    ));
-    let mut system = background.opening();
-    // The detail rules of part notes (`part_shape`) apply; their label rule
-    // (`part_labels`) does not: `TURN_RULE` replaces it.
-    for rule in [
-        PART_WEIGHTING,
-        AGENT_DATA_RULE,
-        PASS_DATA_RULE,
-        TURN_RULE,
-        background.part_shape,
-    ] {
-        system.push_str("\n\n");
-        system.push_str(rule);
+            ),
+        )
     }
-    vec![
-        Message {
-            role: "system",
-            content: system,
-        },
-        Message {
-            role: "user",
-            content,
-        },
-    ]
+    pub fn audit(&self, draft: &str, edits: bool) -> Vec<Message> {
+        let (first, last, total) = (self.first, self.last, self.total);
+        let reply = if edits { AUDIT_EDITS } else { AUDIT_REPLY };
+        let rules = format!(
+            "\n\n{AGENT_DATA_RULE}\n\n{PASS_DATA_RULE}\n\n{AUDIT_RULES}\n{ERROR_KINDS}\n\n{reply}"
+        );
+        self.messages(
+            "",
+            Some(draft),
+            &rules,
+            format!(
+                "\nThese are lines {first} to {last} of {total} transcript lines. Check the \
+         draft against them.\n\n{AGENT_DATA_RULE}"
+            ),
+        )
+    }
 }
-
 /// The attribution rule of a timeline part. A speaker label is reliable
 /// only where the speaker changes. Over a short stretch it is a weak hint,
 /// and over a long session one person has more than one label.
@@ -1114,50 +1185,18 @@ pub fn audit<'a>(
     manual_notes: &str,
     user: impl Into<UserText<'a>>,
 ) -> Vec<Message> {
-    let background = Background::new(user);
-    let mut system = background.opening();
-    system.push_str(&format!(
-        "\n\n{AGENT_DATA_RULE}\n\n{PASS_DATA_RULE}\n\n{AUDIT_RULES}\n{ERROR_KINDS}\n\n{AUDIT_REPLY}"
-    ));
-    let mut content = background.details_block();
-    content.push_str(&notes_block(manual_notes));
-    content.push_str(&block(Tag::Draft, "", draft.lines().map(str::to_string)));
-    content.push_str(&block(
-        Tag::Transcript,
-        &format!(" lines=\"{first}-{last}\""),
-        lines.lines().map(str::to_string),
-    ));
-    content.push_str(&format!(
-        "\nThese are lines {first} to {last} of {total} transcript lines. Check the \
-         draft against them.\n\n{AGENT_DATA_RULE}"
-    ));
-    vec![
-        Message {
-            role: "system",
-            content: system,
-        },
-        Message {
-            role: "user",
-            content,
-        },
-    ]
+    TranscriptPart {
+        first,
+        last,
+        total,
+        lines,
+        manual_notes,
+        user: user.into(),
+        shared: false,
+    }
+    .audit(draft, false)
 }
-
 const AUDIT_EDITS: &str = "Check every statement, especially names, numbers, owners, decisions and uncertain claims. Ignore style and length. Correct only errors the transcript shows. Respect the manual notes. Add only important omissions. Keep the draft's format. Reply directly with a JSON object, no explanation:\n{\"edits\":[{\"find\":\"exact, unique text from the draft\",\"replace\":\"corrected text\"}]}\nUse short, non-overlapping spans copied exactly, including punctuation. To delete, replace with empty text. To insert, repeat the matched text and append the addition. If no correction is needed, reply NONE.";
-
-pub fn audit_edits<'a>(
-    total: usize,
-    lines: &str,
-    draft: &str,
-    manual_notes: &str,
-    user: UserText<'a>,
-) -> Vec<Message> {
-    let mut messages = audit(1, total, total, lines, draft, manual_notes, user);
-    let system = &mut messages[0].content;
-    system.truncate(system.len() - AUDIT_REPLY.len());
-    system.push_str(AUDIT_EDITS);
-    messages
-}
 
 const EDIT_RULE: &str = "The <draft> block is a summary of the session. The \
 <findings> block lists errors that checkers found when they compared the draft with \

@@ -40,6 +40,7 @@ fn pass(model: &dyn Model, limits: Limits, lines: usize) -> Pass<'_> {
         transcript.push_str(&format!("- [00:00:01] Speaker 1: Line {line}.\n"));
     }
     Pass {
+        shared_layout: false,
         model,
         note: MemoryNoteSource::new(
             "note".into(),

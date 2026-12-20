@@ -36,6 +36,7 @@ pub enum Review {
 
 /// The data of the passes of one note.
 pub struct Pass<'a> {
+    pub shared_layout: bool,
     pub model: &'a dyn Model,
     /// The note: its transcript, manual notes and details. A writer can
     /// read it as a tool source.
@@ -240,15 +241,16 @@ impl Pass<'_> {
                 Ok(text) => text,
                 Err(error) => return ended(failed(done, error)),
             };
-            let messages = prompts::timeline_part(
+            let messages = prompts::TranscriptPart {
                 first,
                 last,
-                lines,
-                &text,
-                &self.note.manual_notes,
-                &people,
-                self.user(),
-            );
+                total: lines,
+                lines: &text,
+                manual_notes: &self.note.manual_notes,
+                user: self.user(),
+                shared: self.shared_layout,
+            }
+            .timeline(&people);
             let name = format!("timeline {}", parts.len() + 1);
             let result = self
                 .agent(&no_tools, messages, &name, RequestKind::Timeline)
@@ -408,19 +410,16 @@ impl Pass<'_> {
                     Ok(text) => text,
                     Err(error) => return self.kept(draft, done, error),
                 };
-                let messages = if merged {
-                    prompts::audit_edits(lines, &text, draft, &self.note.manual_notes, self.user())
-                } else {
-                    prompts::audit(
-                        first,
-                        last,
-                        lines,
-                        &text,
-                        draft,
-                        &self.note.manual_notes,
-                        self.user(),
-                    )
-                };
+                let messages = prompts::TranscriptPart {
+                    first,
+                    last,
+                    total: lines,
+                    lines: &text,
+                    manual_notes: &self.note.manual_notes,
+                    user: self.user(),
+                    shared: self.shared_layout,
+                }
+                .audit(draft, merged);
                 open.push(async move {
                     let name = format!("auditor {}", slot + 1);
                     let result = self

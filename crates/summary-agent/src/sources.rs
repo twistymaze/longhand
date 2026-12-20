@@ -225,16 +225,19 @@ impl MemoryNoteSource {
     }
 }
 
+pub fn writer_tools(max_chars: usize) -> Vec<ToolDefinition> {
+    NoteTools::new(max_chars)
+        .definitions()
+        .into_iter()
+        .filter(|d| d.name == GetNote::NAME)
+        .map(|d| definition(d.name, d.description, d.input_schema))
+        .collect()
+}
+
 impl ToolSource for MemoryNoteSource {
     fn definitions(&self) -> Vec<ToolDefinition> {
-        NoteTools::new(self.max_chars)
-            .definitions()
-            .into_iter()
-            .filter(|d| d.name == GetNote::NAME)
-            .map(|d| definition(d.name, d.description, d.input_schema))
-            .collect()
+        writer_tools(self.max_chars)
     }
-
     fn call<'a>(&'a self, name: &'a str, arguments: Value) -> BoxFuture<'a, CallResult> {
         Box::pin(async move { result_of(self.call_get_note(name, arguments)) })
     }

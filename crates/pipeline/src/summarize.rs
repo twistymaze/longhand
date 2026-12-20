@@ -325,6 +325,17 @@ pub fn measure_title_request(
     control: &dyn Control,
     queued: Duration,
 ) -> Result<(Result<String, String>, StepUsage), StageError> {
+    measure_title_with_cache(note_id, endpoint, request, control, queued, false)
+}
+
+pub fn measure_title_with_cache(
+    note_id: &str,
+    endpoint: &SummaryEndpoint,
+    request: &TitleRequest,
+    control: &dyn Control,
+    queued: Duration,
+    cache: bool,
+) -> Result<(Result<String, String>, StepUsage), StageError> {
     // The title job holds a turn in the summary queue, and a title is
     // optional. The request is sent once, with no retry waits, so an
     // endpoint that cannot be reached does not stop the other jobs of the
@@ -334,7 +345,15 @@ pub fn measure_title_request(
         ..StepUsage::default()
     };
     let client = match Client::new(client_endpoint(endpoint)) {
-        Ok(client) => with_routing(client.with_thinking(endpoint.thinking), endpoint),
+        Ok(client) => with_routing(
+            client
+                .with_thinking(endpoint.thinking)
+                .with_prompt_cache(cache, false)
+                .with_title_tools(summary_agent::writer_tools(tokens::result_chars(
+                    request.limit.unwrap_or(128000),
+                ))),
+            endpoint,
+        ),
         Err(e) => return Ok((Err(e.to_string()), step)),
     };
     if client.crosses_network_unencrypted() {
@@ -659,6 +678,10 @@ pub struct PipelineOptions {
     pub review: summary_agent::passes::Review,
     #[serde(default)]
     pub writer_tool_limit: Option<usize>,
+    #[serde(default)]
+    pub cache_markers: bool,
+    #[serde(default)]
+    pub shared_layout: bool,
 }
 
 /// A summary with the usage of the run that made it.
@@ -723,7 +746,8 @@ pub fn produce_measured(
         .map_err(|e| StageError::Failed(e.to_string()))?
         .with_retry_waits(endpoint.retry_waits.clone())
         .with_thinking(endpoint.thinking);
-    let client = with_routing(client, &endpoint);
+    let client = with_routing(client, &endpoint)
+        .with_prompt_cache(options.cache_markers, options.shared_layout);
     if client.crosses_network_unencrypted() {
         log::warn!(
             "summarizing {note_id} over plain HTTP to {}: the transcript crosses the network unencrypted",
@@ -815,6 +839,7 @@ pub fn produce_measured(
         (*steps.borrow_mut())(step, done, total);
     };
     let pass = Pass {
+        shared_layout: options.shared_layout,
         model: &turns,
         note: MemoryNoteSource::new(
             note_id.to_string(),

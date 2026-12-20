@@ -576,6 +576,9 @@ pub(crate) struct Listing {
 }
 
 pub struct Client {
+    title_tools: Vec<ToolDefinition>,
+    cache_writer: bool,
+    cache_transcript: bool,
     endpoint: Endpoint,
     base: Url,
     route: Route,
@@ -633,8 +636,41 @@ impl Client {
             probe,
             retry_waits: Vec::new(),
             thinking: Thinking::default(),
+            title_tools: vec![],
+            cache_writer: false,
+            cache_transcript: false,
             openrouter: None,
         })
+    }
+
+    pub fn with_prompt_cache(mut self, writer: bool, transcript: bool) -> Self {
+        let model = &self.endpoint.model;
+        let claude = match self.endpoint.provider {
+            Provider::Anthropic => true,
+            Provider::Custom => {
+                model.starts_with("claude-") || model.starts_with("anthropic/claude-")
+            }
+            Provider::OpenRouter => model.starts_with("anthropic/claude-"),
+            _ => false,
+        };
+        self.cache_writer = writer && claude;
+        self.cache_transcript = transcript && claude;
+        self
+    }
+
+    pub fn with_title_tools(mut self, tools: Vec<ToolDefinition>) -> Self {
+        self.title_tools = tools;
+        self
+    }
+    fn prefix(&self, kind: RequestKind) -> Option<crate::transport::Prefix> {
+        use crate::transport::Prefix;
+        match kind {
+            RequestKind::Writer | RequestKind::Title if self.cache_writer => Some(Prefix::Writer),
+            RequestKind::Timeline | RequestKind::Audit if self.cache_transcript => {
+                Some(Prefix::Transcript)
+            }
+            _ => None,
+        }
     }
 
     /// Send each summary request with the Thinking level `thinking` (R8).
@@ -819,7 +855,10 @@ impl Client {
         let (host, model) = (self.host(), &self.endpoint.model);
         log::info!("{}", start_line(label, &host, model));
         let mut guard = EndGuard::new(label, &host, model);
-        let result = match self.call_raw(request).await {
+        let result = match crate::transport::PREFIX
+            .scope(self.prefix(label.kind), self.call_raw(request))
+            .await
+        {
             Ok(response) => agent_reply(self.route, response),
             Err(e) => Err(e),
         };
@@ -1127,10 +1166,22 @@ impl Client {
             self.preferences(false),
         );
         let label = request.label;
+        let rig = if self.cache_writer
+            && label.kind == RequestKind::Title
+            && !self.title_tools.is_empty()
+        {
+            rig.tools(self.title_tools.clone())
+                .tool_choice(rig_core::completion::message::ToolChoice::None)
+        } else {
+            rig
+        };
         let (host, model) = (self.host(), &self.endpoint.model);
         log::info!("{}", start_line(label, &host, model));
         let mut guard = EndGuard::new(label, &host, model);
-        let result = match self.call_with_retries(rig).await {
+        let result = match crate::transport::PREFIX
+            .scope(self.prefix(label.kind), self.call_with_retries(rig))
+            .await
+        {
             // Only a request with a reasoning option can have a refused
             // reasoning option. A refusal that names an output cap is an
             // output-cap refusal, and `complete_at` sends it again.

@@ -51,6 +51,7 @@ fn pass_of<'a>(
     manual_notes: &str,
 ) -> Pass<'a> {
     Pass {
+        shared_layout: false,
         model,
         note: MemoryNoteSource::new(
             "note-budget-review".into(),
