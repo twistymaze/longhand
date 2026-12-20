@@ -1280,7 +1280,7 @@ knf-rs-sys 0.3.2 (includes kaldi-native-fbank)
 ring 0.17.14
 rusqlite_migration 2.7.0
 ryu 1.0.23
-sync_wrapper 1.0.2
+sync_wrapper 1.0.3
 
 Apache License
 Version 2.0, January 2004
@@ -2322,7 +2322,7 @@ anyhow 1.0.105
 async-stream 0.3.6
 async-stream-impl 0.3.6
 atomic-waker 1.1.2
-auto-launch 0.6.0
+auto-launch 0.6.1
     Copyright (c) 2022 zzzgydi
 base64 0.23.1
     Copyright (c) 2025 Alice Maz, Marshall Pierce
@@ -2334,7 +2334,7 @@ bitflags 2.13.2
     Copyright (c) 2014 The Rust Project Developers
 block-buffer 0.10.4
     Copyright (c) 2018-2019 The RustCrypto Project Developers
-block-buffer 0.12.1
+block-buffer 0.12.2
     Copyright (c) 2018-2025 The RustCrypto Project Developers
 brotli 9.1.1
     Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -2352,15 +2352,15 @@ cfb 0.14.0
     Copyright (c) 2017 Matthew D. Steele
 cfg-if 1.0.5
     Copyright (c) 2014 Alex Crichton
-chrono 0.4.45
-const-oid 0.10.2
+chrono 0.4.46
+const-oid 0.10.3
     Copyright (c) 2020-2026 The RustCrypto Project Developers
 cookie 0.18.3
     Copyright (c) 2014 Alex Crichton
     Copyright (c) 2017 Sergio Benitez
 cpufeatures 0.2.17
     Copyright (c) 2020-2025 The RustCrypto Project Developers
-cpufeatures 0.3.1
+cpufeatures 0.3.2
     Copyright (c) 2020-2026 The RustCrypto Project Developers
 crc32fast 1.5.4
     Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
@@ -2494,7 +2494,7 @@ httparse 1.10.1
     Copyright (c) 2015-2025 Sean McArthur
 httpdate 1.0.3
     Copyright (c) 2016 Pyfisch
-hybrid-array 0.4.15
+hybrid-array 0.4.16
     Copyright (c) 2022-2026 The RustCrypto Project Developers
 hyper 1.12.0
     Copyright (c) 2014-2026 Sean McArthur
@@ -2516,7 +2516,7 @@ indexmap 2.14.2
     Copyright (c) 2016--2017
 infer 0.22.0
     Copyright (c) 2019 Bojan
-ipnet 2.12.2
+ipnet 2.12.3
     Copyright 2017 Juniper Networks, Inc.
 itoa 1.0.19
 json-patch 5.0.0
@@ -2546,13 +2546,13 @@ log 0.4.35
     Copyright (c) 2014 The Rust Project Developers
 markup5ever 0.40.0
     Copyright (c) 2014 The html5ever Project Developers
-memchr 2.8.3
+memchr 2.8.4
     Copyright (c) 2015 Andrew Gallant
 mime 0.3.18
     Copyright (c) 2014 Sean McArthur
 mime_guess 2.0.5
     Copyright (c) 2015 Austin Bonander
-minisign-verify 0.3.0
+minisign-verify 0.3.2
 miniz_oxide 0.8.9
     Copyright (c) 2017 Frommi
     Copyright (c) 2017-2024 oyvindln
@@ -2563,7 +2563,7 @@ miniz_oxide 0.9.1
     Copyright (c) 2017-2024 oyvindln
     Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC
     Copyright 2013-2014 RAD Game Tools and Valve Software
-mio 1.2.5
+mio 1.2.6
     Copyright (c) 2014 Carl Lerche and other MIO contributors
 muda 0.22.2
     Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
@@ -2600,8 +2600,6 @@ ort 2.0.0-rc.15
 ort-sys 2.0.0-rc.15 (links ONNX Runtime, listed under native libraries)
     Copyright (c) 2020 Nicolas Bigaouette
     Copyright (c) 2023-2026 pyke.io
-os_info 3.15.0
-    Copyright (c) 2017 Stanislav Tkach
 parking_lot 0.12.5
     Copyright (c) 2016 The Rust Project Developers
 parking_lot_core 0.9.12
@@ -2655,7 +2653,7 @@ ref-cast 1.0.27
 ref-cast-impl 1.0.27
 regex 1.13.1
     Copyright (c) 2014 The Rust Project Developers
-regex-automata 0.4.18
+regex-automata 0.4.19
     Copyright (c) 2014 The Rust Project Developers
 regex-lite 0.1.9
     Copyright (c) 2014 The Rust Project Developers
@@ -2669,7 +2667,7 @@ rfd 0.18.0
 rig-agent 0.47.0
 rig-core 0.47.0
     Copyright (c) 2024, Playgrounds Analytics Inc.
-rig-http 0.47.0
+rig-http 0.47.2
 rig-memory 0.47.0
 rtrb 0.4.1
 rubato 0.16.2
@@ -2679,14 +2677,12 @@ rusqlite 0.41.1
 rustc-hash 2.1.3
 rustfft 6.4.1
     Copyright (c) 2015 The RustFFT Developers
-rustls 0.23.46
+rustls 0.23.49
 rustls-pki-types 1.16.0
 rustls-platform-verifier 0.7.1
     Copyright (c) 2022 1Password
 same-file 1.0.6
     Copyright (c) 2017 Andrew Gallant
-schannel 0.1.30
-    Copyright (c) 2015 steffengy
 schemars 0.8.22
     Copyright (c) 2019 Graham Esau
 schemars 1.2.3
@@ -2704,7 +2700,7 @@ serde_core 1.0.229
 serde_derive 1.0.229
 serde_derive_internals 0.29.1
 serde_derive_internals 0.30.0
-serde_json 1.0.154
+serde_json 1.0.157
 serde_path_to_error 0.1.20
 serde_repr 0.1.21
 serde_spanned 1.1.3
@@ -2723,7 +2719,7 @@ sha2 0.10.9
     Copyright (c) 2006-2009 Graydon Hoare
     Copyright (c) 2009-2013 Mozilla Foundation
     Copyright (c) 2016 Artyom Pavlov
-sha2 0.11.1
+sha2 0.11.3
     Copyright (c) 2006-2009 Graydon Hoare
     Copyright (c) 2009-2013 Mozilla Foundation
     Copyright (c) 2016 Artyom Pavlov
@@ -2735,7 +2731,7 @@ slab 0.4.12
     Copyright (c) 2019 Carl Lerche
 smallvec 1.16.6
     Copyright (c) 2018 The Servo Project Developers
-socket2 0.6.5
+socket2 0.6.7
     Copyright (c) 2014 Alex Crichton
 softbuffer 0.4.8
     Copyright 2022 Kirill Chibisov
@@ -2823,7 +2819,7 @@ tokio-stream 0.1.19
     Copyright (c) Tokio Contributors
 tokio-util 0.7.20
     Copyright (c) Tokio Contributors
-toml 1.2.2+spec-1.1.0
+toml 1.2.3+spec-1.1.0
     Copyright (c) Individual contributors
 toml_datetime 1.1.3+spec-1.1.0
     Copyright (c) Individual contributors
@@ -2841,9 +2837,9 @@ tower-service 0.3.3
     Copyright (c) 2019 Tower Contributors
 tracing 0.1.44
     Copyright (c) 2019 Tokio Contributors
-tracing-attributes 0.1.31
+tracing-attributes 0.1.32
     Copyright (c) 2019 Tokio Contributors
-tracing-core 0.1.36
+tracing-core 0.1.37
     Copyright (c) 2014 Mathijs van de Nes
     Copyright (c) 2019 Tokio Contributors
 tracing-futures 0.2.5
@@ -2875,7 +2871,7 @@ unicode-ident 1.0.27
 unicode-segmentation 1.13.3
     Copyright (c) 2015 The Rust Project Developers
 unsafe-libyaml 0.2.11
-url 2.5.8
+url 2.5.9
     Copyright (c) 2013-2025 The rust-url developers
 urlpattern 0.6.0
     Copyright (c) 2021 the Deno authors
@@ -2883,7 +2879,7 @@ utf8_iter 1.1.0
     Copyright Mozilla Foundation
 utf_types 1.0.0
     Copyright Mozilla Foundation
-uuid 1.29.2
+uuid 1.29.3
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
 walkdir 2.5.1
@@ -2933,7 +2929,7 @@ wry 0.58.2
     Copyright (c) 2020-2023 Ngo Iok Ui & Tauri Programme within The Commons Conservancy
 zerocopy 0.8.63
     Copyright 2023 The Fuchsia Authors
-zeroize 1.9.1
+zeroize 1.9.2
     Copyright (c) 2018-2026 The RustCrypto Project Developers
 zeroize_derive 1.5.0
     Copyright (c) 2019-2026 The RustCrypto Project Developers
@@ -2984,7 +2980,20 @@ CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ------------------------------------------------------------------------
 
-opusic-sys 0.7.7 (includes libopus)
+schannel 0.1.31
+    Copyright (c) 2015 steffengy
+
+Portions of `src/link.rs` copyright (c) Microsoft Corporation.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+------------------------------------------------------------------------
+
+opusic-sys 0.7.9 (includes libopus)
     Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla, Amazon
 
 Redistribution and use in source and binary forms, with or without
