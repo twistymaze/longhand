@@ -230,6 +230,10 @@ impl<'a> Turns<'a> {
 }
 
 impl Model for Turns<'_> {
+    fn cancelled(&self) -> bool {
+        Turns::cancelled(self) || self.control.is_cancelled()
+    }
+
     fn turn<'a>(
         &'a self,
         label: &'a Label,

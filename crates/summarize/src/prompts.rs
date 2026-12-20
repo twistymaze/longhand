@@ -1143,6 +1143,22 @@ pub fn audit<'a>(
     ]
 }
 
+const AUDIT_EDITS: &str = "Check every statement, especially names, numbers, owners, decisions and uncertain claims. Ignore style and length. Correct only errors the transcript shows. Respect the manual notes. Add only important omissions. Keep the draft's format. Reply directly with a JSON object, no explanation:\n{\"edits\":[{\"find\":\"exact, unique text from the draft\",\"replace\":\"corrected text\"}]}\nUse short, non-overlapping spans copied exactly, including punctuation. To delete, replace with empty text. To insert, repeat the matched text and append the addition. If no correction is needed, reply NONE.";
+
+pub fn audit_edits<'a>(
+    total: usize,
+    lines: &str,
+    draft: &str,
+    manual_notes: &str,
+    user: UserText<'a>,
+) -> Vec<Message> {
+    let mut messages = audit(1, total, total, lines, draft, manual_notes, user);
+    let system = &mut messages[0].content;
+    system.truncate(system.len() - AUDIT_REPLY.len());
+    system.push_str(AUDIT_EDITS);
+    messages
+}
+
 const EDIT_RULE: &str = "The <draft> block is a summary of the session. The \
 <findings> block lists errors that checkers found when they compared the draft with \
 the transcript; each gives the correct fact. Correct the draft with edits, not by \

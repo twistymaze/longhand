@@ -758,3 +758,87 @@ async fn a_writer_reads_lines_of_a_note_that_no_storage_folder_has() {
         results[0]
     );
 }
+
+#[tokio::test]
+async fn merged_review_applies_only_unique_edits_without_a_reviser() {
+    use summary_agent::passes::Review;
+    for (answer, expected) in [
+        (
+            r#"{"edits":[{"find":"X","replace":"Z"},{"find":"Y","replace":"B"}]}"#,
+            "X X B",
+        ),
+        ("NONE", "X X Y"),
+    ] {
+        let model = Script::new(vec![Ok(reply(vec![text(answer)], 10, 4))]);
+        let result = pass(&model, Limits::default())
+            .review_with("X X Y", 8, 400, Review::Merged)
+            .await;
+        assert_eq!(result.summary.as_deref(), Some(expected));
+        assert_eq!(model.turns().len(), 1);
+        assert!(format!("{:?}", model.turns()[0].prompt).contains("draft"));
+    }
+    let model = Script::new(vec![]);
+    assert_eq!(
+        pass(&model, Limits::default())
+            .review_with("X", 8, 400, Review::None)
+            .await
+            .summary
+            .as_deref(),
+        Some("X")
+    );
+}
+
+#[tokio::test]
+async fn partial_review_retains_findings_and_records_the_missing_lines() {
+    use summary_agent::passes::Review;
+    let limits = Limits {
+        context_tokens: 5040,
+        reply_tokens: Some(1000),
+        ..Limits::default()
+    };
+    for mode in [Review::Full, Review::Merged] {
+        let model = Script::new(vec![
+            Ok(reply(vec![text("change A")], 10, 2)),
+            Err(SummarizeError::Transport("refused".into())),
+            Ok(reply(vec![text("change B")], 10, 2)),
+            Ok(reply(
+                vec![text(r#"{"edits":[{"find":"Draft","replace":"Edited"}]}"#)],
+                10,
+                2,
+            )),
+        ]);
+        let r = pass(&model, limits)
+            .review_with("Draft", 8, 8 * 1100, mode)
+            .await;
+        assert_eq!(r.summary.as_deref(), Some("Edited"));
+        assert!(r.detail.unwrap().contains("4-6"));
+        let t = format!("{:?}", model.turns()[3].prompt);
+        assert!(t.contains("change A") && t.contains("change B"));
+    }
+}
+
+#[tokio::test]
+async fn missing_audit_ranges_with_no_findings_need_no_reviser() {
+    let limits = Limits {
+        context_tokens: 5040,
+        reply_tokens: Some(1000),
+        ..Limits::default()
+    };
+    for both in [false, true] {
+        let fail = || Err(SummarizeError::Transport("offline".into()));
+        let model = Script::new(vec![
+            fail(),
+            if both {
+                fail()
+            } else {
+                Ok(reply(vec![text("NONE")], 10, 2))
+            },
+        ]);
+        let result = pass(&model, limits).review("Draft.", 8, 5600).await;
+        assert_eq!(result.summary.as_deref(), Some("Draft."));
+        assert_eq!(model.turns().len(), 2);
+        let detail = result.detail.unwrap();
+        assert!(detail.contains("1-5"));
+        assert_eq!(detail.contains("6-8"), both);
+    }
+}

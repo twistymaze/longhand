@@ -39,6 +39,10 @@ pub use sources::{BoxFuture, CallResult, MemoryNoteSource, NoteSource, ToolSourc
 /// A model that answers agent turns. The summary client is one; a test
 /// gives scripted turns.
 pub trait Model: Send + Sync {
+    fn cancelled(&self) -> bool {
+        false
+    }
+
     fn turn<'a>(
         &'a self,
         label: &'a Label,

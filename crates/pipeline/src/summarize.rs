@@ -654,7 +654,10 @@ pub fn produce(
 /// change becomes the default.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct PipelineOptions {}
+pub struct PipelineOptions {
+    #[serde(default)]
+    pub review: summary_agent::passes::Review,
+}
 
 /// A summary with the usage of the run that made it.
 #[derive(Debug, Clone)]
@@ -679,7 +682,7 @@ pub fn produce_measured(
     folder: &Path,
     endpoint: SummaryEndpoint,
     active: Prompt,
-    _options: &PipelineOptions,
+    options: &PipelineOptions,
     control: &dyn Control,
     queued: Duration,
     progress: &mut dyn FnMut(SummaryStep, usize, usize),
@@ -863,7 +866,10 @@ pub fn produce_measured(
     };
 
     turns.clear_error();
-    let review = runtime.block_on(pass.review(&draft, lines, chars), control)?;
+    let review = runtime.block_on(
+        pass.review_with(&draft, lines, chars, options.review),
+        control,
+    )?;
     // A cancel during the review never publishes the draft (R7).
     if turns.cancelled() || control.is_cancelled() {
         return Err(StageError::Cancelled);
