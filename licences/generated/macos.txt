@@ -2558,7 +2558,7 @@ hyper 1.12.0
 hyper-rustls 0.27.10
 hyper-tls 0.6.0
     Copyright (c) 2017 Sean McArthur
-hyper-util 0.1.22
+hyper-util 0.1.21
     Copyright (c) 2023-2025 Sean McArthur
 iana-time-zone 0.1.65
     Copyright (c) 2020 Andrew D. Straw
@@ -2848,7 +2848,7 @@ syn 2.0.119
 syn 3.0.10
 synstructure 0.14.0
     Copyright 2016 Nika Layzell
-system-configuration 0.8.0
+system-configuration 0.7.0
     Copyright (c) 2024 Mullvad VPN AB
 system-configuration-sys 0.6.0
     Copyright (c) 2024 Mullvad VPN AB

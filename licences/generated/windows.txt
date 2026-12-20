@@ -2529,7 +2529,7 @@ hyper 1.12.0
 hyper-rustls 0.27.10
 hyper-tls 0.6.0
     Copyright (c) 2017 Sean McArthur
-hyper-util 0.1.22
+hyper-util 0.1.21
     Copyright (c) 2023-2025 Sean McArthur
 ico 0.6.0
     Copyright (c) 2018 Matthew D. Steele
