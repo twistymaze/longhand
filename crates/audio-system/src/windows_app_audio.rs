@@ -137,7 +137,7 @@ fn open_process_client(pid: u32, app_id: &str) -> Result<ProcessClient, Error> {
     let format = WaveFormat::new(
         32,
         32,
-        &SampleType::Float,
+        SampleType::Float,
         MIX_RATE as usize,
         CLIENT_CHANNELS,
         None,
@@ -151,7 +151,7 @@ fn open_process_client(pid: u32, app_id: &str) -> Result<ProcessClient, Error> {
         buffer_duration_hns: CLIENT_BUFFER_HNS,
     };
     audio_client
-        .initialize_client(&format, &Direction::Capture, &mode)
+        .initialize_client(&format, Direction::Capture, mode, None)
         .map_err(|e| failed("process loopback initialize", e))?;
     // The event mode needs an event handle. The thread reads the clients
     // at fixed times and does not wait for the event.

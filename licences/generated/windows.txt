@@ -2924,7 +2924,7 @@ walkdir 2.5.1
     Copyright (c) 2015 Andrew Gallant
 want 0.3.2
     Copyright (c) 2018-2019 Sean McArthur
-wasapi 0.26.0
+wasapi 0.28.0
     Copyright (c) 2020 Henrik Enquist
 web-time 1.1.0
     Copyright (c) 2023 dAxpeDDa
