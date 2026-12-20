@@ -235,9 +235,7 @@ fn resolve_transcribe(config: &RecognitionConfig) -> Result<ExecutionSpec, Resol
             revision: m.revision.clone(),
             url: m.url.clone(),
             size_bytes: m.size_bytes,
-            format: if m.id == "nemotron-3-diarization-q80" {
-                "transcribe-gguf"
-            } else if m.kind == ModelKind::Asr {
+            format: if m.id == "nemotron-3-diarization-q80" || m.kind == ModelKind::Asr {
                 "transcribe-gguf"
             } else {
                 "onnx"
