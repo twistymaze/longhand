@@ -11,7 +11,7 @@ use rig_core::http_client::{self, Bytes, HttpClientExt, Request};
 use summarize::{Limits, Transport, TransportError};
 
 /// Send a POST to `url` and read the whole body.
-#[expect(
+#[allow(
     clippy::result_large_err,
     reason = "Rig's own error type, passed on as Rig returns it"
 )]
