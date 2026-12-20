@@ -25,6 +25,7 @@ tags:
   - cmake-cache
   - transcribe-cpp
 last_updated: 2026-10-19
+check: "none: The NeMo helper no longer exists, so no check applies"
 ---
 
 # The NeMo helper was built for the CPU of the build machine and stopped with an illegal instruction on another CPU
