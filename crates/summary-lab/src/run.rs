@@ -148,6 +148,10 @@ pub struct BaselineFile {
     /// A file from before the lab measured the steps has none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub steps: Option<Vec<StepUsage>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub findings: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied_edits: Option<usize>,
 }
 
 /// One agent run of one note and model.
@@ -825,13 +829,24 @@ async fn baseline(
                 );
             }
         }
-        Ok::<_, String>((produced.summary.body, steps))
+        Ok::<_, String>((
+            produced.summary.body,
+            steps,
+            produced.findings,
+            produced.applied_edits,
+        ))
     })
     .await
     .map_err(|_| "the baseline task stopped".to_string())?;
-    let (summary, steps, error) = match result {
-        Ok((summary, steps)) => (Some(summary), Some(steps), None),
-        Err(error) => (None, None, Some(error)),
+    let (summary, steps, findings, applied_edits, error) = match result {
+        Ok((summary, steps, findings, applied)) => (
+            Some(summary),
+            Some(steps),
+            Some(findings),
+            Some(applied),
+            None,
+        ),
+        Err(error) => (None, None, None, None, Some(error)),
     };
     let file = BaselineFile {
         key,
@@ -839,6 +854,8 @@ async fn baseline(
         elapsed_ms: start.elapsed().as_millis() as u64,
         summary,
         error,
+        findings,
+        applied_edits,
         steps,
     };
     if file.summary.is_some() {
@@ -1013,7 +1030,7 @@ async fn agent_run(
         progress: None,
     };
     let result = match shape {
-        Shape::Auto => unreachable!("auto is resolved above"),
+        Shape::Auto | Shape::None => unreachable!("only agent runs reach this point"),
         Shape::Single => {
             let tools = ToolSet::new(vec![&source])?;
             let messages = prompts::agent(&facts, strategy, &prompt.text, None, user);
@@ -1121,6 +1138,7 @@ pub fn planned_agent_calls(
         shape => shape,
     };
     match shape {
+        Shape::None => 0,
         Shape::Auto | Shape::Single => limits.model_calls,
         Shape::Readers => {
             let reader = config.reader_limits.limits(model.context_tokens, None);
@@ -1178,7 +1196,7 @@ fn print_plan(config: &RunConfig, manifest: &Manifest, root: &Path) {
             model.model,
             model.context_tokens,
             model.budget_source,
-            manifest.notes.len()
+            manifest.notes.len() * config.baselines
         );
     }
     println!("at most {total} agent model calls in all, plus the baselines that are not reused");

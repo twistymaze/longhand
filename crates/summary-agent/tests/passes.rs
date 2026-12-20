@@ -450,6 +450,10 @@ async fn findings_go_to_a_reviser_whose_edits_change_only_their_text() {
     ]);
     let draft = "# Summary\n\nBudget is flat. Sam owns it.\n\n- Next review in May.";
     let result = pass(&model, Limits::default()).review(draft, 8, 400).await;
+    assert_eq!(
+        (result.totals.findings, result.totals.applied_edits),
+        (1, 2)
+    );
     assert_eq!(result.outcome, Outcome::Summary);
     assert_eq!(
         result.summary.as_deref(),

@@ -222,6 +222,11 @@ pub struct TurnRecord {
 pub struct RunTotals {
     pub model_calls: usize,
     pub tool_calls: usize,
+    /// Nonempty finding lines from the auditors.
+    #[serde(default)]
+    pub findings: usize,
+    #[serde(default)]
+    pub applied_edits: usize,
     pub input_tokens: u64,
     pub output_tokens: u64,
     /// The input tokens that the provider read from its cache.
@@ -242,6 +247,8 @@ impl RunTotals {
     pub fn add(&mut self, other: &RunTotals) {
         self.model_calls += other.model_calls;
         self.tool_calls += other.tool_calls;
+        self.findings += other.findings;
+        self.applied_edits += other.applied_edits;
         self.input_tokens += other.input_tokens;
         self.output_tokens += other.output_tokens;
         self.cached_tokens += other.cached_tokens;

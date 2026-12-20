@@ -884,6 +884,10 @@ async fn a_run_with_no_agent_runs_measures_the_steps_of_each_baseline() {
     assert!(report.steps[3].requests <= 1.0);
     let run = &report.pipeline_runs[0];
     assert_eq!((run.baselines, run.not_measured), (2, 0));
+    assert_eq!(
+        (run.writer_tools, run.findings, run.applied_edits),
+        (0.0, Some(0.0), Some(0.0))
+    );
     assert_eq!(run.requests, 4.0);
     let text = fs::read_to_string(setup.out.path().join("steps/report.md")).unwrap();
     assert!(text.contains("## Pipeline steps") && text.contains("| auditors | 1.0 |"));
@@ -931,6 +935,14 @@ async fn versus_halves_puts_two_baselines_of_one_run_in_each_request() {
     let mut sources: Vec<&str> = judged.order.iter().map(|c| c.source.as_str()).collect();
     sources.sort();
     assert_eq!(sources, ["run:four#first", "run:four#second"]);
+    for metric in ["Overall", "Coverage", "Faithfulness"] {
+        assert!(
+            text.contains(&format!(
+                "| judge/a | {metric} | 6 | 0.000 | 0.000 to 0.000 | 0.000 |"
+            )),
+            "{text}"
+        );
+    }
     // Equal texts get equal scores: no difference, and a tie for each
     // note.
     let row = text

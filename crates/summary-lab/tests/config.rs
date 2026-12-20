@@ -157,6 +157,15 @@ fn a_run_configuration_takes_pipeline_options_and_no_agent_runs() {
 }
 
 #[test]
+fn none_runs_only_the_baselines() {
+    let config = summary_lab::run_config::RunConfig::parse(
+        r#"{"name":"none","storage":"/notes","notes":{"list":{}},"models":["x"],"shape":"none"}"#,
+    )
+    .unwrap();
+    assert_eq!(config.runs, 0);
+}
+
+#[test]
 fn a_pipeline_option_with_an_unknown_name_is_refused() {
     let error = run_config(serde_json::json!({"no_such_option": true})).unwrap_err();
     assert!(error.contains("no_such_option"), "{error}");

@@ -656,6 +656,8 @@ pub struct PipelineOptions {}
 /// A summary with the usage of the run that made it.
 #[derive(Debug, Clone)]
 pub struct Produced {
+    pub findings: usize,
+    pub applied_edits: usize,
     pub summary: Summary,
     /// The usage of each step, in the order in which the steps start. The
     /// title request is not a step of this run.
@@ -747,6 +749,8 @@ pub fn produce_measured(
         body,
     };
     let produced = |body: String, turns: &[summary_agent::TurnRecord], replayed: usize| Produced {
+        findings: 0,
+        applied_edits: 0,
         summary: meta(body),
         steps: step_usage(turns),
         replayed,
@@ -884,7 +888,11 @@ pub fn produce_measured(
             log::warn!("could not delete the title request of {note_id}: {e}");
         }
     }
-    Ok(produced(body, &records, turns.replayed()))
+    Ok(Produced {
+        findings: review.totals.findings,
+        applied_edits: review.totals.applied_edits,
+        ..produced(body, &records, turns.replayed())
+    })
 }
 
 /// The saved budget of the run, or a new one (KTD5, KTD6). A saved budget

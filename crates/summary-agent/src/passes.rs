@@ -407,6 +407,8 @@ impl Pass<'_> {
             done = join(done, result);
             match reply {
                 Some(text) if !text.trim().trim_matches('.').eq_ignore_ascii_case("none") => {
+                    done.totals.findings +=
+                        text.lines().filter(|line| !line.trim().is_empty()).count();
                     found[slot] = Some(text.trim().to_string());
                 }
                 Some(_) => {}
@@ -443,6 +445,7 @@ impl Pass<'_> {
         };
         match apply_edits(draft, &reply) {
             Ok((revised, applied, total)) => {
+                done.totals.applied_edits = applied;
                 done.outcome = Outcome::Summary;
                 done.summary = Some(revised);
                 done.detail = Some(format!("review: {applied} of {total} edits applied"));

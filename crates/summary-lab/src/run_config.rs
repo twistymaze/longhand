@@ -15,6 +15,8 @@ use summary_agent::{HistoryPolicy, Limits};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
+    /// Only run the app's pipeline.
+    None,
     /// `single` when the whole transcript fits in the room for the tool
     /// results of one turn, else `readers`
     /// ([`summary_agent::shapes::transcript_fits`]).
@@ -268,8 +270,11 @@ pub fn result_chars(max_chars: Option<usize>, context_tokens: u32) -> usize {
 impl RunConfig {
     /// Parse and check the text of a configuration file.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: RunConfig =
+        let mut config: RunConfig =
             serde_json::from_str(text).map_err(|e| format!("the configuration: {e}"))?;
+        if config.shape == Shape::None {
+            config.runs = 0;
+        }
         config.check()?;
         Ok(config)
     }

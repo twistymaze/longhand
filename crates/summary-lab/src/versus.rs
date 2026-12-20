@@ -364,6 +364,8 @@ struct Cell {
     diffs: BTreeMap<String, Vec<f64>>,
     /// The difference to the reference, by judge.
     judge_diffs: BTreeMap<String, Vec<f64>>,
+    /// Paired differences for each judge and metric, grouped by note.
+    metrics: BTreeMap<(String, &'static str), BTreeMap<String, Vec<f64>>>,
     agent_files: usize,
     no_summary: usize,
 }
@@ -425,7 +427,7 @@ fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Resul
             let Ok(file) = read_json::<JudgeFile>(&request.path(folder, judge)) else {
                 continue;
             };
-            let base = file.score_of(&reference).map(|s| f64::from(s.overall));
+            let base = file.score_of(&reference);
             for source in &request.sources {
                 let Some(score) = file.score_of(source) else {
                     continue;
@@ -445,7 +447,22 @@ fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Resul
                     entry.errors.push(f64::from(total));
                 }
                 if let Some(base) = base {
-                    let diff = f64::from(score.overall) - base;
+                    let diff = f64::from(score.overall) - f64::from(base.overall);
+                    if spec.compare != Compare::Agents && source != &reference {
+                        for (metric, value, original) in [
+                            ("Overall", score.overall, base.overall),
+                            ("Coverage", score.coverage, base.coverage),
+                            ("Faithfulness", score.faithfulness, base.faithfulness),
+                        ] {
+                            entry
+                                .metrics
+                                .entry((judge.clone(), metric))
+                                .or_default()
+                                .entry(request.note.note.note_id.clone())
+                                .or_default()
+                                .push(f64::from(value) - f64::from(original));
+                        }
+                    }
                     entry
                         .diffs
                         .entry(request.note.note.note_id.clone())
@@ -567,6 +584,32 @@ fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Resul
                     .collect::<Vec<_>>()
                     .join(" | "),
             ));
+        }
+        for ((m, source), c) in &cells {
+            if *m != model || c.metrics.is_empty() {
+                continue;
+            }
+            let width = if spec.compare == Compare::Halves {
+                "Noise"
+            } else {
+                "Half-width"
+            };
+            out_text.push_str(&format!(
+                "\n### {source} against {reference}\n\n| Judge | Score | Pairs | Difference | 90% interval | {width} |\n|---|---|---|---|---|---|\n"
+            ));
+            for ((judge, metric), by_note) in &c.metrics {
+                let pairs: usize = by_note.values().map(Vec::len).sum();
+                let values: Vec<_> = by_note.values().filter_map(|v| mean(v)).collect();
+                let seed = spec.seed ^ ((source.len() as u64) << 7);
+                let interval = bootstrap(&values, seed).map_or_else(
+                    || "- | -".to_string(),
+                    |(lo, hi)| format!("{lo:.3} to {hi:.3} | {:.3}", (hi - lo) / 2.0),
+                );
+                out_text.push_str(&format!(
+                    "| {judge} | {metric} | {pairs} | {} | {interval} |\n",
+                    cell(mean(&values), 3)
+                ));
+            }
         }
     }
     Ok(out_text)

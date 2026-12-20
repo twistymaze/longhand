@@ -68,7 +68,7 @@ const USAGE: &str = "usage:
       --candidate <run>[/<model folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
   summary-lab versus --name <name> --run <reference run> --run <run>... [--baselines] \\
       [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
-  summary-lab versus --name <name> --run <run> --halves \\
+  summary-lab versus --name <name> --run <run> --baselines --split \\
       [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
   summary-lab notes --audio <file>... --storage <folder> --models <folder> [--model-id <name>]";
 
@@ -280,6 +280,7 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
     let (mut name, mut runs, mut judges, mut models, mut seed) =
         (None, Vec::new(), Vec::new(), Vec::new(), 1);
     let mut compare = Compare::Agents;
+    let mut split = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -289,6 +290,7 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
         };
         match arg.as_str() {
             "--baselines" if compare == Compare::Agents => compare = Compare::Baselines,
+            "--split" => split = true,
             "--halves" if compare == Compare::Agents => compare = Compare::Halves,
             "--baselines" | "--halves" => {
                 return Err("use --baselines or --halves, not both".into());
@@ -304,6 +306,12 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
     }
     let name = name.ok_or(format!("versus needs --name\n{USAGE}"))?;
     check_name(&name)?;
+    if split {
+        if compare != Compare::Baselines {
+            return Err("--split needs --baselines".into());
+        }
+        compare = Compare::Halves;
+    }
     if compare == Compare::Halves && runs.len() != 1 {
         return Err(format!("versus --halves needs one --run\n{USAGE}"));
     }

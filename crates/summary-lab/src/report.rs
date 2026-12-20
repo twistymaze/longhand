@@ -157,6 +157,12 @@ pub struct StepReport {
 /// measured baselines.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PipelineRun {
+    #[serde(default)]
+    pub writer_tools: f64,
+    #[serde(default)]
+    pub findings: Option<f64>,
+    #[serde(default)]
+    pub applied_edits: Option<f64>,
     pub note_id: String,
     pub model: String,
     pub baselines: usize,
@@ -191,6 +197,9 @@ fn pipeline_usage(
                 .join(&note.note.note_id)
                 .join(&model.folder);
             let mut total = StepUsage::default();
+            let mut writer_tools = 0;
+            let mut findings = Some(0);
+            let mut edits = Some(0);
             let (mut count, mut not_measured, mut title_ms) = (0, 0, 0);
             for sample in 1..=manifest.config.baselines {
                 let path = dir.join(baseline_file(sample));
@@ -203,8 +212,15 @@ fn pipeline_usage(
                     continue;
                 };
                 count += 1;
+                findings = findings.zip(file.findings).map(|(sum, value)| sum + value);
+                edits = edits
+                    .zip(file.applied_edits)
+                    .map(|(sum, value)| sum + value);
                 for step in &usage {
                     add(&mut total, step);
+                    if matches!(step.step.as_str(), "writer" | "group writers") {
+                        writer_tools += step.tool_calls;
+                    }
                     if step.step == "title" {
                         title_ms += step.elapsed_ms;
                     }
@@ -217,6 +233,9 @@ fn pipeline_usage(
             measured += count;
             let n = count.max(1) as f64;
             runs.push(PipelineRun {
+                writer_tools: writer_tools as f64 / n,
+                findings: findings.filter(|_| count > 0).map(|v| v as f64 / n),
+                applied_edits: edits.filter(|_| count > 0).map(|v| v as f64 / n),
                 note_id: note.note.note_id.clone(),
                 model: model.model.clone(),
                 baselines: count,
@@ -564,6 +583,9 @@ fn outcome_text(outcomes: &BTreeMap<String, usize>) -> String {
 /// steps.
 fn pipeline_markdown(md: &mut String, report: &Report) {
     if report.steps.is_empty() {
+        if report.pipeline_runs.iter().any(|r| r.not_measured > 0) {
+            md.push_str("\nPipeline usage: not measured.\n");
+        }
         return;
     }
     let _ = writeln!(
@@ -596,13 +618,17 @@ fn pipeline_markdown(md: &mut String, report: &Report) {
     }
     let _ = writeln!(
         md,
-        "\n| Note | Model | Measured baselines | Not measured | Requests | Input tokens | Cached | Output tokens | Cost | Seconds to the summary | Seconds with the title |"
+        "\n| Note | Model | Measured baselines | Not measured | Requests | Input tokens | Cached | Output tokens | Cost | Seconds to the summary | Seconds with the title | Writer tool calls | Findings | Applied edits |"
     );
-    let _ = writeln!(md, "|---|---|---|---|---|---|---|---|---|---|---|");
+    let _ = writeln!(
+        md,
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+    );
+    let measured = |v: Option<f64>| v.map_or_else(|| "-".into(), |x| format!("{x:.1}"));
     for r in &report.pipeline_runs {
         let _ = writeln!(
             md,
-            "| {} | {} | {} | {} | {:.1} | {:.0} | {:.0} | {:.0} | {:.4} | {:.1} | {:.1} |",
+            "| {} | {} | {} | {} | {:.1} | {:.0} | {:.0} | {:.0} | {:.4} | {:.1} | {:.1} | {:.1} | {} | {} |",
             r.note_id,
             r.model,
             r.baselines,
@@ -614,6 +640,9 @@ fn pipeline_markdown(md: &mut String, report: &Report) {
             r.cost,
             r.summary_seconds,
             r.seconds,
+            r.writer_tools,
+            measured(r.findings),
+            measured(r.applied_edits),
         );
     }
 }
