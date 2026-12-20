@@ -19,7 +19,7 @@
   "show_recording_widget": true,
   "silence_check_minutes": 30,
   "speaker_processing_mode": "after_stop",
-  "speaker_source": "pyannote",
+  "speaker_source": "nemotron",
   "stop_countdown_minutes": 2,
   "transcript_removal": "off"
 }

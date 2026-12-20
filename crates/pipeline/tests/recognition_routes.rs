@@ -646,3 +646,13 @@ fn nemotron_mixed_timing_schedules_independent_analysis() {
         assert!(graph.stages.contains(&session_core::Stage::Diarize));
     }
 }
+
+#[test]
+fn saved_helper_routes_read_as_transcribe() {
+    for name in ["SeparateNemo", "CombinedNemo"] {
+        assert_eq!(
+            serde_json::from_value::<Route>(name.into()).unwrap(),
+            Route::SeparateTranscribe
+        );
+    }
+}

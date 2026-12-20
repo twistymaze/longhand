@@ -84,13 +84,10 @@ export function applyRecognition(
     incoming = batch.events;
     for (const [key, block] of Object.entries(blocks)) {
       if (scope(block.event) !== eventScope) continue;
-      const replacedSpeakerPreview =
-        family === "interim" &&
-        isLiveSpeakerBlock(block) &&
-        incoming.some((next) => next.key === block.event.key);
-      const replacedFamilyBlock =
-        block.kind === family && !(family === "interim" && isLiveSpeakerBlock(block));
-      if (replacedFamilyBlock || replacedSpeakerPreview || (family === "speakers" && isLiveSpeakerBlock(block)))
+      const replace = isLiveSpeakerBlock(block)
+        ? family === "speakers" || incoming.some((next) => next.key === block.event.key)
+        : block.kind === family;
+      if (replace)
         delete blocks[key];
     }
     delete batches[batchKey];

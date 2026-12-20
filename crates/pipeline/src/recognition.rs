@@ -21,9 +21,8 @@ pub const SPEAKERS_KEY: &str = "recognition-speakers-v1";
 pub enum Route {
     Off,
     SeparatePyannote,
+    #[serde(alias = "SeparateNemo", alias = "CombinedNemo")]
     SeparateTranscribe,
-    SeparateNemo,
-    CombinedNemo,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskGraph {

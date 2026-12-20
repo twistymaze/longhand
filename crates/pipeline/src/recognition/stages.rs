@@ -399,10 +399,7 @@ fn analyze(
                 turns.extend(map_diarize_turns(&raw, &spans, &scope));
             }
         }
-        Route::SeparateNemo | Route::CombinedNemo => {
-            return Err(failed("legacy recognition route is not supported"));
-        }
-        _ => return Err(failed("this route does not use separate speaker analysis")),
+        Route::Off => return Err(failed("this route does not use separate speaker analysis")),
     }
     checkpoint::put(
         store,
