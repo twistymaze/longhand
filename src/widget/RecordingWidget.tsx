@@ -25,7 +25,7 @@
 
 import { type MouseEvent, type PointerEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { commands, events, type Prompt, type RecordingStatus } from "../bindings";
+import { commands, events, type Prompt, type RecordingStatus_Serialize as RecordingStatus } from "../bindings";
 import { LevelBars } from "../session/LevelBars";
 import { formatPosition } from "../lib/timeline";
 import { answerPrompt, useCountdown, usePrompt } from "../recording/StillRecording";
@@ -99,11 +99,11 @@ export function RecordingWidget() {
       }),
       events.widgetPointer.listen(({ payload }) => {
         setInside(payload.inside);
-        setHovered(payload.inside ? controlAt(payload.x, payload.y) : null);
+        setHovered(payload.inside && payload.x !== null && payload.y !== null ? controlAt(payload.x, payload.y) : null);
       }),
       events.captureTick.listen(({ payload }) => {
         setRecordedMs(payload.recorded_ms);
-        setLevels((l) => [...l.slice(-(LEVELS - 1)), payload.peak]);
+        setLevels((l) => [...l.slice(-(LEVELS - 1)), payload.peak ?? 0]);
       }),
       events.recordingChanged.listen(() => void refresh()),
       events.captureEnded.listen(() => void refresh()),

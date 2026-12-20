@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { SessionEntry } from "../bindings";
+import type { SessionEntry_Serialize as SessionEntry } from "../bindings";
 import { sessionTitle } from "../processing/describe";
 import { groupByDay, rowTitle } from "./group";
 

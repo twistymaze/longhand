@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Readiness } from "../bindings";
+import type { Readiness_Serialize as Readiness } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { MicrophoneAccessRow, SystemAudioAccessRow } from "./Permissions";
 

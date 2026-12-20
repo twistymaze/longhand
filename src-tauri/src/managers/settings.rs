@@ -426,6 +426,7 @@ pub struct ProviderEntry {
     /// The Thinking level that the user picked (R5). `None` uses the
     /// default of the provider kind, which is never saved (R6, KTD7).
     #[serde(deserialize_with = "known_thinking")]
+    #[specta(type = Option<ThinkingLevel>)]
     pub thinking: Option<ThinkingLevel>,
     /// How many requests go to the provider at the same time, as the user
     /// set it (R12). `None` uses the default of the provider kind (KTD7).

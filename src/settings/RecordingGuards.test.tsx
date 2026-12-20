@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
-import type { CheckTimeSetting, Settings } from "../bindings";
+import type { CheckTimeSetting, Settings_Serialize as Settings } from "../bindings";
 import { type CommandHandler, mockTauri } from "../test/tauri";
 import { RecordingGuards } from "./RecordingGuards";
 

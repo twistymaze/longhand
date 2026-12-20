@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { NewNoteType, NoteTypeEntry, NoteTypeList, Readiness } from "../bindings";
+import type { NewNoteType, NoteTypeEntry_Serialize as NoteTypeEntry, NoteTypeList_Serialize as NoteTypeList, Readiness_Serialize as Readiness } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { NewNoteButton } from "./NewNoteButton";
 

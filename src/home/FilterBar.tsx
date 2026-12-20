@@ -9,7 +9,7 @@
 // a day.
 
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
-import type { NoteTypeEntry, TagEntry } from "../bindings";
+import type { NoteTypeEntry_Serialize as NoteTypeEntry, TagEntry } from "../bindings";
 import { GENERAL, TagLabel } from "../lib/Labels";
 import { type Segment, SegmentedControl } from "../lib/SegmentedControl";
 import { Menu, type MenuEntry } from "../session/SessionMenu";

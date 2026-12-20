@@ -4,7 +4,7 @@
 // session again when that session's `version` moves.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, events, type SessionEntry, type SpeakerProgressView } from "../bindings";
+import { commands, events, type SessionEntry_Serialize as SessionEntry, type SpeakerProgressView } from "../bindings";
 
 /// `summary_step` is the step of the summary pipeline: "parts", "groups",
 /// "final" or "review", and `null` for the transcribe stage.

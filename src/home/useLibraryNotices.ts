@@ -4,7 +4,7 @@
 // imports or the watched folder.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, events, type LibraryNotices } from "../bindings";
+import { commands, events, type LibraryNotices_Serialize as LibraryNotices } from "../bindings";
 import { useReloadOn } from "../lib/useReloadOn";
 
 const ignore = () => {};

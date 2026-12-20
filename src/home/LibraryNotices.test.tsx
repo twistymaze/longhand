@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ImportNotices, LibraryNotices as Notices } from "../bindings";
+import type { ImportNotices_Serialize as ImportNotices, LibraryNotices_Serialize as Notices } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { LibraryNotices } from "./LibraryNotices";
 import { useLibraryNotices } from "./useLibraryNotices";

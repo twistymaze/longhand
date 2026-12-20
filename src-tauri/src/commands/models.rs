@@ -11,7 +11,6 @@ use crate::managers::processing::ProcessingManager;
 use crate::managers::settings;
 
 #[tauri::command]
-#[specta::specta]
 pub fn model_statuses(app: AppHandle, manager: State<'_, Arc<ModelsManager>>) -> Vec<ModelStatus> {
     manager
         .statuses_for(&settings::get_settings(&app).recognition_config())
@@ -20,7 +19,6 @@ pub fn model_statuses(app: AppHandle, manager: State<'_, Arc<ModelsManager>>) ->
 
 /// The speaker-detection weights as one item (R7).
 #[tauri::command]
-#[specta::specta]
 pub fn speaker_models_status(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,
@@ -35,7 +33,6 @@ pub fn speaker_models_status(
 /// Start fetching `ids`; progress and the outcome arrive as
 /// `ModelDownloadEvent`s.
 #[tauri::command]
-#[specta::specta]
 pub fn download_models(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,
@@ -45,7 +42,6 @@ pub fn download_models(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn cancel_model_downloads(manager: State<'_, Arc<ModelsManager>>) {
     manager.cancel_all();
 }
@@ -54,7 +50,6 @@ pub fn cancel_model_downloads(manager: State<'_, Arc<ModelsManager>>) {
 /// no kept bundle needs (R8). The app refuses a model that it still needs
 /// (KTD12).
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_model(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,
@@ -153,7 +148,6 @@ fn remove_unneeded(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn resolve_recognition(
     config: ::models::recognition::RecognitionConfig,
 ) -> Result<::models::recognition::ExecutionSpec, String> {
@@ -162,7 +156,6 @@ pub fn resolve_recognition(
 
 /// Download the missing files of the bundle of `asr_model` (R10).
 #[tauri::command]
-#[specta::specta]
 pub fn download_model_bundle(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,

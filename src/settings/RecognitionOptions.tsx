@@ -1,12 +1,12 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import {
   commands,
-  type ExecutionSpec,
-  type ModelStatus,
+  type ExecutionSpec_Serialize as ExecutionSpec,
+  type ModelStatus_Serialize as ModelStatus,
   type ProcessingMode,
-  type RecognitionChoice,
+  type RecognitionChoice_Serialize as RecognitionChoice,
   type RecognitionConfig,
-  type Settings,
+  type Settings_Serialize as Settings,
   type SpeakerSource,
 } from "../bindings";
 import { Group, fieldClass, formatBytes } from "./ui";
@@ -77,7 +77,7 @@ export function RecognitionOptions({
   const preferences = useRef({
     processing_mode: initial.processing_mode,
     speaker_processing_mode: initial.speaker_processing_mode ?? "after_stop",
-    language: initial.language,
+    language: initial.language ?? null,
   });
   const [shown, setShown] = useState(preferences.current);
   const prefer = (change: Partial<typeof preferences.current>) => {
@@ -87,7 +87,7 @@ export function RecognitionOptions({
   // The configuration that the selected model uses, which the controls show.
   const [draft, setDraft] = useState(() => ({
     ...initial,
-    language: usableLanguage(initial.asr_model, initial.language),
+    language: usableLanguage(initial.asr_model, initial.language ?? null),
   }));
   // `base` with the timing preferences, for the choice that fits them best.
   const wanted = (base: RecognitionConfig): RecognitionConfig => ({

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { NoteTypeEntry, TagEntry } from "../bindings";
+import type { NoteTypeEntry_Serialize as NoteTypeEntry, TagEntry } from "../bindings";
 import { generalIsChoice, keepExisting, menuOrder, noFilter, typesInUse } from "./filter";
 
 const type = (name: string, over: Partial<NoteTypeEntry> = {}): NoteTypeEntry => ({

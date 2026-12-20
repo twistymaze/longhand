@@ -9,10 +9,10 @@ import {
   type AgentBlockStatus,
   commands,
   events,
-  type DestinationStatus,
+  type DestinationStatus_Serialize as DestinationStatus,
   type MovePauseCause,
   type MoveState,
-  type Settings,
+  type Settings_Serialize as Settings,
 } from "../bindings";
 import { OldNoteRemoval } from "./TranscriptRemoval";
 import { useFolderChange } from "./OldNotesDialog";

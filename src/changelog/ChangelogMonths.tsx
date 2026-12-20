@@ -8,7 +8,7 @@
 // line of a wrapped line.
 
 import { openUrl } from "@tauri-apps/plugin-opener";
-import type { ChangelogEntry } from "../bindings";
+import type { ChangelogEntry_Serialize as ChangelogEntry } from "../bindings";
 import { type ChangelogMonth, prAddress } from "./months";
 
 function Line({ entry }: { entry: ChangelogEntry }) {

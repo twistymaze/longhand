@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
-import type { NoteTypeEntry, NoteTypeList, SummaryPromptList, TagEntry } from "../bindings";
+import type { NoteTypeEntry_Serialize as NoteTypeEntry, NoteTypeList_Serialize as NoteTypeList, SummaryPromptList, TagEntry } from "../bindings";
 import { type CommandHandler, type TauriMock, mockTauri } from "../test/tauri";
 import { TypesAndTags } from "./TypesAndTags";
 

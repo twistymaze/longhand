@@ -2639,7 +2639,6 @@ parking_lot 0.12.5
     Copyright (c) 2016 The Rust Project Developers
 parking_lot_core 0.9.12
     Copyright (c) 2016 The Rust Project Developers
-paste 1.0.15
 percent-encoding 2.3.2
     Copyright (c) 2013-2025 The rust-url developers
 phf 0.14.0
@@ -2770,10 +2769,10 @@ socket2 0.6.7
     Copyright (c) 2014 Alex Crichton
 softbuffer 0.4.8
     Copyright 2022 Kirill Chibisov
-specta 2.0.0-rc.22
-specta-macros 2.0.0-rc.18
-specta-serde 0.0.9
-specta-typescript 0.0.9
+specta 2.0.0-rc.29
+specta-macros 2.0.0-rc.29
+specta-serde 0.0.16
+specta-typescript 0.0.16
 stable_deref_trait 1.2.1
     Copyright (c) 2017 Robert Grosse
 strength_reduce 0.2.4
@@ -2821,8 +2820,10 @@ tauri-runtime 2.13.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
 tauri-runtime-wry 2.13.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
-tauri-specta 2.0.0-rc.21
-tauri-specta-macros 2.0.0-rc.16
+tauri-specta 2.0.0-rc.30
+    Copyright (c) 2022 Oscar Beaumont
+tauri-specta-macros 2.0.0-rc.30
+tauri-specta-pin 0.1.1
 tauri-utils 2.11.0
     Copyright (c) 2017 - Present Tauri Apps Contributors
 tauri-winrt-notification 0.8.1
@@ -2831,9 +2832,7 @@ tempfile 3.27.0
     Copyright (c) 2015 Steven Allen
 tendril 0.5.1
     Copyright (c) 2015 Keegan McAllister
-thiserror 1.0.69
 thiserror 2.0.21
-thiserror-impl 1.0.69
 thiserror-impl 2.0.21
 time 0.3.55
     Copyright (c) Jacob Pratt et al.
@@ -2944,6 +2943,7 @@ windows-core 0.62.2
 windows-future 0.3.2
 windows-implement 0.60.2
 windows-interface 0.59.3
+windows-link 0.101.0
 windows-link 0.2.1
 windows-native-keyring-store 1.1.0
     Copyright (c) 2016 keyring Developers
@@ -2951,7 +2951,7 @@ windows-numerics 0.3.1
 windows-registry 0.6.1
 windows-result 0.4.1
 windows-strings 0.5.1
-windows-sys 0.52.0
+windows-sys 0.101.0
 windows-sys 0.59.0
 windows-sys 0.60.2
 windows-sys 0.61.2
@@ -3094,18 +3094,6 @@ Redistribution and use in source and binary forms, with or without modification,
 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
 
 3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
-
-THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
-
-------------------------------------------------------------------------
-
-Inflector 0.11.4
-
-Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
-
-1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
-
-2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
 
 THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 

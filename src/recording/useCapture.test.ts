@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
-import type { Prompt, RecordingStatus } from "../bindings";
+import type { Prompt_Serialize as Prompt, RecordingStatus_Serialize as RecordingStatus } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { useCapture } from "./useCapture";
 

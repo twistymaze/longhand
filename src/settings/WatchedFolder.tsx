@@ -6,7 +6,7 @@
 // shows no message. A folder that stays unavailable shows its state here.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, events, type ExistingFiles, type Settings, type WatchedFolderPreview, type WatchedFolderStatus } from "../bindings";
+import { commands, events, type ExistingFiles, type Settings_Serialize as Settings, type WatchedFolderPreview, type WatchedFolderStatus } from "../bindings";
 import { ConfirmDialog } from "../lib/ConfirmDialog";
 import { Button, ErrorText, Group, Row, Status, folderName, formatBytes } from "./ui";
 

@@ -4,7 +4,7 @@
 // that count is not zero. Rust starts the removal after the save (KTD6).
 
 import { useRef, useState } from "react";
-import { type AudioRemovalSetting, commands, type Settings } from "../bindings";
+import { type AudioRemovalSetting, commands, type Settings_Serialize as Settings } from "../bindings";
 import { readOnlyReason } from "./shared";
 import { type CommitHow, CommitField, ErrorText, Group, Row, Switch, notes, useConfirm } from "./ui";
 

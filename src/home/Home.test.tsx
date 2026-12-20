@@ -9,12 +9,12 @@ import {
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
-  ImportNotices,
-  NoteTypeList,
-  Readiness,
-  SessionDetail,
-  SessionDocument,
-  SessionEntry,
+  ImportNotices_Serialize as ImportNotices,
+  NoteTypeList_Serialize as NoteTypeList,
+  Readiness_Serialize as Readiness,
+  SessionDetail_Serialize as SessionDetail,
+  SessionDocument_Serialize as SessionDocument,
+  SessionEntry_Serialize as SessionEntry,
   TagEntry,
 } from "../bindings";
 import { tagKey, tagName } from "../lib/Labels";

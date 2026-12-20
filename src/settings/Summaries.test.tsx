@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
-import type { ProviderEntry, Settings } from "../bindings";
+import type { ProviderEntry_Serialize as ProviderEntry, Settings_Serialize as Settings } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { SummariesPane } from "./Summaries";
 

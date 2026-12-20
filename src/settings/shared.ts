@@ -2,7 +2,7 @@
 // storage folder is not available, Longhand uses the last shared settings
 // that it read, and the panes show them read-only.
 
-import type { DamagedFile, ReadOnlyCause, Settings } from "../bindings";
+import type { DamagedFile, ReadOnlyCause, Settings_Serialize as Settings } from "../bindings";
 
 const causeText: Record<ReadOnlyCause, string> = {
   no_storage_folder: "No storage folder is set.",

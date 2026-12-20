@@ -10,10 +10,10 @@ import {
   type LivePartSaved,
   type LivePartText,
   type LiveState,
-  type LiveTranscript,
+  type LiveTranscript_Serialize as LiveTranscript,
   type LiveTranscriptEvent,
   type LiveTranscriptStatus,
-  type LiveRecognitionEvent,
+  type LiveRecognitionEvent_Serialize as LiveRecognitionEvent,
 } from "../bindings";
 import { applyRecognition, applyRecognitionEvents, emptyRecognition, type RecognitionView } from "./liveRecognition";
 import type { NumberMap } from "./liveRows";

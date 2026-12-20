@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, events, type Prompt, type RecordingStatus } from "../bindings";
+import { commands, events, type Prompt, type RecordingStatus_Serialize as RecordingStatus } from "../bindings";
 import { type InputStatus, inputStatus } from "./inputStatus";
 import { usePrompt } from "./StillRecording";
 
@@ -60,7 +60,7 @@ export function useCapture(): Capture {
         setRecordedMs(payload.recorded_ms);
         setLevels((l) => {
           const next = l.length >= HISTORY ? l.slice(l.length - HISTORY + 1) : l.slice();
-          next.push(payload.peak);
+          next.push(payload.peak ?? 0);
           return next;
         });
       }),

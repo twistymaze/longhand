@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
-import type { Prompt, RecordingStatus } from "../bindings";
+import type { Prompt_Serialize as Prompt, RecordingStatus_Serialize as RecordingStatus } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { RecordingWidget } from "./RecordingWidget";
 

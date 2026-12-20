@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { useEffect, useState } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { commands, events, type Settings } from "../bindings";
+import { commands, events, type Settings_Serialize as Settings } from "../bindings";
 import { Pane } from "../settings/ui";
 import { mockTauri } from "./tauri";
 

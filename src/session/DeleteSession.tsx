@@ -4,7 +4,7 @@
 // nothing.
 
 import { useState } from "react";
-import { commands, type SessionEntry } from "../bindings";
+import { commands, type SessionEntry_Serialize as SessionEntry } from "../bindings";
 import { ConfirmDialog } from "../lib/ConfirmDialog";
 import { sentence } from "../processing/describe";
 

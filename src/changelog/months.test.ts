@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { ChangelogEntry } from "../bindings";
+import type { ChangelogEntry_Serialize as ChangelogEntry } from "../bindings";
 import { byMonth, prAddress, recentMonths } from "./months";
 
 let next = 0;

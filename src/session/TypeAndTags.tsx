@@ -10,7 +10,7 @@
 // it loads. Nothing in the row moves or flashes.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, type NoteTypeEntry } from "../bindings";
+import { commands, type NoteTypeEntry_Serialize as NoteTypeEntry } from "../bindings";
 import { GENERAL, TagLabel, TypeLabel, withGeneral } from "../lib/Labels";
 import { NewTypeDialog } from "../lib/NewTypeDialog";
 import { TagPicker } from "../lib/TagPicker";

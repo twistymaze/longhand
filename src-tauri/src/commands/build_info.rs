@@ -39,7 +39,6 @@ pub struct BuildInfo {
 
 /// Return the version, the short commit and the release flag of this build.
 #[tauri::command]
-#[specta::specta]
 pub fn build_info(app: AppHandle) -> BuildInfo {
     BuildInfo {
         version: app.package_info().version.to_string(),

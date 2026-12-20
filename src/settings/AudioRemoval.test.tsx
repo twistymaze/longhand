@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react";
 import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
-import type { AudioRemovalSetting, Settings } from "../bindings";
+import type { AudioRemovalSetting, Settings_Serialize as Settings } from "../bindings";
 import { type CommandHandler, mockTauri } from "../test/tauri";
 import { AudioRemoval, parseDays } from "./AudioRemoval";
 import { DestinationPicker } from "./DestinationPicker";

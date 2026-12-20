@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Readiness, Settings } from "../bindings";
+import type { Readiness_Serialize as Readiness, Settings_Serialize as Settings } from "../bindings";
 import { outstandingItems } from "./setup";
 
 const ready: Readiness = {

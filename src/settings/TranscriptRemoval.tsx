@@ -5,7 +5,7 @@
 // asks first. Rust starts the removal after the save.
 
 import { useRef, useState } from "react";
-import { type Settings, type TranscriptCount, type TranscriptRemovalSetting, commands } from "../bindings";
+import { type Settings_Serialize as Settings, type TranscriptCount, type TranscriptRemovalSetting, commands } from "../bindings";
 import { AudioRemoval, MAX_DAYS, MIN_DAYS, audioRemovalOf, parseDays } from "./AudioRemoval";
 import { readOnlyReason } from "./shared";
 import { type CommitHow, CommitField, ErrorText, Group, Row, Switch, notes, useConfirm } from "./ui";

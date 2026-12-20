@@ -5,7 +5,7 @@
 // nothing.
 
 import { type ReactNode, useState } from "react";
-import { commands, type ConversionNotice, type LibraryNotices as Notices } from "../bindings";
+import { commands, type ConversionNotice, type LibraryNotices_Serialize as Notices } from "../bindings";
 import { CautionIcon } from "../settings/icons";
 import { Button, folderName, notes } from "../settings/ui";
 

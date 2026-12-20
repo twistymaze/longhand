@@ -12,8 +12,8 @@ import {
   type ImportResult,
   type NewNoteType,
   type Result,
-  type Readiness,
-  type SessionEntry,
+  type Readiness_Serialize as Readiness,
+  type SessionEntry_Serialize as SessionEntry,
 } from "../bindings";
 import { GENERAL } from "../lib/Labels";
 import {

@@ -2,7 +2,7 @@
 // a link to the AI Provider pane, then the Background and the summary
 // prompts.
 
-import type { Settings } from "../bindings";
+import type { Settings_Serialize as Settings } from "../bindings";
 import { Background } from "./Background";
 import { providerName } from "./ProviderForm";
 import { SummaryPrompts } from "./SummaryPrompts";

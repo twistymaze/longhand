@@ -5,7 +5,7 @@
 // at the end, where a reader who returns to a session usually continues.
 
 import { useLayoutEffect, useRef } from "react";
-import type { DocLine } from "../bindings";
+import type { DocLine_Serialize as DocLine } from "../bindings";
 import { speakerCount } from "../home/group";
 import { formatPosition } from "../lib/timeline";
 import { Marker } from "./Marker";
