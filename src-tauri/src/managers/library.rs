@@ -1113,6 +1113,92 @@ mod tests {
     }
 
     #[test]
+    fn a_remove_event_for_an_unknown_path_emits_nothing() {
+        let root = marked_root();
+        let (mut worker, targets, _) = worker(vec![root.path().to_path_buf()], fast());
+        let (sent, emitted) = mpsc::channel();
+        worker.emit = Box::new(move |changes| {
+            let _ = sent.send(changes);
+        });
+        note(root.path(), "Planning", "a1");
+        worker.sync_watches();
+        worker.full_scan();
+        assert_eq!(emitted.try_recv().unwrap().changed, ["a1"]);
+        targets.lock().unwrap().clear();
+
+        // notify-debouncer-full 0.8 emits a Remove event when a file is
+        // created and removed inside one debounce window.
+        let watched = worker.watches[root.path()].watched.clone();
+        let ghost = root.path().join("Ghost").join("notes.md");
+        let remove = event(
+            EventKind::Remove(notify::event::RemoveKind::File),
+            &[ghost.to_str().unwrap()],
+        );
+        worker.events(
+            &watched,
+            &Ok(vec![DebouncedEvent::new(remove, Instant::now())]),
+        );
+        assert!(emitted.try_recv().is_err());
+        assert!(worker.reconciler.next_due().is_none());
+        assert!(worker.reconciler.status().problems().is_empty());
+        assert!(
+            targets
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|t| matches!(t, Target::Folders { .. }))
+        );
+    }
+
+    #[test]
+    fn a_rename_followed_by_a_new_note_at_the_old_name_reconciles_both() {
+        let root = marked_root();
+        let (mut worker, targets, _) = worker(vec![root.path().to_path_buf()], fast());
+        let (sent, emitted) = mpsc::channel();
+        worker.emit = Box::new(move |changes| {
+            let _ = sent.send(changes);
+        });
+        let old = note(root.path(), "Planning", "a1");
+        worker.sync_watches();
+        worker.full_scan();
+        assert_eq!(emitted.try_recv().unwrap().changed, ["a1"]);
+        targets.lock().unwrap().clear();
+
+        let renamed = root.path().join("Planning Archive");
+        std::fs::rename(&old, &renamed).unwrap();
+        let replacement = note(root.path(), "Planning", "b2");
+        let watched = worker.watches[root.path()].watched.clone();
+        let both = EventKind::Modify(ModifyKind::Name(RenameMode::Both));
+        let now = Instant::now();
+        worker.events(
+            &watched,
+            &Ok(vec![
+                DebouncedEvent::new(
+                    event(both, &[old.to_str().unwrap(), renamed.to_str().unwrap()]),
+                    now,
+                ),
+                DebouncedEvent::new(
+                    event(
+                        EventKind::Create(CreateKind::File),
+                        &[replacement.join("session.md").to_str().unwrap()],
+                    ),
+                    now,
+                ),
+            ]),
+        );
+        let changes = emitted.try_recv().unwrap();
+        assert_eq!(changes.changed, ["a1", "b2"]);
+        assert!(changes.removed.is_empty());
+        assert!(
+            targets
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|t| matches!(t, Target::Folders { .. }))
+        );
+    }
+
+    #[test]
     fn a_rescan_event_runs_a_full_scan() {
         let root = marked_root();
         let (mut worker, targets, _) = worker(vec![root.path().to_path_buf()], fast());
