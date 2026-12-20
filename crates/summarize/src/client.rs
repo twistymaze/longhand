@@ -27,7 +27,7 @@ use reqwest::Url;
 use rig_core::ProviderError;
 use rig_core::completion::{
     CompletionRequest, CompletionResponse, Effort, FinishReason, Message as RigMessage, Reasoning,
-    ToolDefinition,
+    ToolDefinition, Usage,
 };
 use rig_core::driver::Model;
 use rig_core::http_client::HttpClientExt;
@@ -431,10 +431,14 @@ pub struct AgentReply {
     pub cost: Option<f64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Completion {
     pub text: String,
     pub finish_reason: Option<String>,
+    /// The tokens that the provider reported for the request.
+    pub usage: Usage,
+    /// The cost in USD, when the provider reports it.
+    pub cost: Option<f64>,
 }
 
 /// The waits before each new try of a request that could not reach the
@@ -1710,9 +1714,12 @@ fn completion(route: Route, response: &CompletionResponse) -> Result<Completion,
     if text.is_empty() {
         return Err(SummarizeError::Malformed("an empty reply".into()));
     }
+    let extras = response.extras_lossy::<OpenRouterExt>();
     Ok(Completion {
         text,
         finish_reason: finish_reason.map(finish_name),
+        usage: response.usage,
+        cost: response.usage.cost.map(|cost| cost.total).or(extras.cost),
     })
 }
 

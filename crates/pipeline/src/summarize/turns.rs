@@ -21,7 +21,7 @@
 //! sorted order.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use rig_core::completion::{AssistantContent, CompletionResponse, Message as RigMessage};
 use rig_core::message::{ToolResultContent, UserContent};
@@ -64,6 +64,7 @@ pub struct Turns<'a> {
     source: Source,
     cancelled: AtomicBool,
     error: Mutex<Option<SummarizeError>>,
+    replayed: AtomicUsize,
 }
 
 impl<'a> Turns<'a> {
@@ -83,7 +84,14 @@ impl<'a> Turns<'a> {
             source: Source::of(client),
             cancelled: AtomicBool::new(false),
             error: Mutex::new(None),
+            replayed: AtomicUsize::new(0),
         }
+    }
+
+    /// The number of turns that got a saved reply and sent no request.
+    /// Such a turn has the usage of the run that saved it, and no time.
+    pub fn replayed(&self) -> usize {
+        self.replayed.load(Ordering::SeqCst)
     }
 
     /// True when a cancel stopped a turn. The agent gets the cancel as an
@@ -203,6 +211,7 @@ impl<'a> Turns<'a> {
         }
         let key = self.key(turn);
         if let Some(reply) = self.saved(&key) {
+            self.replayed.fetch_add(1, Ordering::SeqCst);
             self.clear_error();
             return Ok(reply);
         }
