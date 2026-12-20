@@ -1279,7 +1279,7 @@ dunce 1.0.5
 hound 3.5.1
 knf-rs-sys 0.3.2 (includes kaldi-native-fbank)
 ring 0.17.14
-rusqlite_migration 2.7.0
+rusqlite_migration 2.9.0
 ryu 1.0.23
 sync_wrapper 1.0.3
 
@@ -2573,7 +2573,7 @@ knf-rs-sys 0.3.2 (includes kaldi-native-fbank)
 lazy_static 1.5.1
 libc 0.2.191
     Copyright (c) The Rust Project Developers
-libsqlite3-sys 0.39.1 (includes SQLite)
+libsqlite3-sys 0.40.0 (includes SQLite)
     Copyright (c) 2014 The rusqlite developers
 lock_api 0.4.14
     Copyright (c) 2016 The Rust Project Developers
@@ -2706,7 +2706,7 @@ rig-memory 0.47.2
 rtrb 0.4.1
 rubato 5.1.1
     Copyright (c) 2020 Henrik Enquist
-rusqlite 0.41.1
+rusqlite 0.43.0
     Copyright (c) 2014 The rusqlite developers
 rustc-hash 2.1.4
 rustfft 6.4.1
@@ -3130,7 +3130,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-libsqlite3-sys 0.39.1 (includes SQLite)
+libsqlite3-sys 0.40.0 (includes SQLite)
 
 The author disclaims copyright to this source code.  In place of
 ** a legal notice, here is a blessing:
