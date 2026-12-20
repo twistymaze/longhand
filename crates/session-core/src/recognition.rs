@@ -115,7 +115,7 @@ fn invalid(message: &str) -> ArtifactError {
     ArtifactError::Invalid(message.into())
 }
 pub fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    hex::encode(Sha256::digest(bytes))
 }
 pub fn file_digest(path: &Path) -> std::io::Result<String> {
     let mut file = File::open(path)?;
@@ -128,7 +128,7 @@ pub fn file_digest(path: &Path) -> std::io::Result<String> {
         }
         hash.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hex::encode(hash.finalize()))
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fingerprints {
@@ -445,7 +445,7 @@ pub fn read_artifact(
         hash.update(&buffer[..count]);
         stable.write_all(&buffer[..count])?;
     }
-    if format!("{:x}", hash.finalize()) != reference.sha256 {
+    if hex::encode(hash.finalize()) != reference.sha256 {
         return Err(invalid("checksum mismatch"));
     }
     stable.seek(SeekFrom::Start(0))?;

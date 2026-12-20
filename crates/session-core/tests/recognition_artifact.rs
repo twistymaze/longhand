@@ -1,6 +1,40 @@
 use serde_json::json;
 use session_core::{Store, recognition::*};
 
+#[test]
+fn session_digests_match_known_values() {
+    for (bytes, expected) in [
+        (
+            &b""[..],
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        ),
+        (
+            &b"abc"[..],
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+        ),
+        (
+            &b"abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu"[..],
+            "cf5b16a778af8380036ce59e7b0492370b249b11e8f07a51afac45037afee9d1",
+        ),
+    ] {
+        assert_eq!(digest(bytes), expected);
+        assert_eq!(session_core::folder::fingerprint(bytes), expected);
+    }
+}
+
+#[test]
+fn recognition_artifact_matches_the_digest_in_the_saved_note() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../testdata/storage-folder/2026-10-01 0900 Budget review");
+    let note: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(folder.join("longhand.json")).unwrap()).unwrap();
+    let reference = &note["recognition_artifact"];
+    assert_eq!(
+        file_digest(&folder.join(reference["filename"].as_str().unwrap())).unwrap(),
+        reference["sha256"].as_str().unwrap()
+    );
+}
+
 fn fingerprints() -> Fingerprints {
     Fingerprints {
         execution: digest(b"execution"),

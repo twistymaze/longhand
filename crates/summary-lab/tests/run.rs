@@ -21,6 +21,16 @@ use summary_lab::run_config::{ModelEntry, NotesFilter, RunConfig, Shape};
 const KEY: &str = "k-secret-test-key";
 const MODEL: &str = "test/model-a";
 
+#[test]
+fn note_fingerprint_matches_a_known_value() {
+    let folder = tempfile::tempdir().unwrap();
+    fs::write(folder.path().join("a"), b"abc").unwrap();
+    assert_eq!(
+        summary_lab::snapshot::fingerprint(folder.path()).unwrap(),
+        "1f39b54dfe7a8572bbf00ba52800d767064f4a12621ce317b491a7e03e47ca48"
+    );
+}
+
 fn copy_dir(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {

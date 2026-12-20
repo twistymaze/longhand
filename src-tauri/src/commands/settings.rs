@@ -1902,6 +1902,11 @@ mod tests {
 
     const LOCAL: &str = "http://localhost:11434/v1";
 
+    #[test]
+    fn fingerprint_is_the_first_four_sha256_bytes_in_lowercase_hex() {
+        assert_eq!(fingerprint("abc"), "ba7816bf");
+    }
+
     /// R17: only a change that removes more audio at once gets a count.
     #[test]
     fn the_count_uses_the_new_delay_only_when_the_change_removes_more() {

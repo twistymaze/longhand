@@ -34,11 +34,12 @@ fn test_verify_sha256_skipped_when_none() {
 
 #[test]
 fn test_verify_sha256_passes_on_correct_hash() {
-    // Compute the real hash so the test is self-consistent.
     let (_dir, path) = write_temp_file(b"hello world");
     let actual = compute_sha256(&path).unwrap();
+    let expected = "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9";
+    assert_eq!(actual, expected);
     assert!(
-        verify_sha256(&path, Some(&actual), "test_model").is_ok(),
+        verify_sha256(&path, Some(expected), "test_model").is_ok(),
         "should pass when hash matches"
     );
     assert!(
@@ -85,7 +86,7 @@ fn test_verify_sha256_fails_and_deletes_partial_when_file_missing() {
 // caller's job), so "no Completed on a bad hash" is the rename gate too.
 
 fn sha_hex(data: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(data))
+    hex::encode(Sha256::digest(data))
 }
 
 fn http_response(status_line: &str, headers: &[String], body: &[u8]) -> Vec<u8> {
@@ -737,7 +738,7 @@ async fn pinned_download_preserves_current_artifact_and_verifies_before_ready() 
             .artifacts
             .remove(0);
     artifact.size_bytes = 3;
-    artifact.sha256 = format!("{:x}", Sha256::digest(b"old"));
+    artifact.sha256 = hex::encode(Sha256::digest(b"old"));
     fs::write(dir.path().join(&artifact.filename), b"new").unwrap();
     let path = pinned_artifact_path(dir.path(), &artifact).unwrap();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -772,7 +773,7 @@ async fn pinned_bad_hash_never_becomes_ready() {
             .artifacts
             .remove(0);
     artifact.size_bytes = 3;
-    artifact.sha256 = format!("{:x}", Sha256::digest(b"old"));
+    artifact.sha256 = hex::encode(Sha256::digest(b"old"));
     let path = pinned_artifact_path(dir.path(), &artifact).unwrap();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(partial_path(&path), b"bad").unwrap();

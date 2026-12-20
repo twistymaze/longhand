@@ -99,3 +99,27 @@ fn digest(path: &Path) -> io::Result<(u64, Vec<u8>)> {
     }
     Ok((len, hasher.finalize().to_vec()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_staged_file_digest_matches_a_known_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        let copy = dir.path().join("copy");
+        std::fs::write(&source, b"abc").unwrap();
+        assert_eq!(copy_file(&source, &copy).unwrap(), 3);
+        let (len, hash) = digest(&copy).unwrap();
+        assert_eq!(len, 3);
+        assert_eq!(
+            hash,
+            [
+                0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae,
+                0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61,
+                0xf2, 0x00, 0x15, 0xad,
+            ]
+        );
+    }
+}

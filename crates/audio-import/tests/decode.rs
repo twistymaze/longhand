@@ -141,6 +141,10 @@ fn the_hash_with_no_copy_equals_the_hash_of_the_copy() {
     let copied = copy_with_hash(&source, &dir.path().join("copy.m4a")).unwrap();
 
     assert_eq!(hash_file(&source).unwrap(), copied.sha256);
+    assert_eq!(
+        copied.sha256,
+        "9c0588ac52f707bff48057dcce04097345ca9ee325045ee324e739f0cc1621b9"
+    );
 }
 
 // The watched folder tells a slow download from a stalled one by the bytes
