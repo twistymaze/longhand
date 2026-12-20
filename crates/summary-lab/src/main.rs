@@ -36,6 +36,10 @@
 //! compares the app's pipeline with two sets of pipeline options. With
 //! `--halves`, they are the two halves of the baselines of one run.
 //!
+//! `notes` makes a note in a storage folder from each audio file, with the
+//! recognition of the app and no summary. The storage folder must be
+//! outside a Git repository.
+//!
 //! A model id that starts with `litellm:` goes to the LiteLLM server in
 //! `LITELLM_BASE_URL` with `LITELLM_API_KEY`. Every other model goes to
 //! OpenRouter with `OPENROUTER_API_KEY`. Each key can also come from a
@@ -65,7 +69,8 @@ const USAGE: &str = "usage:
   summary-lab versus --name <name> --run <reference run> --run <run>... [--baselines] \\
       [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
   summary-lab versus --name <name> --run <run> --halves \\
-      [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]";
+      [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
+  summary-lab notes --audio <file>... --storage <folder> --models <folder> [--model-id <name>]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -78,6 +83,7 @@ async fn main() -> ExitCode {
         Some("compare") => report_command(&args[1..], true),
         Some("cross") => cross_command(&args[1..]).await,
         Some("versus") => versus_command(&args[1..]).await,
+        Some("notes") => notes_command(&args[1..]).await,
         _ => Err(String::new()),
     };
     match result {
@@ -181,6 +187,37 @@ fn tool(args: &[String]) -> Result<(), String> {
         serde_json::to_string_pretty(&output).map_err(|e| e.to_string())?
     );
     Ok(())
+}
+
+async fn notes_command(args: &[String]) -> Result<(), String> {
+    let (mut audio, mut storage, mut models) = (Vec::new(), None, None);
+    let mut model_id = summary_lab::notes::DEFAULT_MODEL_ID.to_string();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = || {
+            args.next()
+                .cloned()
+                .ok_or(format!("{arg} needs a value\n{USAGE}"))
+        };
+        match arg.as_str() {
+            "--audio" => audio.push(PathBuf::from(value()?)),
+            "--storage" => storage = Some(PathBuf::from(value()?)),
+            "--models" => models = Some(PathBuf::from(value()?)),
+            "--model-id" => model_id = value()?,
+            other => return Err(format!("notes does not take {other}\n{USAGE}")),
+        }
+    }
+    let spec = summary_lab::notes::Spec {
+        audio,
+        storage: storage.ok_or(format!("notes needs --storage\n{USAGE}"))?,
+        models: models.ok_or(format!("notes needs --models\n{USAGE}"))?,
+        model_id,
+    };
+    summary_lab::notes::make(&spec, &mut |made| {
+        println!("{}", summary_lab::notes::line(made));
+    })
+    .await
+    .map(|_| ())
 }
 
 async fn cross_command(args: &[String]) -> Result<(), String> {

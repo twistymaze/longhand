@@ -5,6 +5,7 @@ pub mod config;
 pub mod cross;
 pub mod hosts;
 pub mod judge;
+pub mod notes;
 pub mod report;
 pub mod run;
 pub mod run_config;

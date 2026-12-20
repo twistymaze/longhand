@@ -60,6 +60,21 @@ cargo run -p summary-lab -- versus --name <name> --run <reference run> --run <ru
 cargo run -p summary-lab -- versus --name <name> --run <run> --halves
 ```
 
+## Notes from test audio
+
+The `notes` command makes notes that are not private, so that a lab run does not need the notes of a person:
+
+```bash
+cargo run --release -p summary-lab -- notes \
+    --audio <file> --audio <file> --storage <folder> --models <folder>
+```
+
+- Each audio file goes through the import and the recognition of the app: decode, speaker turns, transcript and verification. The note has no summary. The command sends no request.
+- The models folder holds `asr.gguf`, `weights/segmentation.onnx` and `weights/embedding.onnx`. The model catalog (`crates/models`) gives the download address and the checksum of each file. The command uses `parakeet-unified-en-0.6b-q80` as the name of the recognition model; `--model-id` sets another name.
+- The title of a note is the folder name and the file name of its audio file. A file whose note is in the storage folder is skipped, so the notes of a storage folder stay the same from one lab run to the next. Delete the storage folder to make the notes again, for example after a change to recognition.
+- For each new note, the command prints the audio length, the transcript lines, the speakers and the part of the voiced audio that has transcript text. It prints no transcript text.
+- The storage folder must be outside a Git repository. The transcripts of the test audio in `twistymaze/longhand-test-audio` must not go into this repository. The working files are in a folder next to the storage folder, and the command removes it at the end.
+
 `--out <folder>` puts the run folders in another folder than `.context/summary-lab`.
 
 ## Configuration
@@ -101,7 +116,6 @@ A run reads a JSON file. Only `name`, `storage`, `notes` and `models` are necess
 | `strategy` | The reading instructions of the agent | the built-in strategy |
 | `history` | `"compact"`: when the context is nearly full, the model writes notes that replace the older messages. `"keep_all"`: a request that does not fit ends the run. `{"trim": n}`: keep only the last n tool results whole | `compact` |
 | `prompt` | A summary prompt id | the prompt of each note's type, as in the app |
-| `runs` | Agent runs for each note and model | 3 |
 | `limits` | `model_calls`, `tool_calls` and `malformed_steps` of each agent run. These stop a model that repeats itself; they do not limit cost. `reply_tokens` sets a fixed reply allowance | 100, 200, 3. The reply allowance is the model's output maximum, cut to the room that the request leaves, as in the app |
 | `reader_limits` | The same limits for each reader of the `readers` shape | the same defaults |
 | `max_chars` | The largest size of one `get_note` result | 25,000 tokens (about the cap of Claude Code's file read tool), at most a quarter of the model's context |

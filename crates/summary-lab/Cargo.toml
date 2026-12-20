@@ -12,9 +12,13 @@ name = "summary-lab"
 path = "src/main.rs"
 
 [dependencies]
+# The `notes` command runs the recognition of the app on audio files.
+asr = { path = "../asr" }
 chrono = "0.4"
+diarize = { path = "../diarize" }
 # The models of a run run at the same time (join_all).
 futures-util = "0.3"
+import-record = { path = "../import-record" }
 library = { path = "../library" }
 note-tools = { path = "../note-tools" }
 # The app's summary pipeline on an in-memory store is the baseline (KTD7).
