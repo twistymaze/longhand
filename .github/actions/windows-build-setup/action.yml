@@ -100,10 +100,10 @@ runs:
     # The CMake builds in the caches name the tools of one MSVC toolset
     # version. An update of GitHub's runner image can install another
     # version, and then the old cached builds call a linker that is not
-    # there. So the rust-cache key and the NeMo cache key (ci.yml) contain
-    # the toolset version. msvc-dev-cmd sets VCToolsVersion only after
-    # rust-cache runs, so this step reads the default toolset version, which
-    # msvc-dev-cmd then selects, from the Visual Studio install.
+    # there. So the rust-cache key contains the toolset version. msvc-dev-cmd
+    # sets VCToolsVersion only after rust-cache runs, so this step reads the
+    # default toolset version, which msvc-dev-cmd then selects, from the
+    # Visual Studio install.
     - name: Read the MSVC toolset version
       if: runner.environment == 'github-hosted'
       shell: pwsh

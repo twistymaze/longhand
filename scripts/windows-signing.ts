@@ -22,8 +22,6 @@ const VENDOR_FILES: { name: RegExp; publishers: string[] }[] = [
   { name: /^msvcp140.*\.dll$/i, publishers: MICROSOFT },
   { name: /^vcruntime140.*\.dll$/i, publishers: MICROSOFT },
   { name: /^vcomp140.*\.dll$/i, publishers: MICROSOFT },
-  // The Vulkan loader from the LunarG runtime archive (prepare-vulkan-runtime.ps1).
-  { name: /^vulkan-1\.dll$/i, publishers: ["LunarG, Inc."] },
 ];
 
 export type Signature = { status: string; subject: string; timestamped: boolean };

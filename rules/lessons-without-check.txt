@@ -4,7 +4,6 @@
 # remove it here. scripts/check-rules.ts fails on a stale entry.
 
 docs/solutions/build-errors/macos-27-rejects-stripped-release-proc-macros.md
-docs/solutions/build-errors/nemo-helper-built-for-the-build-machine-cpu.md
 docs/solutions/build-errors/setup-bun-ebusy-on-shared-windows-runner.md
 docs/solutions/build-errors/windows-cache-from-another-msvc-toolset.md
 docs/solutions/build-errors/windows-cmake-debug-build-with-ninja-and-sccache.md
@@ -50,7 +49,6 @@ docs/solutions/logic-errors/update-flow-states-made-while-busy-missed-the-busy-r
 docs/solutions/logic-errors/verify-stopped-on-detected-sound-without-words.md
 docs/solutions/performance-issues/cargo-feature-unification-ci-rebuilds.md
 docs/solutions/performance-issues/free-space-check-asked-every-mounted-volume.md
-docs/solutions/performance-issues/nemo-cpu-threads-above-core-count-stall-inference.md
 docs/solutions/performance-issues/one-permit-made-audio-wait-for-summary-requests.md
 docs/solutions/performance-issues/sccache-compile-cache-experiment.md
 docs/solutions/performance-issues/settings-lock-held-across-a-slow-shared-save.md

@@ -5,15 +5,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "node:test";
 
-// Two scripts configure a cached CMake build folder again when it names a
-// build tool or input that is not there: build-nemo.sh for the NeMo cache, and
-// the sccache setup action for the CMake crates in target/. A runner image
-// update can remove the linker and keep the compiler, so both must check the
-// same keys. The NeMo copy once checked only the compiler, and a cache from an
-// older image failed the Windows job with a missing link.exe.
+// The sccache setup action configures cached CMake build folders again when
+// they name a missing build tool or input. A runner image update can remove
+// the linker and keep the compiler, so the check covers both.
 
 const ROOT = join(import.meta.dirname, "..");
-const GUARDS = ["scripts/build-nemo.sh", ".github/actions/sccache-setup/action.yml"];
+const GUARDS = [".github/actions/sccache-setup/action.yml"];
 const dirs: string[] = [];
 
 afterEach(() => {

@@ -1,5 +1,5 @@
 family = "cmake-cache-guards"
-rule = "A script that reuses a cached CMake build folder configures it again when the folder names a compiler, linker, ar, mt, toolchain file or Vulkan SDK file that is not there, or, in an MSVC environment, a tool of another MSVC toolset version. build-nemo.sh and the sccache setup action check the same keys."
+rule = "The sccache setup action configures a cached CMake build folder again when it names a missing compiler, linker, ar, mt, toolchain file or Vulkan SDK file, or, in an MSVC environment, a tool of another MSVC toolset version."
 state = "enforced"
 enforced_by = "node --test scripts/cmake-cache-guards.test.ts"
 lessons = ["docs/solutions/performance-issues/rust-cache-dropped-cmake-toolchain-hash-wiped-warm-windows-builds.md"]
@@ -7,4 +7,4 @@ lessons = ["docs/solutions/performance-issues/rust-cache-dropped-cmake-toolchain
 [[negative]]
 apply = "rules/negatives/cmake-cache-guards.patch"
 run = "node --test scripts/cmake-cache-guards.test.ts"
-expect = "scripts/build-nemo.sh: a cached folder that names a missing CMAKE_LINKER is configured again"
+expect = ".github/actions/sccache-setup/action.yml: a cached folder that names a missing CMAKE_LINKER is configured again"

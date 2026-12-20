@@ -15,7 +15,6 @@ set -euo pipefail
 # directory adds it here, so the record cannot be forgotten.
 BORROWED_DIRS=(
   .github/workflows
-  native/nemo-helper
   crates/audio
   crates/audio-cpal
   crates/audio-system
