@@ -80,6 +80,7 @@ fn python_or_skip() -> Option<Vec<&'static str>> {
 /// The result of one script run.
 struct Run {
     code: i32,
+    stdout: String,
     out: String,
 }
 
@@ -97,13 +98,11 @@ fn run(python: &[&str], script: &str, args: &[&str], root: &Path, tmp: &Path) ->
         .env("PYTHONIOENCODING", "utf-8")
         .output()
         .unwrap();
-    let out = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+    let out = format!("{stdout}{}", String::from_utf8_lossy(&output.stderr));
     Run {
         code: output.status.code().unwrap_or(-1),
+        stdout,
         out,
     }
 }
@@ -631,7 +630,7 @@ fn new_id_gives_an_id_that_the_prompt_scan_accepts() {
     let root = storage.path();
     let result = run(&python, "new_id.py", &[], root, tmp.path());
     assert_eq!(result.code, 0, "{}", result.out);
-    let id = result.out.trim().to_string();
+    let id = result.stdout.trim().to_string();
 
     let text = render_prompt_file(&id, "Drift prompt", "List the topics.");
     write_atomic(&prompts_folder(root), "Drift prompt.md", text.as_bytes()).unwrap();
