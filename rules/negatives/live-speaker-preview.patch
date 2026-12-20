@@ -1,0 +1,28 @@
+diff --git b/src/session/liveRecognition.ts a/src/session/liveRecognition.ts
+index b1bcf9a..df5f387 100644
+--- b/src/session/liveRecognition.ts
++++ a/src/session/liveRecognition.ts
+@@ -112,9 +112,7 @@ export function applyRecognition(
+     }
+   }
+   const committedByScope = new Map<string, LiveRecognitionRow[]>();
+-  const hasInterimText = family === "interim" && event.phase !== "patch" &&
+-    incoming.some((next) => next.rows.some((row) => row.text !== null));
+-  if (hasInterimText) {
++  if (family === "interim" && event.phase !== "patch") {
+     for (const block of Object.values(blocks)) {
+       if (block.kind !== "text") continue;
+       const key = scope(block.event);
+@@ -126,10 +124,10 @@ export function applyRecognition(
+   for (const next of incoming) {
+     const committed = committedByScope.get(scope(next)) ?? [];
+     const rows =
+-      hasInterimText
++      family === "interim" && event.phase !== "patch"
+         ? next.rows.filter(
+             (row) =>
+-              row.text === null || !committed.some((final) => overlaps(row, final)),
++              !committed.some((final) => overlaps(row, final)),
+           )
+         : next.rows;
+     const kind = event.phase === "patch" ? "text" : family;

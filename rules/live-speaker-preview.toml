@@ -1,0 +1,9 @@
+family = "live-speaker-preview"
+rule = "Final words suppress interim text, not the speaker turns that label those words."
+state = "enforced"
+enforced_by = "npm test -- src/session/liveRecognition.test.ts"
+
+[[negative]]
+apply = "rules/negatives/live-speaker-preview.patch"
+run = "npm test -- src/session/liveRecognition.test.ts"
+expect = "provisional speaker previews apply until a final snapshot replaces them"

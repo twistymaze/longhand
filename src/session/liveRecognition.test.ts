@@ -137,6 +137,12 @@ describe("live recognition growth", () => {
       { ...row(16_000, "preview two"), text: null, speaker_final: false },
     );
     view = applyRecognition(view, event([row(0, null), row(16_000, null)], { key: "word" }));
+    view = applyPreview(
+      view,
+      "live/interim/speakers/16000",
+      64_000,
+      { ...row(16_000, "preview two"), text: null, text_final: false, speaker_final: false },
+    );
     expect(speakerBlocks(view)).toEqual([
       {
         generation: "g",
