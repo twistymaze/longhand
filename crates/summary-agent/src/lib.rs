@@ -12,9 +12,11 @@ pub mod history;
 pub mod passes;
 pub mod shapes;
 pub mod sources;
+pub mod steps;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use rig_agent::run::{
@@ -189,6 +191,12 @@ pub struct TurnRecord {
     pub output_tokens: Option<u64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_tokens: Option<u64>,
+    /// The part of `input_tokens` that the provider read from its cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_tokens: Option<u64>,
+    /// The part of `input_tokens` that the provider wrote to its cache.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write_tokens: Option<u64>,
     /// The loop's estimate of the request, in tokens, before the call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub estimated_tokens: Option<u64>,
@@ -196,6 +204,10 @@ pub struct TurnRecord {
     pub cost: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
+    /// When the turn started, in milliseconds on the clock of this
+    /// process. Only the difference of two values has a meaning.
+    #[serde(default)]
+    pub started_ms: u64,
     pub elapsed_ms: u64,
     pub error: bool,
     /// The tool arguments and result, for the run folder. Never logged.
@@ -212,6 +224,12 @@ pub struct RunTotals {
     pub tool_calls: usize,
     pub input_tokens: u64,
     pub output_tokens: u64,
+    /// The input tokens that the provider read from its cache.
+    #[serde(default)]
+    pub cached_tokens: u64,
+    /// The input tokens that the provider wrote to its cache.
+    #[serde(default)]
+    pub cache_write_tokens: u64,
     /// True when a reply reported no usage, so the token totals miss it.
     pub usage_incomplete: bool,
     pub cost: f64,
@@ -226,6 +244,8 @@ impl RunTotals {
         self.tool_calls += other.tool_calls;
         self.input_tokens += other.input_tokens;
         self.output_tokens += other.output_tokens;
+        self.cached_tokens += other.cached_tokens;
+        self.cache_write_tokens += other.cache_write_tokens;
         self.usage_incomplete |= other.usage_incomplete;
         self.cost += other.cost;
     }
@@ -357,6 +377,12 @@ fn refuses_tools(excerpt: &str) -> bool {
         && (lower.contains("support") || lower.contains("no endpoints"))
 }
 
+/// The milliseconds since the first turn record of this process.
+fn now_ms() -> u64 {
+    static EPOCH: OnceLock<Instant> = OnceLock::new();
+    EPOCH.get_or_init(Instant::now).elapsed().as_millis() as u64
+}
+
 struct Driver<'a, 'b> {
     agent: &'b Agent<'a>,
     turns: Vec<TurnRecord>,
@@ -383,6 +409,25 @@ impl Driver<'_, '_> {
         }
     }
 
+    /// Put the usage of `reply` in `record` and in the totals.
+    fn count(&mut self, record: &mut TurnRecord, reply: &AgentReply) {
+        let usage = &reply.response.usage;
+        record.input_tokens = usage.input_tokens;
+        record.output_tokens = usage.output_tokens;
+        record.reasoning_tokens = usage.reasoning_tokens;
+        record.cached_tokens = usage.cached_input_tokens;
+        record.cache_write_tokens = usage.cache_creation_input_tokens;
+        record.cost = reply.cost;
+        record.host = reply.served_by.clone();
+        self.totals.input_tokens += usage.input_tokens.unwrap_or(0);
+        self.totals.output_tokens += usage.output_tokens.unwrap_or(0);
+        self.totals.cached_tokens += usage.cached_input_tokens.unwrap_or(0);
+        self.totals.cache_write_tokens += usage.cache_creation_input_tokens.unwrap_or(0);
+        self.totals.usage_incomplete |=
+            usage.input_tokens.is_none() || usage.output_tokens.is_none();
+        self.totals.cost += reply.cost.unwrap_or(0.0);
+    }
+
     fn record(&mut self, kind: TurnKind) -> TurnRecord {
         TurnRecord {
             agent: self.agent.name.clone(),
@@ -393,9 +438,12 @@ impl Driver<'_, '_> {
             input_tokens: None,
             output_tokens: None,
             reasoning_tokens: None,
+            cached_tokens: None,
+            cache_write_tokens: None,
             estimated_tokens: None,
             cost: None,
             host: None,
+            started_ms: now_ms(),
             elapsed_ms: 0,
             error: false,
             arguments: None,
@@ -485,23 +533,13 @@ impl Agent<'_> {
                             return driver.end(outcome_of(&error), None, Some(detail));
                         }
                     };
-                    let usage = reply.response.usage;
-                    record.input_tokens = usage.input_tokens;
-                    record.output_tokens = usage.output_tokens;
-                    record.reasoning_tokens = usage.reasoning_tokens;
-                    record.cost = reply.cost;
-                    record.host = reply.served_by.clone();
-                    match usage.input_tokens {
+                    driver.count(&mut record, &reply);
+                    match reply.response.usage.input_tokens {
                         Some(input) if raw > 0 => {
                             driver.ratio = (input as f64 / raw as f64).clamp(0.5, 4.0);
                         }
                         _ => {}
                     }
-                    driver.totals.input_tokens += usage.input_tokens.unwrap_or(0);
-                    driver.totals.output_tokens += usage.output_tokens.unwrap_or(0);
-                    driver.totals.usage_incomplete |=
-                        usage.input_tokens.is_none() || usage.output_tokens.is_none();
-                    driver.totals.cost += reply.cost.unwrap_or(0.0);
                     driver.turns.push(record);
                     let policy = match TurnPolicy::new(names.clone(), None, None) {
                         Ok(policy) => policy,
@@ -684,17 +722,7 @@ impl Agent<'_> {
                 return Err((outcome_of(&error), format!("compaction: {error}")));
             }
         };
-        let usage = reply.response.usage;
-        record.input_tokens = usage.input_tokens;
-        record.output_tokens = usage.output_tokens;
-        record.reasoning_tokens = usage.reasoning_tokens;
-        record.cost = reply.cost;
-        record.host = reply.served_by.clone();
-        driver.totals.input_tokens += usage.input_tokens.unwrap_or(0);
-        driver.totals.output_tokens += usage.output_tokens.unwrap_or(0);
-        driver.totals.usage_incomplete |=
-            usage.input_tokens.is_none() || usage.output_tokens.is_none();
-        driver.totals.cost += reply.cost.unwrap_or(0.0);
+        driver.count(&mut record, &reply);
         let notes: String = reply
             .response
             .choice
