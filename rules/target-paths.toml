@@ -7,7 +7,7 @@ lessons = ["docs/solutions/build-errors/cargo-1-100-build-script-folder-layout.m
 [[negative]]
 apply = "rules/negatives/target-paths.patch"
 run = "node --test scripts/target-paths.test.ts"
-expect = ".github/workflows/ci.yml:795: old Cargo build folder layout"
+expect = "old Cargo build folder layout: write build/<package>/*/"
 
 [[negative]]
 apply = "rules/negatives/target-paths-fingerprint.patch"

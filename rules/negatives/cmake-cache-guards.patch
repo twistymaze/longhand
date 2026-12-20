@@ -1,6 +1,8 @@
 diff --git a/.github/actions/sccache-setup/action.yml b/.github/actions/sccache-setup/action.yml
 --- a/.github/actions/sccache-setup/action.yml
 +++ b/.github/actions/sccache-setup/action.yml
-@@ -125 +125 @@
+@@ -124,3 +124,3 @@
+             fi
 -          done < <(grep -E '^(Vulkan_[A-Za-z_]+|CMAKE_TOOLCHAIN_FILE|CMAKE_[A-Z]+_COMPILER|CMAKE_(LINKER|AR|MT)):[A-Z]+=' "$1" | sed 's/^[^=]*=//' | tr -d '\r')
 +          done < <(grep -E '^(Vulkan_[A-Za-z_]+|CMAKE_TOOLCHAIN_FILE|CMAKE_[A-Z]+_COMPILER):[A-Z]+=' "$1" | sed 's/^[^=]*=//' | tr -d '\r')
+           return 1
