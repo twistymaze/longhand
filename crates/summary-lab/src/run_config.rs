@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use pipeline::summarize::PipelineOptions;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use summarize::provider::ThinkingLevel;
@@ -150,9 +151,14 @@ pub struct RunConfig {
     /// for the note's type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// The number of agent runs for each note and model.
+    /// The number of agent runs for each note and model. 0 makes only the
+    /// baselines, for a run that measures the app's pipeline.
     #[serde(default = "default_runs")]
     pub runs: usize,
+    /// The options of the app's pipeline for the baselines. Absent: the
+    /// pipeline of the app.
+    #[serde(default, skip_serializing_if = "is_default_pipeline")]
+    pub pipeline: PipelineOptions,
     /// The number of baselines for each note and model. More than one
     /// measures how much the baseline itself changes between samples.
     #[serde(default = "default_baselines")]
@@ -188,6 +194,10 @@ pub struct RunConfig {
     /// chooses one and records it in the manifest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seed: Option<u64>,
+}
+
+fn is_default_pipeline(options: &PipelineOptions) -> bool {
+    *options == PipelineOptions::default()
 }
 
 fn default_runs() -> usize {
@@ -244,9 +254,6 @@ impl RunConfig {
         }
         if self.baselines == 0 {
             return Err("baselines must be 1 or more".into());
-        }
-        if self.runs == 0 {
-            return Err("runs must be 1 or more".into());
         }
         if self.max_chars == Some(0) {
             return Err("max_chars must be 1 or more".into());

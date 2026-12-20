@@ -25,7 +25,7 @@ use library::reconcile::{Reconciler, Target};
 use library::scan::ScanOptions;
 use note_tools::NoteTools;
 use note_tools::storage::{NOTES_FILE, TRANSCRIPT_FILE};
-use pipeline::summarize::SummaryEndpoint;
+use pipeline::summarize::{PipelineOptions, SummaryEndpoint};
 use pipeline::{Control, SharedStore, StageError};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -39,6 +39,7 @@ use summary_agent::passes::{self, Pass};
 use summary_agent::shapes::{
     ReadPart, Steps, largest_part, reader_notes_tokens, run_steps, transcript_fits,
 };
+use summary_agent::steps::StepUsage;
 use summary_agent::{Agent, Limits, MemoryNoteSource, NoteSource, Outcome, RunResult, ToolSet};
 
 use crate::run_config::{RunConfig, Shape, model_folder, result_chars};
@@ -143,6 +144,10 @@ pub struct BaselineFile {
     pub summary: Option<String>,
     pub error: Option<String>,
     pub elapsed_ms: u64,
+    /// The usage of each step of the pipeline, and of the title request.
+    /// A file from before the lab measured the steps has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steps: Option<Vec<StepUsage>>,
 }
 
 /// One agent run of one note and model.
@@ -362,6 +367,7 @@ async fn model_pairs(
                 &endpoint,
                 prompt,
                 routing,
+                &config.pipeline,
                 sample,
             )
             .await?;
@@ -741,9 +747,10 @@ async fn baseline(
     endpoint: &Endpoint,
     prompt: &Prompt,
     routing: OpenRouterRouting,
+    options: &PipelineOptions,
     sample: usize,
 ) -> Result<BaselineFile, String> {
-    let mut key = baseline_key(note, model, endpoint, prompt, routing);
+    let mut key = baseline_key(note, model, endpoint, prompt, routing, options);
     if sample > 1 {
         key = format!("{key}-{sample}");
     }
@@ -770,33 +777,53 @@ async fn baseline(
     let note_id = note.note.note_id.clone();
     let folder = root.join(&note.note.folder);
     let prompt = prompt.clone();
+    let options = options.clone();
     let start = Instant::now();
     // `produce` blocks on the current runtime, as in the app: it runs on
     // the blocking pool, not on an async worker thread (KTD7).
     let result = tokio::task::spawn_blocking(move || {
-        adopt(&root).and_then(|store| {
-            pipeline::summarize::produce(
-                &store,
+        let store = adopt(&root)?;
+        let produced = pipeline::summarize::produce_measured(
+            &store,
+            &note_id,
+            &folder,
+            summary_endpoint.clone(),
+            prompt,
+            &options,
+            &Always,
+            Duration::ZERO,
+            &mut |_, _, _| {},
+        )
+        .map_err(|e| e.to_string())?;
+        let mut steps = produced.steps;
+        // The app sends the title request after it saves the summary. A
+        // title that fails does not fail the baseline.
+        if let Ok(Some(request)) = pipeline::summarize::pending_title_request(&store, &note_id)
+            && let Ok(Ok((_, title))) = pipeline::summarize::measure_title_request(
                 &note_id,
-                &folder,
-                summary_endpoint,
-                prompt,
+                &summary_endpoint,
+                &request,
                 &Always,
                 Duration::ZERO,
-                &mut |_, _, _| {},
             )
-            .map(|summary| summary.body)
-            .map_err(|e| e.to_string())
-        })
+        {
+            steps.push(title);
+        }
+        Ok::<_, String>((produced.summary.body, steps))
     })
     .await
     .map_err(|_| "the baseline task stopped".to_string())?;
+    let (summary, steps, error) = match result {
+        Ok((summary, steps)) => (Some(summary), Some(steps), None),
+        Err(error) => (None, None, Some(error)),
+    };
     let file = BaselineFile {
         key,
         reused: false,
         elapsed_ms: start.elapsed().as_millis() as u64,
-        summary: result.as_ref().ok().cloned(),
-        error: result.err(),
+        summary,
+        error,
+        steps,
     };
     if file.summary.is_some() {
         std::fs::create_dir_all(out.join(BASELINES))
@@ -807,14 +834,15 @@ async fn baseline(
 }
 
 /// The reuse key of a baseline (KTD8): the summary method, the note's
-/// files, the model, the endpoint, the context budget, the routing and the
-/// summary prompt.
+/// files, the model, the endpoint, the context budget, the routing, the
+/// summary prompt and the pipeline options.
 fn baseline_key(
     note: &ManifestNote,
     model: &ManifestModel,
     endpoint: &Endpoint,
     prompt: &Prompt,
     routing: OpenRouterRouting,
+    options: &PipelineOptions,
 ) -> String {
     let mut hash = Sha256::new();
     for part in [
@@ -837,6 +865,13 @@ fn baseline_key(
     // model default does not change.
     if model.thinking_level != ThinkingLevel::ModelDefault {
         let part = format!("{:?}", model.thinking_level);
+        hash.update((part.len() as u64).to_le_bytes());
+        hash.update(part.as_bytes());
+    }
+    // The default options add nothing, so that the key of a baseline of
+    // the app's pipeline does not change.
+    if *options != PipelineOptions::default() {
+        let part = serde_json::to_string(options).unwrap_or_default();
         hash.update((part.len() as u64).to_le_bytes());
         hash.update(part.as_bytes());
     }

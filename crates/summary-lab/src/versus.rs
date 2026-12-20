@@ -11,6 +11,17 @@
 //! paired difference to the first run (the reference) for each note, with
 //! a win count and a bootstrap interval over the notes.
 //!
+//! With [`Compare::Baselines`], the summaries are the baselines of each
+//! run: the app's pipeline with the pipeline options of the run. Baseline
+//! k of each run goes in one judge request. This compares a changed
+//! pipeline with the pipeline of the app.
+//!
+//! With [`Compare::Halves`], the summaries are the baselines of one run.
+//! Baseline k of the first half and baseline k of the second half go in
+//! one judge request. The two halves come from the same pipeline, so the
+//! difference and its interval measure how much the scores change from
+//! one run of the pipeline to the next.
+//!
 //! `versus` reads the summaries of existing runs and makes no summary.
 
 use std::collections::BTreeMap;
@@ -34,6 +45,18 @@ const PARALLEL: usize = 4;
 /// The resamples of the bootstrap interval.
 const RESAMPLES: usize = 2_000;
 
+/// The summaries that `versus` compares.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Compare {
+    /// Agent summary k of each run, with the baselines of the first run.
+    #[default]
+    Agents,
+    /// Baseline k of each run.
+    Baselines,
+    /// Baseline k of the first half and of the second half of one run.
+    Halves,
+}
+
 /// What `versus` judges.
 pub struct Spec {
     pub name: String,
@@ -43,6 +66,7 @@ pub struct Spec {
     pub seed: u64,
     /// Model folders to judge. Empty: every model of the first run.
     pub models: Vec<String>,
+    pub compare: Compare,
 }
 
 /// The sources and texts of one judge request.
@@ -80,10 +104,124 @@ fn manifests(spec: &Spec, out: &Path) -> Result<Vec<Manifest>, String> {
         .collect()
 }
 
+/// The source names of the two halves of the baselines of `run`.
+fn half_sources(run: &str) -> [String; 2] {
+    [format!("run:{run}#first"), format!("run:{run}#second")]
+}
+
+/// The first source of each request: the reference of the differences.
+fn reference(spec: &Spec) -> String {
+    match spec.compare {
+        Compare::Halves => half_sources(&spec.runs[0])[0].clone(),
+        _ => run_source(&spec.runs[0]),
+    }
+}
+
+/// An error when the runs cannot be compared: each run must have the
+/// notes of the first run with the same files, and its models.
+fn check_same(spec: &Spec, manifests: &[Manifest]) -> Result<(), String> {
+    let first = &manifests[0];
+    let notes = |m: &Manifest| -> Vec<(String, String)> {
+        let mut notes: Vec<_> = m
+            .notes
+            .iter()
+            .map(|n| (n.note.note_id.clone(), n.fingerprint.clone()))
+            .collect();
+        notes.sort();
+        notes
+    };
+    let models = |m: &Manifest| -> Vec<(String, u32)> {
+        let mut models: Vec<_> = m
+            .models
+            .iter()
+            .map(|m| (m.folder.clone(), m.context_tokens))
+            .collect();
+        models.sort();
+        models
+    };
+    for (run, manifest) in spec.runs.iter().zip(manifests).skip(1) {
+        if notes(manifest) != notes(first) {
+            return Err(format!(
+                "the run {run} does not have the notes of the run {}",
+                spec.runs[0]
+            ));
+        }
+        if models(manifest) != models(first) {
+            return Err(format!(
+                "the run {run} does not have the models and context budgets of the run {}",
+                spec.runs[0]
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The summaries of one judge request: a source name, a run and the
+/// file of the summary in the results of the run.
+type Parts = Vec<(String, String, String)>;
+
+/// The parts of the judge request of sample `sample`, and the number of
+/// samples.
+fn plan(
+    spec: &Spec,
+    manifests: &[Manifest],
+) -> Result<(usize, Box<dyn Fn(usize) -> Parts>), String> {
+    let runs = spec.runs.clone();
+    match spec.compare {
+        Compare::Agents => {
+            let samples = manifests.iter().map(|m| m.config.runs).max().unwrap_or(0);
+            Ok((
+                samples,
+                Box::new(move |sample| {
+                    runs.iter()
+                        .map(|run| (run_source(run), run.clone(), format!("agent-{sample}.json")))
+                        .collect()
+                }),
+            ))
+        }
+        Compare::Baselines => {
+            check_same(spec, manifests)?;
+            let samples = manifests
+                .iter()
+                .map(|m| m.config.baselines)
+                .min()
+                .unwrap_or(0);
+            Ok((
+                samples,
+                Box::new(move |sample| {
+                    runs.iter()
+                        .map(|run| (run_source(run), run.clone(), baseline_file(sample)))
+                        .collect()
+                }),
+            ))
+        }
+        Compare::Halves => {
+            let baselines = manifests[0].config.baselines;
+            if baselines < 4 {
+                return Err(format!(
+                    "the run {} has {baselines} baselines for each note: the halves need 4 or more",
+                    runs[0]
+                ));
+            }
+            let half = baselines / 2;
+            Ok((
+                half,
+                Box::new(move |sample| {
+                    let [first, second] = half_sources(&runs[0]);
+                    vec![
+                        (first, runs[0].clone(), baseline_file(sample)),
+                        (second, runs[0].clone(), baseline_file(sample + half)),
+                    ]
+                }),
+            ))
+        }
+    }
+}
+
 fn requests(spec: &Spec, out: &Path) -> Result<Vec<Request>, String> {
     let manifests = manifests(spec, out)?;
     let first = &manifests[0];
-    let samples = manifests.iter().map(|m| m.config.runs).max().unwrap_or(0);
+    let (samples, parts) = plan(spec, &manifests)?;
     let mut requests = Vec::new();
     for note in &first.notes {
         let id = &note.note.note_id;
@@ -96,24 +234,32 @@ fn requests(spec: &Spec, out: &Path) -> Result<Vec<Request>, String> {
             for sample in 1..=samples {
                 let mut sources = Vec::new();
                 let mut texts = Vec::new();
-                for baseline in 1.. {
-                    let path = dir(&spec.runs[0]).join(baseline_file(baseline));
-                    if !path.exists() {
-                        break;
-                    }
-                    if let Some(text) = summary_of(&path) {
-                        sources.push(baseline_source(baseline));
-                        texts.push(text);
-                    }
-                }
-                for run in &spec.runs {
-                    let path = dir(run).join(format!("agent-{sample}.json"));
-                    if let Some(text) = summary_of(&path) {
-                        sources.push(run_source(run));
-                        texts.push(text);
+                if spec.compare == Compare::Agents {
+                    for baseline in 1.. {
+                        let path = dir(&spec.runs[0]).join(baseline_file(baseline));
+                        if !path.exists() {
+                            break;
+                        }
+                        if let Some(text) = summary_of(&path) {
+                            sources.push(baseline_source(baseline));
+                            texts.push(text);
+                        }
                     }
                 }
-                if sources.iter().filter(|s| s.starts_with("run:")).count() > 0 {
+                let mut compared = 0;
+                for (source, run, file) in parts(sample) {
+                    if let Some(text) = summary_of(&dir(&run).join(file)) {
+                        sources.push(source);
+                        texts.push(text);
+                        compared += 1;
+                    }
+                }
+                // A comparison of baselines needs two of them.
+                let enough = match spec.compare {
+                    Compare::Agents => compared > 0,
+                    _ => compared > 1,
+                };
+                if enough {
                     requests.push(Request {
                         note: note.clone(),
                         snapshot: out.join(&spec.runs[0]).join(SNAPSHOT),
@@ -133,8 +279,11 @@ fn requests(spec: &Spec, out: &Path) -> Result<Vec<Request>, String> {
 /// `report.md` to `<out>/<name>/`. A judge file that has scores is not
 /// made again.
 pub async fn versus(spec: &Spec, lab: &Lab<'_>) -> Result<String, String> {
-    if spec.runs.len() < 2 {
-        return Err("versus needs at least two runs".into());
+    match (spec.compare, spec.runs.len()) {
+        (Compare::Halves, 1) => {}
+        (Compare::Halves, _) => return Err("the halves need one run".into()),
+        (_, 0 | 1) => return Err("versus needs at least two runs".into()),
+        _ => {}
     }
     let folder = lab.out.join(&spec.name);
     let routing = OpenRouterRouting {
@@ -263,7 +412,7 @@ fn wins(diffs: &[f64]) -> (usize, usize, usize) {
 }
 
 fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Result<String, String> {
-    let reference = run_source(&spec.runs[0]);
+    let reference = reference(spec);
     let mut cells: BTreeMap<(String, String), Cell> = BTreeMap::new();
     for request in requests {
         for (source, text) in request.sources.iter().zip(&request.texts) {
@@ -312,7 +461,10 @@ fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Resul
         }
     }
     // The agent runs with no summary, from the run folders.
-    let manifests = manifests(spec, out)?;
+    let manifests = match spec.compare {
+        Compare::Agents => manifests(spec, out)?,
+        _ => Vec::new(),
+    };
     for (run, manifest) in spec.runs.iter().zip(&manifests) {
         for note in &manifest.notes {
             for model in manifest
@@ -341,16 +493,32 @@ fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Resul
             }
         }
     }
+    let method = match spec.compare {
+        Compare::Agents => {
+            "Each judge request holds the baselines of the reference run and agent summary k of \
+             each run for one note and model, with no labels."
+        }
+        Compare::Baselines => {
+            "Each judge request holds baseline k of each run for one note and model, with no \
+             labels. A baseline is a summary from the app's pipeline with the pipeline options \
+             of its run."
+        }
+        Compare::Halves => {
+            "Each judge request holds baseline k of the first half and baseline k of the second \
+             half of the baselines of one note and model, with no labels. The halves come from \
+             the same pipeline: the difference and its interval are the change of the scores \
+             from one run of the pipeline to the next."
+        }
+    };
     let mut out_text = format!(
         "# Versus {}\n\n- Runs: {} (the reference is {})\n- Judges: {}\n- Seed: {}\n\n\
-         Each judge request holds the baselines of the reference run and agent summary k of \
-         each run for one note and model, with no labels. Scores are means over notes, \
+         {method} Scores are means over notes, \
          samples and judges. The difference is the run's overall score less the reference's \
          overall score in the same request, as a mean for each note; wins, ties and losses \
          count notes, and the interval is a 90% bootstrap interval over the notes.\n",
         spec.name,
         spec.runs.join(", "),
-        spec.runs[0],
+        reference,
         spec.judges.join(", "),
         spec.seed
     );

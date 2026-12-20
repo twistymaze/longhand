@@ -49,6 +49,15 @@ cargo run -p summary-lab -- compare <run name> <run name>
 # model and k. The report gives absolute scores, length, error counts and
 # the difference to the first run for each note, with a 90% interval.
 cargo run -p summary-lab -- versus --name <name> --run <reference run> --run <run>
+
+# Compare the app's pipeline of two runs: baseline k of each run, for each
+# note, model and k. Use it for a run whose `pipeline` options are different.
+cargo run -p summary-lab -- versus --name <name> --run <reference run> --run <run> --baselines
+
+# Measure how much the scores change from one run of the pipeline to the
+# next: baseline k of the first half and of the second half of one run
+# with 4 or more baselines.
+cargo run -p summary-lab -- versus --name <name> --run <run> --halves
 ```
 
 `--out <folder>` puts the run folders in another folder than `.context/summary-lab`.
@@ -87,6 +96,8 @@ A run reads a JSON file. Only `name`, `storage`, `notes` and `models` are necess
 | `review` | After the summary, auditors check it against the transcript, part by part, for missed, unsupported, misattributed, out-of-order and noise-as-fact errors. A reviser then gives edits, and the code applies them | false |
 | `existing_summary` | Keep each note's summary in the snapshot, so that the agent can read it, as when the app makes a summary again | false |
 | `baselines` | Baselines for each note and model. With more than one, the loss uses their mean | 1 |
+| `runs` | Agent runs for each note and model. 0 makes only the baselines, for a run that measures the app's pipeline. Set `judges` to `[]` for such a run, and judge it with `versus --baselines` or `versus --halves` | 3 |
+| `pipeline` | The options of the app's pipeline for the baselines. An option is part of the reuse key of a baseline | the pipeline of the app |
 | `strategy` | The reading instructions of the agent | the built-in strategy |
 | `history` | `"compact"`: when the context is nearly full, the model writes notes that replace the older messages. `"keep_all"`: a request that does not fit ends the run. `{"trim": n}`: keep only the last n tool results whole | `compact` |
 | `prompt` | A summary prompt id | the prompt of each note's type, as in the app |
@@ -136,5 +147,6 @@ Baselines that the lab wrote before the app used the summary pipeline came from 
 - **Loss** is the baseline's overall score less the mean overall score of the agent runs, for each judge. A positive loss means the judge gave the agent summaries lower scores than the summary of the app's pipeline from the same model.
 - **No summary** is the part of the agent runs that ended with no summary. The outcomes give the reason: `tool_call_limit`, `context_exceeded`, `malformed_calls`, `no_tool_support`, `no_summary`, `cut_off` or `transport`.
 - A missing judge result shows as missing. It is never a score of 0.
+- **Pipeline steps** gives the usage of each step of the app's pipeline in the baselines: the timeline parts, the group writers, the writer, the auditors, the reviser and the title request. The values are means for one summary. The time of a step is the time in which a request of the step was open, so auditors that run at the same time count once. The app shows the summary before it sends the title request: "Seconds to the summary" has no title time. A baseline from before the lab measured the steps, and a baseline that a run uses again from such a file, counts as not measured.
 - The report gives measurements only. It does not say whether a model is good enough.
 - The baseline does not have the "Recognition limitation" line that the app adds from recognition data.

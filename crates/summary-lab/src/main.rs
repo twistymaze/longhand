@@ -31,6 +31,11 @@
 //! network. `compare` prints one table from runs with the same notes,
 //! models and baselines.
 //!
+//! `versus` judges the summaries of runs in the same requests. With
+//! `--baselines`, the summaries are the baselines of each run, which
+//! compares the app's pipeline with two sets of pipeline options. With
+//! `--halves`, they are the two halves of the baselines of one run.
+//!
 //! A model id that starts with `litellm:` goes to the LiteLLM server in
 //! `LITELLM_BASE_URL` with `LITELLM_API_KEY`. Every other model goes to
 //! OpenRouter with `OPENROUTER_API_KEY`. Each key can also come from a
@@ -47,7 +52,7 @@ use summary_lab::hosts::check;
 use summary_lab::report;
 use summary_lab::run::{DEFAULT_OUT, Lab, Mode, run};
 use summary_lab::run_config::{RunConfig, check_name};
-use summary_lab::versus::{Spec as VersusSpec, versus};
+use summary_lab::versus::{Compare, Spec as VersusSpec, versus};
 
 const USAGE: &str = "usage:
   summary-lab check-hosts [--model <id>]... [--models <file>] [--tries 3] [--zdr]
@@ -57,9 +62,10 @@ const USAGE: &str = "usage:
   summary-lab compare <run> <run>... [--out .context/summary-lab]
   summary-lab cross --name <name> --reference <run>/<model folder>... \\
       --candidate <run>[/<model folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
-  summary-lab versus --name <name> --run <reference run> --run <run>... [--model <folder>]... \\
-      [--judge <id>]... \\
-      [--seed 1] [--out .context/summary-lab]";
+  summary-lab versus --name <name> --run <reference run> --run <run>... [--baselines] \\
+      [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
+  summary-lab versus --name <name> --run <run> --halves \\
+      [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -236,6 +242,7 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
     let mut out = PathBuf::from(DEFAULT_OUT);
     let (mut name, mut runs, mut judges, mut models, mut seed) =
         (None, Vec::new(), Vec::new(), Vec::new(), 1);
+    let mut compare = Compare::Agents;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -244,6 +251,11 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
                 .ok_or(format!("{arg} needs a value\n{USAGE}"))
         };
         match arg.as_str() {
+            "--baselines" if compare == Compare::Agents => compare = Compare::Baselines,
+            "--halves" if compare == Compare::Agents => compare = Compare::Halves,
+            "--baselines" | "--halves" => {
+                return Err("use --baselines or --halves, not both".into());
+            }
             "--name" => name = Some(value()?),
             "--run" => runs.push(value()?),
             "--model" => models.push(value()?),
@@ -255,7 +267,10 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
     }
     let name = name.ok_or(format!("versus needs --name\n{USAGE}"))?;
     check_name(&name)?;
-    if runs.len() < 2 {
+    if compare == Compare::Halves && runs.len() != 1 {
+        return Err(format!("versus --halves needs one --run\n{USAGE}"));
+    }
+    if compare != Compare::Halves && runs.len() < 2 {
         return Err(format!("versus needs two or more --run\n{USAGE}"));
     }
     let spec = VersusSpec {
@@ -268,6 +283,7 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
         },
         seed,
         models,
+        compare,
     };
     let resolve = |model: &str| endpoint_for(model, lookup);
     let log = |line: &str| eprintln!("{line}");

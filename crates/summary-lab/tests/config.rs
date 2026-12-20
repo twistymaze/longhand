@@ -123,3 +123,41 @@ fn a_litellm_entry_goes_to_the_litellm_server_and_others_to_openrouter() {
     let missing = endpoint_for("litellm:m", |name: &str| Err(format!("{name} is not set")));
     assert!(missing.unwrap_err().contains("LITELLM_BASE_URL"));
 }
+
+/// A run configuration with the JSON value `pipeline` and no agent run.
+fn run_config(pipeline: serde_json::Value) -> Result<summary_lab::run_config::RunConfig, String> {
+    let text = serde_json::json!({
+        "name": "steps",
+        "storage": "/storage",
+        "notes": {"ids": ["note-1"]},
+        "models": ["litellm:model-a"],
+        "runs": 0,
+        "baselines": 4,
+        "pipeline": pipeline,
+    });
+    summary_lab::run_config::RunConfig::parse(&text.to_string())
+}
+
+#[test]
+fn a_run_configuration_takes_pipeline_options_and_no_agent_runs() {
+    let config = run_config(serde_json::json!({})).unwrap();
+    assert_eq!((config.runs, config.baselines), (0, 4));
+    assert_eq!(
+        config.pipeline,
+        pipeline::summarize::PipelineOptions::default()
+    );
+    // The default options are not in the manifest, so the manifest of an
+    // older run is the same configuration.
+    assert!(
+        serde_json::to_value(&config)
+            .unwrap()
+            .get("pipeline")
+            .is_none()
+    );
+}
+
+#[test]
+fn a_pipeline_option_with_an_unknown_name_is_refused() {
+    let error = run_config(serde_json::json!({"no_such_option": true})).unwrap_err();
+    assert!(error.contains("no_such_option"), "{error}");
+}
