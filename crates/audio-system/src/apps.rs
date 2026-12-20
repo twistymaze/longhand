@@ -56,6 +56,7 @@ const FACETIME_PROCESSES: &[&str] = &[
 /// show web pages. They are not inside the app's bundle, so the app that
 /// is responsible for them owns them.
 const WEBKIT_PREFIX: &str = "com.apple.WebKit.";
+const TEAMS_ID: &str = "com.microsoft.teams2";
 
 /// The app ID that owns the sound of `process`, or `None` when no app is
 /// known.
@@ -73,8 +74,17 @@ pub fn app_of(process: &ProcessInfo) -> Option<String> {
     }
     process
         .outer_app_id
-        .clone()
-        .or_else(|| process.bundle_id.clone())
+        .as_deref()
+        .or_else(|| {
+            own.map(|id| {
+                if id.eq_ignore_ascii_case("com.microsoft.teams2.modulehost") {
+                    TEAMS_ID
+                } else {
+                    id
+                }
+            })
+        })
+        .map(str::to_owned)
 }
 
 /// The processes that play the sound of the apps with the IDs in `apps`.
@@ -136,7 +146,7 @@ pub struct CallApp {
 /// The common call apps that "Add Call Apps" adds (R3, KTD13).
 pub const CALL_APPS: &[CallApp] = &[
     CallApp {
-        macos_id: "com.microsoft.teams2",
+        macos_id: TEAMS_ID,
         windows_id: "ms-teams",
     },
     CallApp {
@@ -410,6 +420,30 @@ mod tests {
     fn a_helper_inside_a_bundle_belongs_to_the_outer_app() {
         let helper = process(10, "com.google.Chrome.helper", Some("com.google.Chrome"));
         assert_eq!(app_of(&helper).as_deref(), Some("com.google.Chrome"));
+    }
+
+    #[test]
+    fn a_standalone_teams_modulehost_belongs_to_teams() {
+        for id in [
+            "com.microsoft.teams2.modulehost",
+            "com.microsoft.teams2.ModuleHost",
+        ] {
+            let helper = process(10, id, None);
+            assert_eq!(app_of(&helper).as_deref(), Some("com.microsoft.teams2"));
+        }
+
+        let bundled = process(
+            10,
+            "com.microsoft.teams2.modulehost",
+            Some("com.example.App"),
+        );
+        assert_eq!(app_of(&bundled).as_deref(), Some("com.example.App"));
+
+        let other = process(10, "com.microsoft.teams2.other", None);
+        assert_eq!(
+            app_of(&other).as_deref(),
+            Some("com.microsoft.teams2.other")
+        );
     }
 
     #[test]
