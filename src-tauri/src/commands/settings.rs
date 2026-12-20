@@ -2508,7 +2508,7 @@ mod tests {
             })
         );
 
-        let bindings = include_str!("../../../src/bindings.ts");
+        let bindings = include_str!("../../../src/bindings.ts").replace("\r\n", "\n");
         for declaration in [
             "export type EndpointModels_Serialize = { kind: \"listed\"; ids: string[] } | \
              { kind: \"key-needed\" } | { kind: \"key-rejected\" } | \
