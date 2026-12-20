@@ -716,7 +716,9 @@ fn plain_http_to_another_machine_is_flagged_and_loopback_is_not() {
     assert!(flagged("http://128.0.0.1/v1"));
     assert!(flagged("http://[::2]/v1"));
     assert!(!flagged("http://localhost:1234/v1"));
+    assert!(!flagged("http://localhost.:11434/v1"));
     assert!(!flagged("http://model.LOCALHOST:1234/v1"));
+    assert!(!flagged("http://foo.localhost./v1"));
     assert!(!flagged("http://127.0.0.1:8080/v1"));
     assert!(!flagged("http://127.255.255.254/v1"));
     assert!(!flagged("http://[::1]/v1"));
