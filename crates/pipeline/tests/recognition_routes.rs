@@ -341,6 +341,9 @@ fn queued_legacy_snapshot_is_normalized_in_memory() {
     value["runtimes"][0]["revision"] = "old-helper-revision".into();
     value["config"]["speaker_source"] = "sortformer".into();
     value["artifacts"][1]["format"] = "nemo-gguf".into();
+    let mut future = value.clone();
+    future["schema_version"] = 2.into();
+    assert!(pipeline::recognition::stored_spec(&future, None).is_err());
 
     let mut store = session_core::Store::open_in_memory().unwrap();
     store
@@ -359,6 +362,10 @@ fn queued_legacy_snapshot_is_normalized_in_memory() {
     assert_eq!(
         TaskGraph::resolve(&normalized).unwrap().route,
         Route::SeparateTranscribe
+    );
+    assert_eq!(
+        normalized,
+        pipeline::recognition::stored_spec(&value, None).unwrap()
     );
     assert_eq!(normalized.config.speaker_source, SpeakerSource::Nemotron);
     assert_eq!(normalized.runtimes[0].name, "transcribe.cpp");

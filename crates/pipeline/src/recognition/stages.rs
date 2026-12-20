@@ -39,11 +39,22 @@ pub fn snapshot(store: &SharedStore, id: &str) -> Result<Option<ExecutionSpec>, 
     Ok(Some(spec))
 }
 
-pub(crate) fn normalize_snapshot(
+/// Read a stored configuration before checking model availability or limits.
+pub fn stored_spec(
+    value: &serde_json::Value,
+    count: Option<SpeakerCount>,
+) -> Result<ExecutionSpec, StageError> {
+    normalize_snapshot(value, serde_json::from_value(value.clone())?, count)
+}
+
+fn normalize_snapshot(
     value: &serde_json::Value,
     spec: ExecutionSpec,
     count: Option<SpeakerCount>,
 ) -> Result<ExecutionSpec, StageError> {
+    if spec.schema_version != 1 {
+        return Err(failed("unsupported recognition snapshot version"));
+    }
     let legacy_source = value
         .pointer("/config/speaker_source")
         .and_then(serde_json::Value::as_str)

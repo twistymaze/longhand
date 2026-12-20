@@ -1285,16 +1285,9 @@ impl Runner {
                 })
             };
             let ready = if let Some(value) = pending.or(record.recognition_snapshot) {
-                match serde_json::from_value::<models::recognition::ExecutionSpec>(value.clone()) {
-                    Ok(spec) => {
-                        match crate::recognition::normalize_snapshot(&value, spec, stored_count) {
-                            Ok(spec) => self.env.engines.ready_exact(&spec),
-                            // Claim invalid snapshots so their precise failure is visible.
-                            Err(_) => true,
-                        }
-                    }
-                    Err(_) => true,
-                }
+                // Claim invalid snapshots so their precise failure is visible.
+                crate::recognition::stored_spec(&value, stored_count)
+                    .map_or(true, |spec| self.env.engines.ready_exact(&spec))
             } else {
                 self.env.engines.ready(&model)
             };

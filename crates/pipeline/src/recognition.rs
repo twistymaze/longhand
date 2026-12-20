@@ -5,7 +5,7 @@ mod saved_prefix;
 mod stages;
 pub(crate) use stages::execute_prepared;
 pub(crate) use stages::generation;
-pub(crate) use stages::normalize_snapshot;
+pub use stages::stored_spec;
 pub use stages::{execute, execute_with_speakers, prepare_retry, saved_result, snapshot};
 
 use crate::StageError;

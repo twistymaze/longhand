@@ -249,7 +249,11 @@ pub fn delete_refusal(
             .recognition_snapshot
             .as_ref()
             .and_then(|v| {
-                serde_json::from_value::<models::recognition::ExecutionSpec>(v.clone()).ok()
+                pipeline::recognition::stored_spec(
+                    v,
+                    super::capture::recognition_count(s.speaker_count),
+                )
+                .ok()
             })
             .is_some_and(|spec| spec.artifacts.iter().any(|a| a.id == id));
         // Older notes use the original speaker pipeline without a snapshot.
