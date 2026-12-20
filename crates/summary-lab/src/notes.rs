@@ -121,6 +121,13 @@ pub fn check(spec: &Spec) -> Result<(), String> {
         if !audio.is_file() {
             return Err(format!("the audio file {} is missing", audio.display()));
         }
+        if !audio_import::is_accepted(audio) {
+            return Err(format!(
+                "the audio file {} is not one that Longhand imports ({}): convert it first",
+                audio.display(),
+                audio_import::ACCEPTED_EXTENSIONS.join(", ")
+            ));
+        }
         if !titles.insert(title_of(audio)) {
             return Err(format!(
                 "two audio files give the title {:?}",

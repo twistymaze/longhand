@@ -69,6 +69,7 @@ cargo run --release -p summary-lab -- notes \
     --audio <file> --audio <file> --storage <folder> --models <folder>
 ```
 
+- An audio file is an `m4a`, `qta`, `mp3` or `wav` file, as in the app. Convert another file first, for example with `ffmpeg -i <file> <name>.wav`.
 - Each audio file goes through the import and the recognition of the app: decode, speaker turns, transcript and verification. The note has no summary. The command sends no request.
 - The models folder holds `asr.gguf`, `weights/segmentation.onnx` and `weights/embedding.onnx`. The model catalog (`crates/models`) gives the download address and the checksum of each file. The command uses `parakeet-unified-en-0.6b-q80` as the name of the recognition model; `--model-id` sets another name.
 - The title of a note is the folder name and the file name of its audio file. A file whose note is in the storage folder is skipped, so the notes of a storage folder stay the same from one lab run to the next. Delete the storage folder to make the notes again, for example after a change to recognition.

@@ -68,6 +68,10 @@ fn a_missing_audio_file_and_a_title_used_twice_are_refused() {
     assert!(notes::check(&spec).unwrap_err().contains("title"));
     spec.audio = vec![parent.path().join("none.wav")];
     assert!(notes::check(&spec).unwrap_err().contains("none.wav"));
+    let opus = parent.path().join("segment.opus");
+    fs::write(&opus, b"x").unwrap();
+    spec.audio = vec![opus];
+    assert!(notes::check(&spec).unwrap_err().contains("convert"));
     spec.audio.clear();
     assert!(notes::check(&spec).is_err());
 }

@@ -14,6 +14,7 @@ path = "src/main.rs"
 [dependencies]
 # The `notes` command runs the recognition of the app on audio files.
 asr = { path = "../asr" }
+audio-import = { path = "../audio-import" }
 chrono = "0.4"
 diarize = { path = "../diarize" }
 # The models of a run run at the same time (join_all).
