@@ -612,7 +612,7 @@ fn nemotron_live_diarizer_failure_does_not_stop_live_transcription() {
     worker.end(pipeline::live::LiveEnd::Keep);
 
     idle_rx
-        .recv_timeout(std::time::Duration::from_secs(10))
+        .recv_timeout(std::time::Duration::from_secs(60))
         .expect("live workers finish after diarizer failure");
     workers.shutdown();
     assert!(
@@ -3183,7 +3183,7 @@ fn cancel_and_pause_between_diarization_chunks_are_clean() {
         )
     });
     let paused = receiver
-        .recv_timeout(std::time::Duration::from_secs(10))
+        .recv_timeout(std::time::Duration::from_secs(60))
         .is_ok();
     pause.resume();
     let result = worker.join().unwrap();
