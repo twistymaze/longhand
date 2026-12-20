@@ -160,12 +160,12 @@ fn check_same(spec: &Spec, manifests: &[Manifest]) -> Result<(), String> {
 /// file of the summary in the results of the run.
 type Parts = Vec<(String, String, String)>;
 
+/// The parts of the judge request of a sample.
+type PartsOf = Box<dyn Fn(usize) -> Parts>;
+
 /// The parts of the judge request of sample `sample`, and the number of
 /// samples.
-fn plan(
-    spec: &Spec,
-    manifests: &[Manifest],
-) -> Result<(usize, Box<dyn Fn(usize) -> Parts>), String> {
+fn plan(spec: &Spec, manifests: &[Manifest]) -> Result<(usize, PartsOf), String> {
     let runs = spec.runs.clone();
     match spec.compare {
         Compare::Agents => {
