@@ -300,10 +300,35 @@ describe("text that looks like syntax", () => {
     }
   });
 
+  test("keeps line-start syntax after spaces with emphasis as text", () => {
+    for (const [spaces, mark, text] of [
+      [" ", "bold", "```"],
+      ["    ", "italic", "> quote"],
+      [" ", "bold", "1. item"],
+      ["\t", "italic", "text"],
+      [" ", "bold", "😀"],
+      [" ", "bold", "```literal```"],
+    ]) {
+      expectStable(doc(p(t(spaces, [mark]), t(text)), p(t("after"))));
+    }
+    expectStable(doc(p(t("before"), { type: "hardBreak" }, t(" ", ["bold"]), t("```"))));
+  });
+
   test("keeps line-start syntax after a line break as text", () => {
     for (const text of ["# bar", "- bar", "> bar", "1. bar", "---", "```"]) {
       expectStable(doc(p(t("foo"), { type: "hardBreak" }, t(text))));
     }
+  });
+
+  test("writes list indentation once after a line break", () => {
+    const json = doc(bullets(li(p(t("a"), { type: "hardBreak" }, t("b", ["bold"])))));
+    expect(json2md(json)).toBe("- a\\\n  **b**");
+    expectStable(json);
+  });
+
+  test("keeps punctuation struck through inside a word without adding spaces", () => {
+    const markdown = "one~~!~~two";
+    expect(roundTrip(markdown)).toBe(markdown);
   });
 });
 

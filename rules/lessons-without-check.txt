@@ -79,7 +79,6 @@ docs/solutions/ui-bugs/model-change-overwrote-live-and-language-preferences.md
 docs/solutions/ui-bugs/note-editor-prevents-default-of-every-return-and-escape.md
 docs/solutions/ui-bugs/notes-cursor-moved-to-end-after-tab-change.md
 docs/solutions/ui-bugs/notes-edit-saved-over-a-sync-or-held-after-a-conflict.md
-docs/solutions/ui-bugs/notes-markdown-round-trip-and-typed-shortcuts-changed-text.md
 docs/solutions/ui-bugs/own-save-taken-for-a-change-on-another-computer.md
 docs/solutions/ui-bugs/single-line-setting-lost-at-close-or-pane-change.md
 docs/solutions/ui-bugs/switch-knob-left-track-because-rem-spacing-shrinks.md

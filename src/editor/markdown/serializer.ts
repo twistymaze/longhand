@@ -90,10 +90,21 @@ function listsBefore(parent: PMNode, index: number): number {
 // Fields of the serializer state that its type declarations omit.
 function internals(state: MarkdownSerializerState) {
   return state as unknown as {
-    atBlockStart: boolean;
+    inlineContext: { start: boolean; text: string } | null;
     closed: PMNode | null;
     flushClose: (size: number) => void;
   };
+}
+
+function isLeadingEmphasizedSpace(parent: PMNode, index: number): boolean {
+  if (index < 0 || index + 1 >= parent.childCount) return false;
+  if (index > 0 && parent.child(index - 1).type.name !== "hardBreak") return false;
+  const node = parent.child(index);
+  const next = parent.child(index + 1);
+  return node.isText && /^[ \t]+$/.test(node.text!) &&
+    node.marks.length > 0 &&
+    node.marks.every((mark) => mark.type.name === "bold" || mark.type.name === "italic") &&
+    next.isText && next.marks.length === 0;
 }
 
 // Write the list, with one blank line after a list of the same type before
@@ -191,7 +202,7 @@ export function getSerializer(): MarkdownSerializer {
       hardBreak(state, node, parent, index) {
         for (let i = index + 1; i < parent.childCount; i++) {
           if (parent.child(i).type !== node.type) {
-            state.write("\\\n");
+            state.text("\\\n", false);
             return;
           }
         }
@@ -203,15 +214,25 @@ export function getSerializer(): MarkdownSerializer {
           state.text(node.text!, true);
           return;
         }
-        state.write();
+        const inline = internals(state).inlineContext;
         // Text after a line break starts a new line of the file, where
         // block syntax applies as at the start of the block.
         const atBlockStart =
-          internals(state).atBlockStart ||
+          (inline?.start && inline.text.length === 0) ||
           (index > 0 && parent.child(index - 1).type.name === "hardBreak");
         const next = index + 1 < parent.childCount ? parent.child(index + 1) : null;
         const lineContinues = next !== null && next.type.name !== "hardBreak";
-        state.text(escapeText(node.text!, atBlockStart, lineContinues), false);
+        const afterEmphasizedSpace = isLeadingEmphasizedSpace(parent, index - 1);
+        let text = escapeText(node.text!, atBlockStart || afterEmphasizedSpace, lineContinues);
+        if (isLeadingEmphasizedSpace(parent, index)) {
+          // An entity keeps the space inside the emphasis delimiters.
+          text = node.text!.replace(/[ \t]/g, (c) => `&#${c.charCodeAt(0)};`);
+        } else if (afterEmphasizedSpace) {
+          // After the entity's semicolon, the closing delimiter needs
+          // punctuation or whitespace on its right.
+          text = text.replace(/^(?:[\u{10000}-\u{10FFFF}]|[^\s\p{P}\p{S}])/u, (c) => `&#${c.codePointAt(0)};`);
+        }
+        state.text(text, false);
       },
     },
     {
@@ -231,7 +252,6 @@ export function getSerializer(): MarkdownSerializer {
         open: "~~",
         close: "~~",
         mixable: true,
-        expelEnclosingWhitespace: true,
       },
       link: {
         open: "[",
