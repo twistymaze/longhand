@@ -840,7 +840,7 @@ fn baseline_key(
         hash.update((part.len() as u64).to_le_bytes());
         hash.update(part.as_bytes());
     }
-    format!("{:x}", hash.finalize())
+    hex::encode(hash.finalize())
 }
 
 /// The tokens of the agent files under `results`.

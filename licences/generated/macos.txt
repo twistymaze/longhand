@@ -2368,8 +2368,6 @@ bit-vec 0.10.2
     Copyright (c) 2023 The Rust Project Developers
 bitflags 2.13.2
     Copyright (c) 2014 The Rust Project Developers
-block-buffer 0.10.4
-    Copyright (c) 2018-2019 The RustCrypto Project Developers
 block-buffer 0.12.2
     Copyright (c) 2018-2025 The RustCrypto Project Developers
 block2 0.6.2
@@ -2411,8 +2409,6 @@ core-graphics-types 0.2.0
     Copyright (c) 2012-2013 Mozilla Foundation
 coreaudio-rs 0.14.2
     Copyright (c) 2015
-cpufeatures 0.2.17
-    Copyright (c) 2020-2025 The RustCrypto Project Developers
 cpufeatures 0.3.2
     Copyright (c) 2020-2026 The RustCrypto Project Developers
 crc32fast 1.5.6
@@ -2421,8 +2417,6 @@ crossbeam-channel 0.5.17
     Copyright (c) 2019 The Crossbeam Project Developers
 crossbeam-utils 0.8.23
     Copyright (c) 2019 The Crossbeam Project Developers
-crypto-common 0.1.7
-    Copyright (c) 2021 RustCrypto Developers
 crypto-common 0.2.2
     Copyright (c) 2021-2026 RustCrypto Developers
 ctor 1.0.14
@@ -2451,8 +2445,6 @@ derive_more 2.1.1
     Copyright (c) 2016 Jelte Fennema
 derive_more-impl 2.1.1
     Copyright (c) 2016 Jelte Fennema
-digest 0.10.7
-    Copyright (c) 2017 Artyom Pavlov
 digest 0.11.3
     Copyright (c) 2017 Artyom Pavlov
     Copyright (c) 2017-2025 RustCrypto Developers
@@ -2529,8 +2521,6 @@ futures-timer 3.0.4
 futures-util 0.3.34
     Copyright (c) 2016 Alex Crichton
     Copyright (c) 2017 The Tokio Authors
-generic-array 0.14.7
-    Copyright (c) 2015 Bartłomiej Kamiński
 getrandom 0.2.17
     Copyright (c) 2014 The Rust Project Developers
     Copyright (c) 2018-2024 The rust-random Project Developers
@@ -2548,6 +2538,9 @@ hashbrown 0.17.1
     Copyright (c) 2016 Amanieu d'Antras
 heck 0.5.0
     Copyright (c) 2015 The Rust Project Developers
+hex 0.4.3
+    Copyright (c) 2013-2014 The Rust Project Developers.
+    Copyright (c) 2015-2020 The rust-hex Developers
 html5ever 0.40.1
     Copyright (c) 2014 The html5ever Project Developers
 http 1.6.0
@@ -2813,10 +2806,6 @@ serialize-to-javascript 0.1.2
 serialize-to-javascript-impl 0.1.2
     Copyright (c) 2021 Chip Reed
 servo_arc 0.5.0
-sha2 0.10.9
-    Copyright (c) 2006-2009 Graydon Hoare
-    Copyright (c) 2009-2013 Mozilla Foundation
-    Copyright (c) 2016 Artyom Pavlov
 sha2 0.11.3
     Copyright (c) 2006-2009 Graydon Hoare
     Copyright (c) 2009-2013 Mozilla Foundation

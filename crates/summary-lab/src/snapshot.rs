@@ -163,7 +163,7 @@ pub fn fingerprint(folder: &Path) -> Result<String, String> {
         hash.update((bytes.len() as u64).to_le_bytes());
         hash.update(&bytes);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(hex::encode(hash.finalize()))
 }
 
 /// The regular files directly in `folder`, by name, with no symlinks and

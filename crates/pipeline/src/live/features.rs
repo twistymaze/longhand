@@ -157,7 +157,7 @@ fn window(
     for sample in pcm {
         digest.update(sample.to_le_bytes());
     }
-    let digest = format!("{:x}", digest.finalize());
+    let digest = hex::encode(digest.finalize());
     let key = window_key(segment, index);
     let cached: Option<Window> = checkpoint::get(store, id, Stage::Diarize, &key)?;
     if let Some(cached) = cached.filter(|c| {

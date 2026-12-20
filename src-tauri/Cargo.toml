@@ -34,7 +34,7 @@ tauri-specta.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 log.workspace = true
-sha2 = "0.10"
+sha2.workspace = true
 # The startup alerts (src/startup.rs). The same declaration as
 # tauri-plugin-dialog, so no new crate enters Cargo.lock (KTD6).
 rfd = { version = "0.18", default-features = false, features = ["common-controls-v6"] }

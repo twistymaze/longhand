@@ -88,7 +88,7 @@ impl ArchiveReader {
                 samples: part.samples,
                 rate: self.archive.rate,
                 channels: self.channels,
-                digest: format!("{:x}", part.digest.clone().finalize()),
+                digest: hex::encode(part.digest.clone().finalize()),
             })
             .collect()
     }
@@ -100,7 +100,7 @@ impl ArchiveReader {
             samples: self.next,
             rate: self.archive.rate,
             channels: self.channels,
-            digest: format!("{:x}", self.digest.clone().finalize()),
+            digest: hex::encode(self.digest.clone().finalize()),
         }
     }
     fn read_active(&mut self) -> std::io::Result<Option<LiveFrame>> {
@@ -318,6 +318,37 @@ mod tests {
 
     fn read_all(reader: &mut ArchiveReader, samples: u64) {
         while reader.position() < samples && reader.next_frame().unwrap().is_some() {}
+    }
+
+    #[test]
+    fn source_proofs_match_the_digest_of_the_pcm_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut writer = recorder::ChunkedWriter::with_probe(
+            recorder::SegmentArgs {
+                dir: dir.path().to_path_buf(),
+                segment: 0,
+                capture_started_at: 1_800_000_000_000,
+                offset_ms: 0,
+                sample_rate: 16_000,
+                channels: 1,
+                floor_bytes: 0,
+            },
+            Box::new(|_| Some(u64::MAX)),
+        )
+        .unwrap();
+        writer.write(&[0.0; 320]).unwrap();
+        writer.finish().unwrap();
+
+        let mut reader =
+            ArchiveReader::with_parts(archive(dir.path(), 0, 0), std::iter::once(0..320).collect());
+        read_all(&mut reader, u64::MAX);
+        let proof = reader.proof();
+        assert_eq!(proof.samples, 320);
+        assert_eq!(
+            proof.digest,
+            "9e132485d5107211de325a45e7917cbe3e4b5b9cde3e4ee91d7d2102317759ee"
+        );
+        assert_eq!(reader.part_proofs(), [proof]);
     }
 
     #[test]

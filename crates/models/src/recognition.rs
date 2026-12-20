@@ -257,7 +257,7 @@ fn resolve_transcribe(config: &RecognitionConfig) -> Result<ExecutionSpec, Resol
         })
         .collect();
     use sha2::{Digest, Sha256};
-    let catalog_revision = format!("{:x}", Sha256::digest(include_bytes!("../catalog.json")));
+    let catalog_revision = hex::encode(Sha256::digest(include_bytes!("../catalog.json")));
     Ok(ExecutionSpec {
         schema_version: 1,
         catalog_revision,

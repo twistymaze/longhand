@@ -214,7 +214,7 @@ pub fn compute_sha256(path: &Path) -> std::io::Result<String> {
         }
         hasher.update(&buffer[..n]);
     }
-    Ok(format!("{:x}", hasher.finalize()))
+    Ok(hex::encode(hasher.finalize()))
 }
 
 /// On mismatch or read error the file is deleted, so the next attempt starts clean.

@@ -24,7 +24,8 @@ serde.workspace = true
 serde_json.workspace = true
 session-core = { path = "../session-core" }
 session-save = { path = "../session-save" }
-sha2 = "0.10"
+hex.workspace = true
+sha2.workspace = true
 shared-settings = { path = "../shared-settings" }
 summarize = { path = "../summarize" }
 summary-agent = { path = "../summary-agent" }
