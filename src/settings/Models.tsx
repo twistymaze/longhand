@@ -3,9 +3,9 @@ import {
   commands,
   type DownloadUpdate,
   type ModelRole,
-  type ModelStatus,
+  type ModelStatus_Serialize as ModelStatus,
   type RecognitionConfig,
-  type Settings,
+  type Settings_Serialize as Settings,
 } from "../bindings";
 import { sentence } from "../processing/describe";
 import { OwnSaves } from "./ownSaves";

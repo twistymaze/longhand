@@ -9,9 +9,9 @@ import {
   commands,
   type MicrophoneChoice,
   type MicrophoneList,
-  type Readiness,
+  type Readiness_Serialize as Readiness,
   type RunningApp,
-  type Settings,
+  type Settings_Serialize as Settings,
   type ShortcutStatus,
 } from "../bindings";
 import { sentence } from "../processing/describe";

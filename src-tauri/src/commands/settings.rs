@@ -62,19 +62,16 @@ fn status_from_error(error: secrets::SecretError) -> CredentialStatus {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn get_settings(app: AppHandle) -> Settings {
     settings::get_settings(&app)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn login_item_status(app: AppHandle) -> Result<crate::autostart::LoginItemStatus, String> {
     crate::autostart::status(&app)
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn set_login_item(
     app: AppHandle,
     enabled: bool,
@@ -83,7 +80,6 @@ pub fn set_login_item(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn open_login_item_settings() -> Result<(), String> {
     crate::autostart::open_settings()
 }
@@ -91,7 +87,6 @@ pub fn open_login_item_settings() -> Result<(), String> {
 /// Make `provider` the active AI provider, or choose none (R7). The entry
 /// of each provider stays, so a switch back restores it (R10).
 #[tauri::command]
-#[specta::specta]
 pub fn choose_provider(app: AppHandle, provider: Option<Provider>) -> Result<Settings, String> {
     settings::update_settings(&app, |s| {
         s.choose_provider(provider);
@@ -104,7 +99,6 @@ pub fn choose_provider(app: AppHandle, provider: Option<Provider>) -> Result<Set
 /// no address. Any other value must be a URL with a host, because the key
 /// is kept for that host (R10).
 #[tauri::command]
-#[specta::specta]
 pub fn set_provider_address(
     app: AppHandle,
     provider: Provider,
@@ -115,7 +109,6 @@ pub fn set_provider_address(
 
 /// Save the model of `provider`.
 #[tauri::command]
-#[specta::specta]
 pub fn set_provider_model(
     app: AppHandle,
     provider: Provider,
@@ -130,7 +123,6 @@ pub fn set_provider_model(
 /// Save the context limit that the user entered for `provider`, or `None`
 /// to use the limit that the provider reports (R15).
 #[tauri::command]
-#[specta::specta]
 pub fn set_provider_context_limit(
     app: AppHandle,
     provider: Provider,
@@ -142,7 +134,6 @@ pub fn set_provider_context_limit(
 /// Save the Thinking level that the user picked for `provider` (R5), or
 /// `None` to use the default of the provider (Automatic).
 #[tauri::command]
-#[specta::specta]
 pub fn set_provider_thinking(
     app: AppHandle,
     provider: Provider,
@@ -157,7 +148,6 @@ pub fn set_provider_thinking(
 /// Save how many requests go to `provider` at the same time (R12), or
 /// `None` to use the default of the provider.
 #[tauri::command]
-#[specta::specta]
 pub fn set_provider_requests_at_once(
     app: AppHandle,
     provider: Provider,
@@ -184,7 +174,6 @@ fn choose_recognition(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn set_default_speaker_count(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,
@@ -200,7 +189,6 @@ pub async fn set_default_speaker_count(
 /// Choose the recognition model (R5, R18). The model in use stays until
 /// every file of the chosen configuration is on disk.
 #[tauri::command]
-#[specta::specta]
 pub async fn select_asr_model(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,
@@ -216,7 +204,6 @@ pub async fn select_asr_model(
 
 /// Turn the live transcript of streaming models on or off (R18, KD9).
 #[tauri::command]
-#[specta::specta]
 pub async fn set_live_transcript(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,
@@ -229,7 +216,6 @@ pub async fn set_live_transcript(
 /// Start the failed downloads of the chosen recognition configuration
 /// again (R19).
 #[tauri::command(async)]
-#[specta::specta]
 pub fn retry_recognition_downloads(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,
@@ -276,7 +262,6 @@ impl From<audio_cpal::Inputs> for MicrophoneList {
 /// block, so it runs on a blocking thread, not the command thread, as in
 /// Handy.
 #[tauri::command]
-#[specta::specta]
 pub async fn list_microphones() -> Result<MicrophoneList, String> {
     tauri::async_runtime::spawn_blocking(|| MicrophoneList::from(audio_cpal::CpalAudio::inputs()))
         .await
@@ -285,7 +270,6 @@ pub async fn list_microphones() -> Result<MicrophoneList, String> {
 
 /// Choose the usual microphone, or `None` for "System default" (R1).
 #[tauri::command]
-#[specta::specta]
 pub fn set_microphone(
     app: AppHandle,
     microphone: Option<MicrophoneChoice>,
@@ -317,7 +301,6 @@ fn app_audio_supported(supported: bool) -> Result<(), String> {
 
 /// Whether this computer can record app audio (R17): macOS, or Windows 11.
 #[tauri::command]
-#[specta::specta]
 pub async fn app_audio_available() -> Result<bool, String> {
     blocking(|| Ok(audio_system::apps::supported())).await
 }
@@ -337,7 +320,6 @@ pub struct RunningApp {
 /// false, the apps on the app list are left out. The list is read again
 /// at each call.
 #[tauri::command]
-#[specta::specta]
 pub async fn list_running_apps(app: AppHandle, all: bool) -> Result<Vec<RunningApp>, String> {
     blocking(move || {
         let listed = if all {
@@ -366,7 +348,6 @@ fn not_listed(running: Vec<audio_system::apps::App>, listed: &[ListedApp]) -> Ve
 /// Add one app to the app list (R2). On macOS, the first add asks for the
 /// system audio permission (R15, KTD11).
 #[tauri::command]
-#[specta::specta]
 pub async fn add_app(app: AppHandle, entry: ListedApp) -> Result<Settings, String> {
     blocking(move || {
         app_audio_supported(audio_system::apps::supported())?;
@@ -381,7 +362,6 @@ pub async fn add_app(app: AppHandle, entry: ListedApp) -> Result<Settings, Strin
 /// KTD13). It adds nothing when none runs, and asks for the permission
 /// once.
 #[tauri::command]
-#[specta::specta]
 pub async fn add_call_apps(app: AppHandle) -> Result<Settings, String> {
     blocking(move || {
         app_audio_supported(audio_system::apps::supported())?;
@@ -402,7 +382,6 @@ pub async fn add_call_apps(app: AppHandle) -> Result<Settings, String> {
 /// Remove an app from the app list (R4). The app set of an open note does
 /// not change (R11).
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_app(app: AppHandle, id: String) -> Result<Settings, String> {
     blocking(move || {
         settings::update_settings(&app, |s| {
@@ -416,7 +395,6 @@ pub async fn remove_app(app: AppHandle, id: String) -> Result<Settings, String> 
 /// The icon of the app at `path` as a PNG data URL, or `None` when it
 /// cannot be read. The UI then shows a generic icon (R5).
 #[tauri::command]
-#[specta::specta]
 pub async fn app_icon(path: String) -> Result<Option<String>, String> {
     use base64::Engine as _;
     blocking(move || {
@@ -447,7 +425,6 @@ pub fn request_permission_if_not_asked() {
 /// that records, or open a note that does not record. The value goes into
 /// the shared settings file.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_new_note_records(app: AppHandle, enabled: bool) -> Result<Settings, String> {
     blocking(move || {
         settings::update_settings(&app, |s| {
@@ -461,7 +438,6 @@ pub async fn set_new_note_records(app: AppHandle, enabled: bool) -> Result<Setti
 /// Choose whether a recording that stops and cannot restart plays the
 /// alert sound (R9). The next alert reads the new value.
 #[tauri::command]
-#[specta::specta]
 pub fn set_alert_sound(app: AppHandle, enabled: bool) -> Result<Settings, String> {
     settings::update_settings(&app, |s| {
         s.alert_sound = enabled;
@@ -473,7 +449,6 @@ pub fn set_alert_sound(app: AppHandle, enabled: bool) -> Result<Settings, String
 /// note reads the new value (R14). The value goes into the shared settings
 /// file.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_show_recording_widget(app: AppHandle, enabled: bool) -> Result<Settings, String> {
     blocking(move || {
         settings::update_settings(&app, |s| {
@@ -488,7 +463,6 @@ pub async fn set_show_recording_widget(app: AppHandle, enabled: bool) -> Result<
 /// the shared settings file and applies to the next recording (R11). A
 /// time outside the range is refused and changes nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_silence_check_minutes(
     app: AppHandle,
     check: settings::CheckTimeSetting,
@@ -507,7 +481,6 @@ pub async fn set_silence_check_minutes(
 /// goes into the shared settings file and applies to the next recording
 /// (R11). A time outside the range is refused and changes nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_recording_time_limit_hours(
     app: AppHandle,
     limit: settings::CheckTimeSetting,
@@ -526,7 +499,6 @@ pub async fn set_recording_time_limit_hours(
 /// into the shared settings file and applies to the next recording (R11).
 /// A time outside the range is refused and changes nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_long_silence_cut_minutes(
     app: AppHandle,
     cut: settings::CheckTimeSetting,
@@ -545,7 +517,6 @@ pub async fn set_long_silence_cut_minutes(
 /// goes into the shared settings file and applies to the next recording
 /// (R11). A time outside the range is refused and changes nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_stop_countdown_minutes(app: AppHandle, minutes: u32) -> Result<Settings, String> {
     settings::validate_stop_countdown(minutes)?;
     blocking(move || {
@@ -560,7 +531,6 @@ pub async fn set_stop_countdown_minutes(app: AppHandle, minutes: u32) -> Result<
 /// Choose whether the app checks for updates by itself (R10). The next
 /// scheduled check reads the new value.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_check_updates_automatically(
     app: AppHandle,
     enabled: bool,
@@ -586,7 +556,6 @@ pub async fn set_check_updates_automatically(
 /// transcript removal plan). That change needs no confirmation: it never
 /// makes the effective transcript delay shorter (R20).
 #[tauri::command]
-#[specta::specta]
 pub async fn set_audio_removal(
     app: AppHandle,
     removal: settings::AudioRemovalSetting,
@@ -669,7 +638,6 @@ fn check_transcript_value(
 /// effective delay shorter or turns it on, a removal pass starts (R19,
 /// KTD6). The Settings window asks for the confirmation first.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_transcript_removal(
     app: AppHandle,
     removal: settings::TranscriptRemovalSetting,
@@ -723,7 +691,6 @@ fn transcript_count_delay(
 /// note again after the confirmation. A number of days outside the range
 /// is refused.
 #[tauri::command]
-#[specta::specta]
 pub async fn transcript_removal_count(
     app: AppHandle,
     removal: settings::TranscriptRemovalSetting,
@@ -815,7 +782,6 @@ fn count_delay(before: Option<u32>, proposed: settings::AudioRemovalSetting) -> 
 /// the pass and reads file metadata only. The pass checks each note again
 /// after the confirmation. A number of days outside the range is refused.
 #[tauri::command]
-#[specta::specta]
 pub async fn audio_removal_count(
     app: AppHandle,
     removal: settings::AudioRemovalSetting,
@@ -842,7 +808,6 @@ pub async fn audio_removal_count(
 /// the next close of the last visible window, which reads the new value
 /// (KTD3). The Dock is macOS only, so other platforms refuse.
 #[tauri::command]
-#[specta::specta]
 pub fn set_hide_from_dock(app: AppHandle, enabled: bool) -> Result<Settings, String> {
     if !cfg!(target_os = "macos") {
         return Err("Hide from Dock is available only on macOS.".to_string());
@@ -862,7 +827,6 @@ pub fn set_hide_from_dock(app: AppHandle, enabled: bool) -> Result<Settings, Str
 /// system tray. The next close reads the new value. macOS always keeps the
 /// app running, so macOS refuses.
 #[tauri::command]
-#[specta::specta]
 pub fn set_keep_running_in_tray(app: AppHandle, enabled: bool) -> Result<Settings, String> {
     if cfg!(target_os = "macos") {
         return Err("This setting is not available on macOS.".to_string());
@@ -875,7 +839,6 @@ pub fn set_keep_running_in_tray(app: AppHandle, enabled: bool) -> Result<Setting
 
 /// The built-in summary prompts first, then the custom prompts (R1, R2).
 #[tauri::command]
-#[specta::specta]
 pub fn summary_prompts(app: AppHandle) -> SummaryPromptList {
     settings::get_settings(&app).summary_prompt_list()
 }
@@ -899,7 +862,6 @@ async fn shared_change<T>(
 
 /// Add a summary prompt named "New prompt" with the Topic summary text (R3).
 #[tauri::command]
-#[specta::specta]
 pub async fn create_summary_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -918,7 +880,6 @@ pub struct RestoredPrompt {
 /// window keeps the unsaved texts of a prompt that another computer deleted
 /// with it.
 #[tauri::command]
-#[specta::specta]
 pub async fn restore_summary_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -939,7 +900,6 @@ pub async fn restore_summary_prompt(
 
 /// Add a copy of a summary prompt, named "X copy" (R3).
 #[tauri::command]
-#[specta::specta]
 pub async fn duplicate_summary_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -949,7 +909,6 @@ pub async fn duplicate_summary_prompt(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn rename_summary_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -960,7 +919,6 @@ pub async fn rename_summary_prompt(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn set_summary_prompt_text(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -975,7 +933,6 @@ pub async fn set_summary_prompt_text(
 
 /// Save the title text of a custom summary prompt. It can be empty (R4).
 #[tauri::command]
-#[specta::specta]
 pub async fn set_summary_prompt_title_text(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -991,7 +948,6 @@ pub async fn set_summary_prompt_title_text(
 /// Delete a custom summary prompt. The Topic summary becomes active when the
 /// deleted prompt was active (R4).
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_summary_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1002,7 +958,6 @@ pub async fn delete_summary_prompt(
 
 /// Make a summary prompt the one that the next summary uses (R1).
 #[tauri::command]
-#[specta::specta]
 pub async fn activate_summary_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1014,7 +969,6 @@ pub async fn activate_summary_prompt(
 /// Save the Background text that each summary uses (R4, R5). An empty
 /// text is a valid Background.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_background(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1026,7 +980,6 @@ pub async fn set_background(
 /// The state of the agent instructions in `AGENTS.md` and `CLAUDE.md` of
 /// the storage folder (R29). This writes nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn agent_instructions_status(app: AppHandle) -> AgentBlockStatus {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<Arc<SharedSettingsManager>>()
@@ -1041,7 +994,6 @@ pub async fn agent_instructions_status(app: AppHandle) -> AgentBlockStatus {
 /// Add the agent instructions to `AGENTS.md` and `CLAUDE.md` of the storage
 /// folder (R29). The error names the file that Longhand could not write.
 #[tauri::command]
-#[specta::specta]
 pub async fn add_agent_instructions(
     shared: State<'_, Arc<SharedSettingsManager>>,
 ) -> Result<AgentBlockStatus, String> {
@@ -1074,7 +1026,6 @@ pub(crate) fn storage_folders(app: &AppHandle) -> Result<StorageFolders, String>
 /// The note types and the default type (R2, R7, R34, KTD9): the shared
 /// list plus each type folder that holds a note. This never writes.
 #[tauri::command]
-#[specta::specta]
 pub async fn note_types(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1086,7 +1037,6 @@ pub async fn note_types(
 /// Add a note type to the shared list (R3). The name goes through the type
 /// name check (R28), and a name that the list has is refused.
 #[tauri::command]
-#[specta::specta]
 pub async fn add_note_type(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1104,7 +1054,6 @@ pub async fn add_note_type(
 
 /// Make a note type the default type, or General for `None` (R7, R23).
 #[tauri::command]
-#[specta::specta]
 pub async fn set_default_note_type(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1123,7 +1072,6 @@ pub async fn set_default_note_type(
 /// Choose the summary prompt of a note type, or "Default" for `None` (R1,
 /// R2). The name "General" is General.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_note_type_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1155,7 +1103,6 @@ pub struct NoteTypeEdit {
 /// The folder of each note moves now, or later when a computer works on
 /// the note.
 #[tauri::command]
-#[specta::specta]
 pub async fn rename_note_type(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1181,7 +1128,6 @@ pub async fn rename_note_type(
 /// the default becomes General (R7). The surface asks for a confirmation
 /// with the number of notes first (R31).
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_note_type(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
@@ -1215,7 +1161,6 @@ pub struct TagEdit {
 /// another tag merges the two tags, and a note with both keeps one. A note
 /// whose folder is not available now changes later.
 #[tauri::command]
-#[specta::specta]
 pub async fn rename_tag(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -1238,7 +1183,6 @@ pub async fn rename_tag(
 /// confirmation with the number of notes first (R31): the count of the tag
 /// in the tag list.
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_tag(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -1261,7 +1205,6 @@ pub async fn delete_tag(
 /// folder, and calls [`change_storage_folder`] (R4). `None` when the user
 /// closes the dialog.
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_storage_folder(app: AppHandle) -> Result<Option<String>, String> {
     pick_folder(app, "Choose where notes are saved").await
 }
@@ -1408,7 +1351,6 @@ fn check_leave(
 /// turns off (R9). With Leave Them, the watcher holds the audio files that
 /// the new folder's import record does not hold until the R6 answer.
 #[tauri::command]
-#[specta::specta]
 pub async fn change_storage_folder(
     app: AppHandle,
     folder: String,
@@ -1543,7 +1485,6 @@ fn apply_change(
 /// files in the folder, and calls [`set_watched_folder`] (F3). `None` when
 /// the user closes the dialog.
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_watched_folder(app: AppHandle) -> Result<Option<String>, String> {
     pick_folder(app, "Choose a folder for new recordings").await
 }
@@ -1580,7 +1521,6 @@ fn list_watched(folder: &Path) -> Result<Vec<watched_folder::Listed>, String> {
 /// the folder list, so no file downloads. Refused for a folder that cannot
 /// be the watched folder (R9).
 #[tauri::command]
-#[specta::specta]
 pub async fn watched_folder_preview(
     app: AppHandle,
     folder: String,
@@ -1613,7 +1553,6 @@ pub enum ExistingFiles {
 /// in the background (R6, KTD12). Turning off makes no change to the notes
 /// that the folder made.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_watched_folder(
     app: AppHandle,
     folder: Option<String>,
@@ -1649,7 +1588,6 @@ pub async fn set_watched_folder(
 /// The state of the watched folder: off, watched, or not available after
 /// several scans (R4).
 #[tauri::command]
-#[specta::specta]
 pub async fn watched_folder_status(
     app: AppHandle,
 ) -> Result<watched_folder::WatchedFolderStatus, String> {
@@ -1667,7 +1605,6 @@ pub async fn watched_folder_status(
 /// The Move of the notes to the storage folder, or `None` when no Move
 /// runs or is paused.
 #[tauri::command]
-#[specta::specta]
 pub async fn move_status(app: AppHandle) -> Option<MoveStatus> {
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<Arc<ProcessingManager>>().move_status()
@@ -1697,7 +1634,6 @@ fn folder_to_show(folder: &str) -> Result<PathBuf, String> {
 /// KTD17). The command opens the folder from Rust, so the Settings window
 /// gets no file path permission.
 #[tauri::command]
-#[specta::specta]
 pub async fn show_storage_folder(app: AppHandle) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
     blocking(move || {
@@ -1711,7 +1647,6 @@ pub async fn show_storage_folder(app: AppHandle) -> Result<(), String> {
 
 /// Continue a paused Move (R10, AE13).
 #[tauri::command]
-#[specta::specta]
 pub async fn retry_move(processing: State<'_, Arc<ProcessingManager>>) -> Result<(), String> {
     let processing = Arc::clone(&processing);
     blocking(move || processing.retry_move()).await
@@ -1732,7 +1667,6 @@ fn key_location(app: &AppHandle, provider: Provider) -> Result<KeyLocation, Stri
 /// The state of the saved key of `provider` for its host (R18). The read
 /// runs off the settings lock, on the blocking pool.
 #[tauri::command]
-#[specta::specta]
 pub async fn provider_credential_status(
     app: AppHandle,
     manager: State<'_, SecretsManager>,
@@ -1756,7 +1690,6 @@ pub async fn provider_credential_status(
 
 /// Save the key of `provider` for its host (R10).
 #[tauri::command]
-#[specta::specta]
 pub async fn set_provider_credential(
     app: AppHandle,
     manager: State<'_, SecretsManager>,
@@ -1773,7 +1706,6 @@ pub async fn set_provider_credential(
 /// Delete the key of `provider` for its host, and an old host-only entry
 /// that the migration left for it (KTD8).
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_provider_credential(
     app: AppHandle,
     manager: State<'_, SecretsManager>,
@@ -1787,7 +1719,6 @@ pub async fn delete_provider_credential(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn repair_keychain_access() -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(secrets::repair_keychain_access)
         .await
@@ -1921,7 +1852,6 @@ fn list_step(
 /// check used, so a slow reply never saves over a newer address. The
 /// network and Keychain work runs off the settings lock.
 #[tauri::command]
-#[specta::specta]
 pub async fn check_provider(
     app: AppHandle,
     manager: State<'_, SecretsManager>,
@@ -2580,7 +2510,7 @@ mod tests {
 
         let bindings = include_str!("../../../src/bindings.ts");
         for declaration in [
-            "export type EndpointModels = { kind: \"listed\"; ids: string[] } | \
+            "export type EndpointModels_Serialize = { kind: \"listed\"; ids: string[] } | \
              { kind: \"key-needed\" } | { kind: \"key-rejected\" } | \
              { kind: \"key-cannot-list\" } | { kind: \"not-listed\" } | \
              { kind: \"chat-only\" } | { kind: \"redirected\"; host: string | null } | \
@@ -2589,8 +2519,9 @@ mod tests {
              { kind: \"not-requested\"; reason: ListNotRequested }",
             "export type ListNotRequested = \"no-provider\" | \"no-address\" | \
              \"not-chosen\" | \"keychain-locked\" | \"keychain-failed\" | \"key-needed\"",
-            "export type EndpointCheck = { models: EndpointModels; address: string | null }",
-            "async checkProvider(provider: Provider) : Promise<Result<EndpointCheck, string>>",
+            "export type EndpointCheck_Serialize = {\n\tmodels: EndpointModels_Serialize,\n\taddress: string | null,\n};",
+            "checkProvider: (provider: Provider, options?: InvokeOptions) => \
+             typedError<EndpointCheck_Serialize, string>(__TAURI_INVOKE(\"check_provider\", { provider }, options))",
         ] {
             assert!(
                 bindings.contains(declaration),
@@ -2602,7 +2533,6 @@ mod tests {
 
 /// Serialize zoom changes off the main thread, which native webviews use.
 #[tauri::command]
-#[specta::specta]
 pub async fn change_interface_zoom(
     app: AppHandle,
     action: crate::interface_zoom::ZoomAction,
@@ -2618,7 +2548,6 @@ pub async fn change_interface_zoom(
 /// configuration in use stays until every file of the chosen
 /// configuration is on disk.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_recognition_defaults(
     app: AppHandle,
     manager: State<'_, Arc<ModelsManager>>,

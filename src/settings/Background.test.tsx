@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { useState } from "react";
-import type { Settings } from "../bindings";
+import type { Settings_Serialize as Settings } from "../bindings";
 import { type CommandHandler, type TauriMock, mockTauri } from "../test/tauri";
 import { Background } from "./Background";
 

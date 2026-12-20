@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Readiness, SessionDetail, SessionEntry } from "../bindings";
+import type { Readiness_Serialize as Readiness, SessionDetail_Serialize as SessionDetail, SessionEntry_Serialize as SessionEntry } from "../bindings";
 import {
   entryStatus,
   entryTone,

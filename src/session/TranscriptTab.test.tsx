@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { render, screen } from "@testing-library/react";
-import type { DocLine } from "../bindings";
+import type { DocLine_Serialize as DocLine } from "../bindings";
 import { formatClock, TranscriptTab } from "./TranscriptTab";
 
 const turn = (position_ms: number, speaker: number | null, text: string): DocLine => ({

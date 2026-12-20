@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { NoteTypeList } from "../bindings";
+import type { NoteTypeList_Serialize as NoteTypeList } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { useTypesAndTags } from "./useTypesAndTags";
 

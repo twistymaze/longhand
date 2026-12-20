@@ -10,7 +10,7 @@
 // keep the attention budget of the recording page (R17).
 
 import { createContext, type CSSProperties, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from "react";
-import { commands, type NoteTypeEntry } from "../bindings";
+import { commands, type NoteTypeEntry_Serialize as NoteTypeEntry } from "../bindings";
 import { useReloadOn } from "./useReloadOn";
 
 /// The text of a tag in its parts. The scope is the text before the first

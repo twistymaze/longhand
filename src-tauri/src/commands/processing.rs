@@ -42,7 +42,6 @@ fn stopped(e: tauri::Error) -> TranscribeAgainRefusal {
 /// settings now (R7, KTD2). This is read-only. The dialog opens only when
 /// this gives the model of the run.
 #[tauri::command]
-#[specta::specta]
 pub async fn check_transcribe_again(
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
@@ -64,7 +63,6 @@ pub async fn check_transcribe_again(
 /// its transcript and summary change when it saves. The row follows a
 /// folder that can be synced, so this runs off the main thread.
 #[tauri::command]
-#[specta::specta]
 pub async fn transcribe_again(
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
@@ -80,7 +78,6 @@ pub async fn transcribe_again(
 /// Summarize a saved session again, replacing its `summary.md` (R19,
 /// AE17). Returns the summary's path.
 #[tauri::command]
-#[specta::specta]
 pub async fn regenerate_summary(
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
@@ -93,7 +90,6 @@ pub async fn regenerate_summary(
 /// checkpoints. With `start_over`, the run starts again from the recorded
 /// audio (`retry_starts_over` of the note detail).
 #[tauri::command]
-#[specta::specta]
 pub async fn retry_session(
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
@@ -106,7 +102,6 @@ pub async fn retry_session(
 /// Try a blocked session's secret store again. Reading a locked keychain
 /// item is what asks macOS to unlock it (R20b).
 #[tauri::command]
-#[specta::specta]
 pub async fn unblock_session(
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useRef } from "react";
-import type { LiveTranscript as Catchup } from "../bindings";
+import type { LiveTranscript_Serialize as Catchup } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { LiveTranscript, type LiveMode } from "./LiveTranscript";
 import { liveNumbers } from "./useLiveTranscript";

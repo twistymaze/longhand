@@ -2,7 +2,7 @@ import { describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
-import type { Readiness, Settings, SummaryPrompt } from "../bindings";
+import type { Readiness_Serialize as Readiness, Settings_Serialize as Settings, SummaryPrompt_Serialize as SummaryPrompt } from "../bindings";
 import { type CommandHandler, type TauriMock, mockTauri, shortcutStatuses } from "../test/tauri";
 import { SettingsWindow } from "./SettingsWindow";
 import { Background } from "./Background";

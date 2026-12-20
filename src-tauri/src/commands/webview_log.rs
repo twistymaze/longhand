@@ -42,7 +42,6 @@ fn log_line(label: &str, message: &str) -> String {
 /// Write one line from the webview to the app log. Async, so that the line
 /// does not wait for the main thread.
 #[tauri::command]
-#[specta::specta]
 pub async fn log_from_webview(webview: Webview, level: WebviewLogLevel, message: String) {
     log::log!(
         target: WEBVIEW_LOG_TARGET,

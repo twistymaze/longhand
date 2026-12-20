@@ -2,7 +2,7 @@
 // The filter lives in Home only, so it stays while Home is mounted and
 // resets when the app quits (R33).
 
-import type { NoteTypeEntry, SessionEntry, TagEntry } from "../bindings";
+import type { NoteTypeEntry_Serialize as NoteTypeEntry, SessionEntry_Serialize as SessionEntry, TagEntry } from "../bindings";
 import { isOpen } from "../processing/describe";
 import { sameType, tagKey, tagParts } from "../lib/Labels";
 

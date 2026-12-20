@@ -81,7 +81,6 @@ pub fn type_of_new_note(
 /// that is not a valid type of the list is refused. Returns the id of the
 /// new note.
 #[tauri::command]
-#[specta::specta]
 pub async fn start_recording(
     app: AppHandle,
     record: bool,
@@ -110,7 +109,6 @@ pub async fn start_recording(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn stop_recording(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -132,7 +130,6 @@ pub async fn stop_recording(
 /// each surface, and each check in it starts again. An answer to a prompt
 /// that is already closed does nothing.
 #[tauri::command]
-#[specta::specta]
 pub async fn keep_recording(
     app: AppHandle,
     guard: State<'_, Arc<GuardManager>>,
@@ -151,7 +148,6 @@ pub async fn keep_recording(
 /// as the user's Stop does, with no stop reason. `None` when the prompt is
 /// already closed or its note is no longer open: no note stops.
 #[tauri::command]
-#[specta::specta]
 pub async fn stop_from_prompt(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -179,7 +175,6 @@ pub async fn stop_from_prompt(
 /// Pause the note that records (R1, KTD8). A note that is already paused,
 /// or no note that records, does not change.
 #[tauri::command]
-#[specta::specta]
 pub async fn pause_recording(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -192,7 +187,6 @@ pub async fn pause_recording(
 /// note, does not change. When the microphone cannot open, the note is
 /// interrupted (R5).
 #[tauri::command]
-#[specta::specta]
 pub async fn continue_recording(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -208,7 +202,6 @@ pub async fn continue_recording(
 /// unavailable, or it waits for a sync. A note with audio uses
 /// [`resume_recording`].
 #[tauri::command]
-#[specta::specta]
 pub async fn record_note(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -234,7 +227,6 @@ pub async fn record_note(
 /// Refused with the reason that the note page shows (R12, R21, R23) while
 /// another computer uses the note or did not finish its recording.
 #[tauri::command]
-#[specta::specta]
 pub async fn resume_recording(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -269,7 +261,6 @@ pub async fn resume_recording(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn recording_status(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -282,7 +273,6 @@ pub async fn recording_status(
 /// `note_id`, the next note uses it. `None` is "System default". Settings
 /// does not change. Returns the status after the change.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_note_microphone(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -304,7 +294,6 @@ pub async fn set_note_microphone(
 /// is "not asked" starts the permission request (R15). Returns the status
 /// after the change.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_note_apps(
     app: AppHandle,
     manager: State<'_, Arc<CaptureManager>>,
@@ -328,7 +317,6 @@ pub async fn set_note_apps(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn set_session_speaker_count(
     manager: State<'_, Arc<CaptureManager>>,
     count: Option<SpeakerCountSetting>,
@@ -346,7 +334,6 @@ pub async fn set_session_speaker_count(
 }
 
 #[tauri::command]
-#[specta::specta]
 pub fn shortcut_status(registration: State<'_, ShortcutRegistration>) -> ShortcutStatuses {
     registration.statuses()
 }
@@ -354,7 +341,6 @@ pub fn shortcut_status(registration: State<'_, ShortcutRegistration>) -> Shortcu
 /// Set, change or clear one shortcut. `None` clears it. Async, so the plugin
 /// calls it makes run off the main thread.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_shortcut(
     app: AppHandle,
     kind: ShortcutKind,
@@ -365,7 +351,6 @@ pub async fn set_shortcut(
 
 /// Pause both shortcuts while the user presses keys for a new one (R11).
 #[tauri::command]
-#[specta::specta]
 pub async fn suspend_shortcuts(app: AppHandle) -> Result<(), String> {
     blocking(move || {
         shortcut::suspend(&app);
@@ -376,7 +361,6 @@ pub async fn suspend_shortcuts(app: AppHandle) -> Result<(), String> {
 
 /// Register the saved chords again after capture ends.
 #[tauri::command]
-#[specta::specta]
 pub async fn resume_shortcuts(app: AppHandle) -> Result<(), String> {
     blocking(move || {
         shortcut::resume(&app);

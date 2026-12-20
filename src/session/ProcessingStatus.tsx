@@ -7,7 +7,7 @@
 // shows the summarize stage in the same form.
 
 import { useEffect, useState } from "react";
-import { commands, type EndpointView, type SessionDetail, type SpeakerProgressView, type WaitView } from "../bindings";
+import { commands, type EndpointView, type SessionDetail_Serialize as SessionDetail, type SpeakerProgressView, type WaitView } from "../bindings";
 import {
   type SpeakerMeter,
   type StageRow,

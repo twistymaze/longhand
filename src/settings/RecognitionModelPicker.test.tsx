@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { render, screen } from "@testing-library/react";
-import type { ModelStatus } from "../bindings";
+import type { ModelStatus_Serialize as ModelStatus } from "../bindings";
 import { RecognitionModelPicker } from "./RecognitionModelPicker";
 
 function model(id: string): ModelStatus {

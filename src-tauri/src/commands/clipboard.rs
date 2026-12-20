@@ -11,7 +11,6 @@
 /// False when the platform has no native write; the webview then writes
 /// the clipboard itself.
 #[tauri::command]
-#[specta::specta]
 pub fn write_clipboard(text: String, html: String) -> bool {
     write(&text, &html)
 }

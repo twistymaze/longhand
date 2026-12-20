@@ -2,7 +2,7 @@
 // General setup list, its readiness row and the sidebar marks read this one
 // function, so they cannot disagree.
 
-import type { Readiness, Settings } from "../bindings";
+import type { Readiness_Serialize as Readiness, Settings_Serialize as Settings } from "../bindings";
 import { readOnlyReason } from "./shared";
 
 export type SetupItemId = "microphone" | "shortcut" | "storage" | "system_audio" | "models" | "provider";

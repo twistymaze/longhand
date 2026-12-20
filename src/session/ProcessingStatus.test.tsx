@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { SessionDetail, Settings } from "../bindings";
+import type { SessionDetail_Serialize as SessionDetail, Settings_Serialize as Settings } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { ProcessingStatus } from "./ProcessingStatus";
 

@@ -6,7 +6,7 @@
 // changes the text while there is no draft (KTD10).
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, type Settings } from "../bindings";
+import { commands, type Settings_Serialize as Settings } from "../bindings";
 import { defaultCloseSaveLimit, registerCloseSave } from "./closeSaves";
 import { MarkdownField } from "./MarkdownField";
 import { OwnSaves } from "./ownSaves";

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Settings, WatchedFolderStatus } from "../bindings";
+import type { Settings_Serialize as Settings, WatchedFolderStatus } from "../bindings";
 import { type CommandHandler, mockTauri } from "../test/tauri";
 import { WatchedFolder } from "./WatchedFolder";
 

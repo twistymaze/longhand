@@ -132,7 +132,6 @@ pub(crate) fn bundled_contains(id: &str) -> bool {
 
 /// Return the changelog that this build contains.
 #[tauri::command]
-#[specta::specta]
 pub fn changelog() -> Changelog {
     BUNDLED.changelog.clone()
 }

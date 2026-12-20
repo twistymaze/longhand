@@ -12,18 +12,18 @@
 
 import { type MouseEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
-  type AutoStopView,
+  type AutoStopView_Serialize as AutoStopView,
   commands,
   type ListedApp,
   type MicrophoneChoice,
   type MicrophoneList,
-  type NoteTypeEntry,
-  type Readiness,
+  type NoteTypeEntry_Serialize as NoteTypeEntry,
+  type Readiness_Serialize as Readiness,
   type RunningApp,
-  type SessionDetail,
-  type SessionDocument,
+  type SessionDetail_Serialize as SessionDetail,
+  type SessionDocument_Serialize as SessionDocument,
   type SummaryPromptEntry,
-  type SummaryView,
+  type SummaryView_Serialize as SummaryView,
   type WaitingPart,
 } from "../bindings";
 import { rowTitle } from "../home/group";

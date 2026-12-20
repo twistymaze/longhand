@@ -11,7 +11,7 @@
 // eye.
 
 import { type MouseEvent, type ReactNode, useState } from "react";
-import { commands, type Readiness, type RecordingStatus, type SpeakerCountSetting } from "../bindings";
+import { commands, type Readiness_Serialize as Readiness, type RecordingStatus_Serialize as RecordingStatus, type SpeakerCountSetting } from "../bindings";
 import { formatPosition, levelFraction } from "../lib/timeline";
 import type { InputStatus } from "../recording/inputStatus";
 import { type Capture, HISTORY } from "../recording/useCapture";

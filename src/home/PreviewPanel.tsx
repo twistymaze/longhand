@@ -2,7 +2,7 @@
 // no audio shows the start of its notes.
 
 import { useEffect, useState } from "react";
-import { commands, type SessionEntry } from "../bindings";
+import { commands, type SessionEntry_Serialize as SessionEntry } from "../bindings";
 import { entryStatus, entryTone, formatDuration, startedAt } from "../processing/describe";
 import { firstParagraph } from "../session/markdown";
 import { remoteLabels } from "../session/SessionMenu";

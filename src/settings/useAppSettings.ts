@@ -8,10 +8,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
   events,
-  type ModelStatus,
-  type Readiness,
-  type RecognitionChoice,
-  type Settings,
+  type ModelStatus_Serialize as ModelStatus,
+  type Readiness_Serialize as Readiness,
+  type RecognitionChoice_Serialize as RecognitionChoice,
+  type Settings_Serialize as Settings,
 } from "../bindings";
 import { sentence } from "../processing/describe";
 

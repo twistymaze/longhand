@@ -752,7 +752,6 @@ fn storage_unavailable(status: &LibraryStatus, record: &SessionRecord) -> bool {
 /// The storage flag comes from the latest library scan: the list reads no
 /// folder.
 #[tauri::command]
-#[specta::specta]
 pub async fn list_sessions(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -956,7 +955,6 @@ fn library_notices_of(
 /// The library notices of Home (KTD14). They come from the latest library
 /// scan: the command reads no folder.
 #[tauri::command]
-#[specta::specta]
 pub async fn library_notices(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -1013,7 +1011,6 @@ fn named_note_ids(status: &LibraryStatus, conversion: &ConversionState) -> Vec<S
 /// The user dismissed the notice of the failed import `note_id`. The
 /// notice does not come back; a new attempt of the file gives a new one.
 #[tauri::command]
-#[specta::specta]
 pub fn dismiss_import_failure(processing: State<'_, Arc<ProcessingManager>>, note_id: String) {
     processing.imports().dismiss(&note_id);
 }
@@ -1023,7 +1020,6 @@ pub fn dismiss_import_failure(processing: State<'_, Arc<ProcessingManager>>, not
 /// computer works on now is skipped. The notices show the result: the
 /// conversion sends a library change when it ends.
 #[tauri::command]
-#[specta::specta]
 pub async fn convert_old_notes(
     processing: State<'_, Arc<ProcessingManager>>,
     conversion: State<'_, Conversion>,
@@ -1050,7 +1046,6 @@ fn has_files(dir: &Path) -> bool {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn session_detail(
     app: AppHandle,
     capture: State<'_, Arc<CaptureManager>>,
@@ -1211,7 +1206,6 @@ pub struct LoadedNotes {
 /// A session's notes document, editable whatever its state (R20), with the
 /// fingerprint that [`save_session_notes`] checks.
 #[tauri::command]
-#[specta::specta]
 pub async fn load_session_notes(
     capture: State<'_, Arc<CaptureManager>>,
     note_id: String,
@@ -1258,7 +1252,6 @@ pub enum NotesSaveResult {
 /// fingerprint that [`load_session_notes`] gave for the document that the
 /// editor changed; `None` skips the check.
 #[tauri::command]
-#[specta::specta]
 pub async fn save_session_notes(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -1401,7 +1394,6 @@ impl From<FolderRename> for FolderRenameResult {
 /// the new name now; any other session's folder takes it later. The rename
 /// runs off the main thread, since it can reach a synced folder.
 #[tauri::command]
-#[specta::specta]
 pub async fn rename_session(
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
@@ -1453,7 +1445,6 @@ impl From<pipeline::type_move::TypeChange> for TypeChangeResult {
 /// computer works on moves now, and any other folder moves later. The
 /// change runs off the main thread, since it can reach a synced folder.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_note_type(
     app: AppHandle,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -1488,7 +1479,6 @@ pub async fn set_note_type(
 /// edit. The edit runs off the main thread, since it can reach a synced
 /// folder.
 #[tauri::command]
-#[specta::specta]
 pub async fn set_note_tags(
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
@@ -1531,7 +1521,6 @@ impl From<pipeline::tags::TagCount> for TagEntry {
 /// The tag list (R12): each tag that is on at least one note, sorted by its
 /// text. This reads the store only.
 #[tauri::command]
-#[specta::specta]
 pub async fn list_tags(capture: State<'_, Arc<CaptureManager>>) -> Result<Vec<TagEntry>, String> {
     let store = capture.shared_store();
     blocking(move || tag_entries(&store)).await
@@ -1549,7 +1538,6 @@ pub fn tag_entries(store: &pipeline::SharedStore) -> Result<Vec<TagEntry>, Strin
 /// the open part (KTD10). The Transcript tab reads it when it opens during
 /// recording, and then follows the live events.
 #[tauri::command]
-#[specta::specta]
 pub async fn live_transcript(
     capture: State<'_, Arc<CaptureManager>>,
     live: State<'_, Arc<LiveManager>>,
@@ -1561,7 +1549,6 @@ pub async fn live_transcript(
 
 /// The saved transcript and summary, read from the session's folder.
 #[tauri::command]
-#[specta::specta]
 pub async fn session_document(
     capture: State<'_, Arc<CaptureManager>>,
     note_id: String,
@@ -1936,7 +1923,6 @@ const IMPORT_DELETE_FAILED: &str =
 /// Move the session's folder to the Trash and remove the session from
 /// Longhand (R8). Refused while it records or is processed.
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_session(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -1948,7 +1934,6 @@ pub async fn delete_session(
 /// Delete the session's folder permanently, for a folder that cannot go
 /// to the Trash (R33).
 #[tauri::command]
-#[specta::specta]
 pub async fn delete_session_permanently(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -1975,7 +1960,6 @@ pub enum LeaveOutcome {
 /// main window hides or closes. The note stays when [`ShownNote`] names it:
 /// the user opened the note again before the removal ended.
 #[tauri::command]
-#[specta::specta]
 pub async fn leave_note(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -2054,7 +2038,6 @@ impl ShownNote {
 /// frontend calls it on each view change, and with `None` when the main
 /// window hides or closes.
 #[tauri::command]
-#[specta::specta]
 pub fn set_shown_note(shown: State<'_, ShownNote>, note_id: Option<String>) {
     shown.set(note_id);
 }
@@ -2203,7 +2186,6 @@ fn run_removal(
 /// Refused while the note is busy, while a Move runs or is paused, or while
 /// its storage folder is unavailable.
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_audio(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
@@ -2283,7 +2265,6 @@ fn run_transcript_removal(
 /// marker is written counts as removed, and the next pass finishes it
 /// (KTD3).
 #[tauri::command]
-#[specta::specta]
 pub async fn remove_transcript(
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,

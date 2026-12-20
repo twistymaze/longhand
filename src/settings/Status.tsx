@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { commands, type Readiness, type Result, type Settings, type SettingsPane, type ShortcutStatus } from "../bindings";
+import { commands, type Readiness_Serialize as Readiness, type Result, type Settings_Serialize as Settings, type SettingsPane, type ShortcutStatus } from "../bindings";
 import { sentence } from "../processing/describe";
 import { describeDestination } from "./DestinationPicker";
 import { ShortcutField } from "./ShortcutField";

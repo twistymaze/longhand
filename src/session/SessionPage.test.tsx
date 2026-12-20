@@ -2,12 +2,12 @@ import { describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
-  LiveTranscript,
-  Readiness,
-  RecordingStatus,
-  SessionDetail,
-  SessionDocument,
-  SessionEntry,
+  LiveTranscript_Serialize as LiveTranscript,
+  Readiness_Serialize as Readiness,
+  RecordingStatus_Serialize as RecordingStatus,
+  SessionDetail_Serialize as SessionDetail,
+  SessionDocument_Serialize as SessionDocument,
+  SessionEntry_Serialize as SessionEntry,
   StopOutcome,
 } from "../bindings";
 import { sessionTitle } from "../processing/describe";

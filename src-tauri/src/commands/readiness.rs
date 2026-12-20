@@ -61,7 +61,6 @@ async fn check_system_audio() -> Result<SystemAudioPermission, String> {
 /// The system audio permission now. The General pane polls it after
 /// "Allow…", while the macOS prompt waits for an answer.
 #[tauri::command]
-#[specta::specta]
 pub async fn system_audio_permission() -> Result<SystemAudioPermission, String> {
     check_system_audio().await
 }
@@ -70,7 +69,6 @@ pub async fn system_audio_permission() -> Result<SystemAudioPermission, String> 
 /// prompt (KTD12). It runs away from the command thread and returns the
 /// state after the tap, which is "not asked" while the prompt waits.
 #[tauri::command]
-#[specta::specta]
 pub async fn request_system_audio_permission() -> Result<SystemAudioPermission, String> {
     tauri::async_runtime::spawn_blocking(audio_system::permission::request)
         .await
@@ -81,7 +79,6 @@ pub async fn request_system_audio_permission() -> Result<SystemAudioPermission, 
 /// Open the Screen & System Audio Recording page of System Settings, where
 /// the user allows a denied permission.
 #[tauri::command]
-#[specta::specta]
 pub async fn open_system_audio_settings() -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
@@ -131,7 +128,6 @@ pub struct Readiness {
 }
 
 #[tauri::command]
-#[specta::specta]
 pub async fn readiness(
     app: AppHandle,
     models: State<'_, Arc<ModelsManager>>,

@@ -10,7 +10,6 @@ const FULL_LIST: &str = include_str!("../../../licences/generated/macos.txt");
 
 /// Return the full licence list for the platform of this build.
 #[tauri::command]
-#[specta::specta]
 pub fn licence_text() -> String {
     FULL_LIST.to_string()
 }

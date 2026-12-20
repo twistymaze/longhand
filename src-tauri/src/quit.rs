@@ -169,7 +169,6 @@ pub fn quit(app: &AppHandle) {
 
 /// The main window sent each waiting note change and the saves completed.
 #[tauri::command]
-#[specta::specta]
 pub async fn notes_saved_for_quit() {
     QUIT.answer();
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { LiveRecognitionEvent, LiveRecognitionRow } from "../bindings";
+import type { LiveRecognitionEvent_Serialize as LiveRecognitionEvent, LiveRecognitionRow_Serialize as LiveRecognitionRow } from "../bindings";
 import { applyRecognition, applyRecognitionEvents, emptyRecognition, recognitionRows, type RecognitionView } from "./liveRecognition";
 
 const row = (start: number, speaker: string | null = "one"): LiveRecognitionRow => ({

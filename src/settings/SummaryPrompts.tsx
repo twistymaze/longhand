@@ -11,10 +11,10 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
   events,
-  type NoteTypeEntry,
-  type RestoredPrompt,
+  type NoteTypeEntry_Serialize as NoteTypeEntry,
+  type RestoredPrompt_Serialize as RestoredPrompt,
   type Result,
-  type Settings,
+  type Settings_Serialize as Settings,
   type SummaryPromptEntry,
   type SummaryPromptList,
 } from "../bindings";
