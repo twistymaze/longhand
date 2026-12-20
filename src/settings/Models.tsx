@@ -20,7 +20,6 @@ import type { RecognitionDefaultsSave } from "./useAppSettings";
 
 export const roleLabel: Record<ModelRole, string> = {
   recognition: "Speech recognition",
-  recognition_artifact: "Transcription model",
   segmentation: "Speaker segmentation",
   embedding: "Speaker embedding",
 };

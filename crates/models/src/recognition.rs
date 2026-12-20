@@ -33,14 +33,30 @@ pub fn runtime_accepted(runtime: &str, revision: &str) -> bool {
     })
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum SpeakerSource {
     Off,
     Pyannote,
     #[default]
-    #[serde(alias = "sortformer")]
     Nemotron,
+}
+impl<'de> Deserialize<'de> for SpeakerSource {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let source = String::deserialize(deserializer)?;
+        match source.as_str() {
+            "off" => Ok(Self::Off),
+            "pyannote" => Ok(Self::Pyannote),
+            "nemotron" | "sortformer" => Ok(Self::Nemotron),
+            _ => Err(serde::de::Error::unknown_variant(
+                &source,
+                &["off", "pyannote", "nemotron", "sortformer"],
+            )),
+        }
+    }
 }
 impl SpeakerSource {
     /// Whether the source can find speakers during the recording.

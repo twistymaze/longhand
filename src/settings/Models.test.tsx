@@ -100,15 +100,11 @@ function resolve(config: RecognitionConfig): ExecutionSpec {
   )
     throw "No live speaker analysis";
   if (
-    config.speaker_source === "sortformer" &&
-    config.speaker_count?.kind === "exact" &&
-    config.speaker_count.count > 4
-  )
-    throw "Four speakers maximum";
-  if (
     config.speaker_source === "nemotron" &&
-    config.speaker_count?.kind === "exact" &&
-    config.speaker_count.count > 8
+    config.speaker_count &&
+    (config.speaker_count.kind === "exact"
+      ? config.speaker_count.count > 8
+      : config.speaker_count.max > 8)
   )
     throw "Eight speakers maximum";
   return {
@@ -134,11 +130,9 @@ function resolve(config: RecognitionConfig): ExecutionSpec {
     runtimes: [],
     capabilities: {
       live_transcription: config.asr_model === stream,
-      live_speaker_analysis:
-        config.speaker_source === "sortformer" ||
-        config.speaker_source === "nemotron",
+      live_speaker_analysis: config.speaker_source === "nemotron",
       live_attributed_text: false,
-      maximum_speakers: config.speaker_source === "sortformer" ? 4 : null,
+      maximum_speakers: config.speaker_source === "nemotron" ? 8 : null,
       locally_verified: false,
     },
     enabled_live_transcription: config.processing_mode === "during_recording",
@@ -216,7 +210,7 @@ describe("catalog speaker defaults", () => {
         "Transcription model labels",
       );
     });
-    for (const source of ["pyannote", "sortformer", "nemotron", "off"] as const) {
+    for (const source of ["pyannote", "nemotron", "off"] as const) {
       test(`${id} preserves saved ${source} choices`, async () => {
         const { user, tauri } = open({}, {
           ...settings,
@@ -479,17 +473,20 @@ describe("recognition defaults", () => {
       screen.getByText("Transcription will run after Stop when using Whisper because it does not support live transcription."),
     ).toBeTruthy();
   });
-  test("five expected speakers cannot select Sortformer", async () => {
-    const { user } = open(
-      {},
-      { ...settings, default_speaker_count: { kind: "exact", count: 5 } },
-    );
+  test("speaker model override lists the supported sources", async () => {
+    const { user } = open();
     await ready();
     await user.click(screen.getByText("Advanced options"));
+    const override = screen.getByLabelText(
+      "Speaker model override",
+    ) as HTMLSelectElement;
     expect(
-      (screen.getByRole("option", { name: "Sortformer" }) as HTMLOptionElement)
-        .disabled,
-    ).toBe(true);
+      [...override.options].map((option) => option.textContent),
+    ).toEqual([
+      "Automatic (from model catalog)",
+      "pyannote / WeSpeaker",
+      "Nemotron 3",
+    ]);
   });
   test("an unavailable resolver blocks changes and explains recovery", async () => {
     open({
@@ -659,7 +656,7 @@ test("installed artifacts show Models ready instead of a download size", async (
     },
   });
   await ready();
-  expect(screen.getByText("Models ready")).toBeTruthy();
+  expect(screen.getByText(/^Models ready/)).toBeTruthy();
   expect(screen.queryByText(/Required download size/)).toBeNull();
 });
 
@@ -839,7 +836,7 @@ test("completed model downloads clear the pending defaults notice", async () => 
     ...pendingSettings.chosen_recognition,
     recognition: settled,
   }, models);
-  expect(screen.getByText("Models ready")).toBeTruthy();
+  expect(screen.getByText(/^Models ready/)).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Model change" })).toBeNull();
   expect(screen.queryByText("Downloading required models…")).toBeNull();
   expect(screen.queryByText(/current defaults stay/i)).toBeNull();
@@ -848,7 +845,7 @@ test("completed model downloads clear the pending defaults notice", async () => 
 test("download size excludes present files and retained partial bytes", async () => {
   const partial = {
     ...model("extra", "Additional weights"),
-    role: "recognition_artifact" as const,
+    role: "recognition" as const,
     state: { state: "absent" as const, partial_bytes: 25_000_000 },
   };
   open(
@@ -868,7 +865,7 @@ test("download size excludes present files and retained partial bytes", async ()
     [...models, partial],
   );
   await ready();
-  expect(screen.getByText("Download needed: 75 MB")).toBeTruthy();
+  expect(screen.getByText(/^Download needed: 75 MB/)).toBeTruthy();
 });
 
 test("recommended models appear first with one plain recommendation badge", async () => {
@@ -943,7 +940,7 @@ test("model download progress appears beside that model", async () => {
 });
 
 describe("a shared supporting file download", () => {
-  const shared = "sortformer-v2-q80";
+  const shared = "nemotron-3-diarization-q80";
   const bundled = [
     { ...models[0], bundle: [stream, shared], bundle_size_bytes: 300_000_000 },
     { ...models[1], bundle: [offline, shared], bundle_complete: false },

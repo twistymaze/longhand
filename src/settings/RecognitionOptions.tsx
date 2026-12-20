@@ -15,7 +15,6 @@ import { RecognitionModelPicker } from "./RecognitionModelPicker";
 const sources: [SpeakerSource, string][] = [
   ["off", "Off"],
   ["pyannote", "pyannote / WeSpeaker"],
-  ["sortformer", "Sortformer"],
   ["nemotron", "Nemotron 3"],
 ];
 const timings: [ProcessingMode, string][] = [
@@ -343,7 +342,7 @@ export function RecognitionOptions({
   const count = draft.speaker_count;
   const speakerCause = !speakersAfterStop
     ? null
-    : engine && engine !== "sortformer" && engine !== "nemotron"
+    : engine && engine !== "nemotron"
       ? sources.find(([id]) => id === engine)?.[1]
       : count && countLimits
         ? count

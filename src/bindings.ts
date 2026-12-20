@@ -1748,7 +1748,7 @@ export type ModelDownloadEvent = {
 	update: DownloadUpdate,
 };
 
-export type ModelRole = "recognition" | "recognition_artifact" | "segmentation" | "embedding";
+export type ModelRole = "recognition" | "segmentation" | "embedding";
 
 export type ModelState = { state: "present" } | { state: "absent"; partial_bytes: number } | { state: "downloading" };
 
@@ -3846,7 +3846,7 @@ export type SpeakerProgressView_Serialize = {
 	measuring: boolean,
 };
 
-export type SpeakerSource = "off" | "pyannote" | "sortformer" | "nemotron";
+export type SpeakerSource = "off" | "pyannote" | "nemotron";
 
 /**  What a Stop did to the note (R19). */
 export type StopOutcome = 
