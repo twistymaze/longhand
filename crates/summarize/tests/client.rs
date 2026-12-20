@@ -3,12 +3,13 @@
 mod common;
 
 use std::collections::HashMap;
+use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
 use common::{Reply, completion, serve};
 use summarize::client::{Label, Message, RequestKind};
-use summarize::{Client, Endpoint, Limits, Provider, SummarizeError};
+use summarize::{Client, Endpoint, Limits, ModelList, Provider, SummarizeError, list_models};
 
 fn endpoint(base: &str, credential: Option<&str>) -> Endpoint {
     Endpoint {
@@ -28,6 +29,74 @@ fn hello() -> Vec<Message> {
         role: "user",
         content: "hello".into(),
     }]
+}
+
+#[tokio::test]
+async fn loopback_provider_bypasses_the_system_proxy() {
+    const PROXY_TEST: &str = "LONGHAND_TEST_HTTP_PROXY";
+    const REMOTE: &str = "http://provider.invalid/v1";
+    if std::env::var_os(PROXY_TEST).is_none() {
+        let proxy = serve(HashMap::from([(
+            "http://provider.invalid/v1/probe",
+            Reply::Json(200, r#""proxy""#.into()),
+        )]))
+        .await;
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "loopback_provider_bypasses_the_system_proxy",
+                "--nocapture",
+            ])
+            .env(PROXY_TEST, "1")
+            .env("HTTP_PROXY", proxy.base.trim_end_matches("/v1"))
+            .env("NO_PROXY", "no-proxy.invalid")
+            .env_remove("REQUEST_METHOD")
+            .spawn()
+            .unwrap();
+        let status = tokio::task::spawn_blocking(move || child.wait())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(status.success(), "{status}");
+        return;
+    }
+
+    let remote = Client::new(endpoint(REMOTE, None)).unwrap();
+    let reply = remote
+        .probe_json(&label(), &remote.api_url("probe"))
+        .await
+        .expect("remote request must reach the proxy");
+    assert_eq!(reply, "proxy");
+
+    let provider = serve(HashMap::from([
+        (
+            "/v1/chat/completions",
+            Reply::Json(200, completion("local")),
+        ),
+        (
+            "/v1/models",
+            Reply::Json(200, r#"{"data":[{"id":"m"}]}"#.into()),
+        ),
+        ("/v1/probe", Reply::Json(200, r#""local""#.into())),
+    ]))
+    .await;
+    let local = Client::new(endpoint(&provider.base, None)).unwrap();
+    let reply = local
+        .complete(&label(), &hello(), 100, None)
+        .await
+        .expect("loopback summary must reach the provider directly");
+    assert_eq!(reply.text, "local");
+    assert_eq!(
+        list_models(&local).await,
+        ModelList::Listed {
+            ids: vec!["m".into()]
+        }
+    );
+    let reply = local
+        .probe_json(&label(), &local.api_url("probe"))
+        .await
+        .expect("loopback probe must reach the provider directly");
+    assert_eq!(reply, "local");
 }
 
 #[tokio::test]
@@ -642,8 +711,17 @@ fn plain_http_to_another_machine_is_flagged_and_loopback_is_not() {
     };
     assert!(flagged("http://192.168.1.20:1234/v1"));
     assert!(flagged("http://gpu-box.local/v1"));
+    assert!(flagged("http://notlocalhost/v1"));
+    assert!(flagged("http://localhost.example.com/v1"));
+    assert!(flagged("http://128.0.0.1/v1"));
+    assert!(flagged("http://[::2]/v1"));
     assert!(!flagged("http://localhost:1234/v1"));
+    assert!(!flagged("http://localhost.:11434/v1"));
+    assert!(!flagged("http://model.LOCALHOST:1234/v1"));
+    assert!(!flagged("http://foo.localhost./v1"));
     assert!(!flagged("http://127.0.0.1:8080/v1"));
+    assert!(!flagged("http://127.255.255.254/v1"));
+    assert!(!flagged("http://[::1]/v1"));
     assert!(!flagged("https://api.example.com/v1"));
     assert!(matches!(
         Client::new(endpoint("ftp://x/v1", None)),

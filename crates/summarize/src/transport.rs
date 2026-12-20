@@ -21,6 +21,7 @@ use rig_core::http_client::{
     Error, HttpClientExt, LazyBody, MultipartForm, Request, Response, StreamingResponse,
 };
 use tokio::time::timeout;
+use url::Url;
 
 use crate::client::{Limits, http_client, is_tls_failure, redirect_location, without_url};
 
@@ -89,8 +90,16 @@ impl Transport {
     }
 
     pub fn with_limits(limits: Limits) -> Result<Self, TransportError> {
-        let http =
-            http_client(limits.connect).map_err(|e| TransportError::Request(without_url(e)))?;
+        Self::build(limits, None)
+    }
+
+    pub(crate) fn for_endpoint(limits: Limits, endpoint: &Url) -> Result<Self, TransportError> {
+        Self::build(limits, Some(endpoint))
+    }
+
+    fn build(limits: Limits, endpoint: Option<&Url>) -> Result<Self, TransportError> {
+        let http = http_client(limits.connect, endpoint)
+            .map_err(|e| TransportError::Request(without_url(e)))?;
         Ok(Self { http, limits })
     }
 
