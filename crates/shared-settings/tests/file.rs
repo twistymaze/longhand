@@ -80,10 +80,7 @@ fn a_full_file_parses_every_field_as_known() {
         Field::Known(models::DEFAULT_ASR_MODEL.to_string())
     );
     assert_eq!(fields.live_transcript, Field::Known(true));
-    assert_eq!(
-        fields.speaker_source,
-        Field::Known(SpeakerSource::Sortformer)
-    );
+    assert_eq!(fields.speaker_source, Field::Known(SpeakerSource::Nemotron));
     assert_eq!(
         fields.speaker_processing_mode,
         Field::Known(ProcessingMode::DuringRecording)
@@ -96,6 +93,24 @@ fn a_full_file_parses_every_field_as_known() {
     );
     assert_eq!(fields.schema_version, Some(1));
     assert!(!fields.newer_schema());
+}
+
+#[test]
+fn legacy_sortformer_and_explicit_sources_parse_as_known_values() {
+    for (source, expected) in [
+        ("sortformer", SpeakerSource::Nemotron),
+        ("nemotron", SpeakerSource::Nemotron),
+        ("pyannote", SpeakerSource::Pyannote),
+        ("off", SpeakerSource::Off),
+    ] {
+        let root = folder();
+        write_raw(root.path(), &json!({"speaker_source": source}));
+        assert_eq!(
+            parsed(root.path()).fields.speaker_source,
+            Field::Known(expected),
+            "{source}"
+        );
+    }
 }
 
 #[test]

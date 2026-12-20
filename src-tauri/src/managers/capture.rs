@@ -5137,7 +5137,7 @@ mod tests {
         settings.chosen_recognition = crate::managers::settings::RecognitionChoice {
             asr_model: "parakeet-tdt-0.6b-v3-q80".into(),
             live_transcript: false,
-            speaker_source: SpeakerSource::Sortformer,
+            speaker_source: SpeakerSource::Nemotron,
             speaker_processing_mode: ProcessingMode::AfterStop,
             recognition_language: None,
             default_speaker_count: None,
@@ -5151,7 +5151,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(spec.config, settings.recognition_config());
-        assert_eq!(spec.config.speaker_source, SpeakerSource::Pyannote);
+        assert_eq!(spec.config.speaker_source, SpeakerSource::Nemotron);
         assert_eq!(spec.config.language.as_deref(), Some("en"));
         assert!(spec.enabled_live_transcription);
     }
@@ -5203,7 +5203,7 @@ mod tests {
         settings.chosen_recognition = crate::managers::settings::RecognitionChoice {
             asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
             live_transcript: true,
-            speaker_source: SpeakerSource::Sortformer,
+            speaker_source: SpeakerSource::Nemotron,
             speaker_processing_mode: ProcessingMode::DuringRecording,
             recognition_language: None,
             default_speaker_count: None,
@@ -5218,7 +5218,7 @@ mod tests {
             spec.config.asr_model,
             "nemotron-speech-streaming-en-0.6b-q80"
         );
-        assert_eq!(spec.config.speaker_source, SpeakerSource::Sortformer);
+        assert_eq!(spec.config.speaker_source, SpeakerSource::Nemotron);
         assert!(!spec.enabled_live_transcription);
         assert!(!spec.enabled_live_speaker_analysis);
 

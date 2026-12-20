@@ -84,7 +84,7 @@ fn production_route_recording_excerpt() {
     {
         "off" => SpeakerSource::Off,
         "pyannote" => SpeakerSource::Pyannote,
-        "sortformer" => SpeakerSource::Sortformer,
+        "sortformer" => SpeakerSource::Nemotron,
         "nemotron" => SpeakerSource::Nemotron,
         _ => panic!("unknown speaker source"),
     };
@@ -329,7 +329,7 @@ fn paced_durable_capture_runs_native_recognition_before_stop() {
         .as_deref()
         .unwrap_or("nemotron")
     {
-        "sortformer" => SpeakerSource::Sortformer,
+        "sortformer" => SpeakerSource::Nemotron,
         "nemotron" => SpeakerSource::Nemotron,
         _ => panic!("live test requires separate NeMo speakers"),
     };

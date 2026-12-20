@@ -347,7 +347,6 @@ pub(super) fn run_file(
     let text_only =
         combined && spec.enabled_live_transcription != spec.enabled_live_speaker_analysis;
     let speaker_id = match spec.config.speaker_source {
-        models::recognition::SpeakerSource::Sortformer => "sortformer-v2-q80",
         models::recognition::SpeakerSource::Nemotron => "nemotron-3-diarization-q80",
         _ => return Err(failed("NeMo speaker artifact is not selected")),
     };
@@ -1171,7 +1170,6 @@ pub(crate) fn run_live(
     let text_only = combined && !spec.enabled_live_speaker_analysis;
     let helper_path = provider.nemo_helper().map_err(StageError::Waiting)?;
     let speaker_id = match spec.config.speaker_source {
-        models::recognition::SpeakerSource::Sortformer => "sortformer-v2-q80",
         models::recognition::SpeakerSource::Nemotron => "nemotron-3-diarization-q80",
         _ => return Err(failed("live NeMo speaker artifact is absent")),
     };

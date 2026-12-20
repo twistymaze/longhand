@@ -49,8 +49,8 @@ impl TaskGraph {
         let route = match (spec.config.speaker_source, native_nemo) {
             (SpeakerSource::Off, false) => Route::Off,
             (SpeakerSource::Pyannote, false) => Route::SeparatePyannote,
-            (SpeakerSource::Sortformer | SpeakerSource::Nemotron, false) => Route::SeparateNemo,
-            (SpeakerSource::Sortformer | SpeakerSource::Nemotron, true) => Route::CombinedNemo,
+            (SpeakerSource::Nemotron, false) => Route::SeparateNemo,
+            (SpeakerSource::Nemotron, true) => Route::CombinedNemo,
             _ => {
                 return Err(failed(
                     "this NeMo ASR artifact requires a compatible separate speaker model",

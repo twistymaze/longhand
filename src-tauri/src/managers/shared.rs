@@ -1337,6 +1337,10 @@ mod tests {
             settings.chosen_recognition.asr_model,
             "parakeet-tdt-0.6b-v3-q80"
         );
+        assert_eq!(
+            settings.chosen_recognition.speaker_source,
+            models::recognition::SpeakerSource::Nemotron
+        );
         assert!(!settings.chosen_recognition.live_transcript);
         assert_eq!(names(&settings), ["Standup"]);
         assert_eq!(

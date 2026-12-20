@@ -39,15 +39,15 @@ pub fn runtime_accepted(runtime: &str, revision: &str) -> bool {
 #[serde(rename_all = "snake_case")]
 pub enum SpeakerSource {
     Off,
-    #[default]
     Pyannote,
-    Sortformer,
+    #[default]
+    #[serde(alias = "sortformer")]
     Nemotron,
 }
 impl SpeakerSource {
     /// Whether the source can find speakers during the recording.
     pub fn has_live_mode(self) -> bool {
-        matches!(self, Self::Sortformer | Self::Nemotron)
+        matches!(self, Self::Nemotron)
     }
 }
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -77,7 +77,7 @@ impl Default for RecognitionConfig {
     fn default() -> Self {
         Self {
             asr_model: DEFAULT_ASR_MODEL.into(),
-            speaker_source: SpeakerSource::Pyannote,
+            speaker_source: SpeakerSource::Nemotron,
             processing_mode: ProcessingMode::AfterStop,
             speaker_processing_mode: ProcessingMode::AfterStop,
             speaker_count: None,
@@ -131,8 +131,6 @@ pub enum ResolveError {
     InvalidCount,
     #[error("The selected speaker route does not support live speaker analysis")]
     NoLiveSpeakerAnalysis,
-    #[error("{model} has no compatible artifact for the selected runtime")]
-    RuntimeUnavailable { model: String },
     #[error(
         "The selected speaker model supports at most {maximum} speakers; requested {requested}"
     )]
@@ -162,20 +160,7 @@ fn validate_count(count: Option<SpeakerCount>, limit: Option<u32>) -> Result<(),
 }
 /// Select the tested runtime without changing the user's model family or timing.
 pub fn resolve(config: &RecognitionConfig) -> Result<ExecutionSpec, ResolveError> {
-    let combined_live = config.processing_mode == ProcessingMode::DuringRecording
-        && config.speaker_source.has_live_mode()
-        && matches!(
-            config.asr_model.as_str(),
-            "nemotron-speech-streaming-en-0.6b-q80" | "nemotron-3.5-asr-streaming-0.6b-q80"
-        );
-    resolve_for_runtime(
-        config,
-        if combined_live {
-            AsrRuntime::Nemo
-        } else {
-            AsrRuntime::Transcribe
-        },
-    )
+    resolve_transcribe(config)
 }
 
 fn resolve_transcribe(config: &RecognitionConfig) -> Result<ExecutionSpec, ResolveError> {
@@ -204,7 +189,6 @@ fn resolve_transcribe(config: &RecognitionConfig) -> Result<ExecutionSpec, Resol
         return Err(ResolveError::NoLiveSpeakerAnalysis);
     }
     let maximum_speakers = match config.speaker_source {
-        SpeakerSource::Sortformer => Some(4),
         SpeakerSource::Nemotron => Some(8),
         _ => None,
     };
@@ -223,17 +207,8 @@ fn resolve_transcribe(config: &RecognitionConfig) -> Result<ExecutionSpec, Resol
                 revision: ONNX_RUNTIME_REVISION.into(),
             });
         }
-        SpeakerSource::Sortformer | SpeakerSource::Nemotron => {
-            let id = if config.speaker_source == SpeakerSource::Sortformer {
-                "sortformer-v2-q80"
-            } else {
-                "nemotron-3-diarization-q80"
-            };
-            selected.push(model(id).expect("catalog speaker model"));
-            runtimes.push(RuntimeSpec {
-                name: "NeMo-Speech.cpp".into(),
-                revision: NEMO_REVISION.into(),
-            });
+        SpeakerSource::Nemotron => {
+            selected.push(model("nemotron-3-diarization-q80").expect("catalog speaker model"));
         }
         SpeakerSource::Off => {}
     }
@@ -246,8 +221,8 @@ fn resolve_transcribe(config: &RecognitionConfig) -> Result<ExecutionSpec, Resol
             revision: m.revision.clone(),
             url: m.url.clone(),
             size_bytes: m.size_bytes,
-            format: if m.id == "sortformer-v2-q80" || m.id == "nemotron-3-diarization-q80" {
-                "nemo-gguf"
+            format: if m.id == "nemotron-3-diarization-q80" {
+                "transcribe-gguf"
             } else if m.kind == ModelKind::Asr {
                 "transcribe-gguf"
             } else {
@@ -278,56 +253,6 @@ fn resolve_transcribe(config: &RecognitionConfig) -> Result<ExecutionSpec, Resol
     })
 }
 
-/// Internal route selection. This is not a user preference.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum AsrRuntime {
-    Transcribe,
-    Nemo,
-}
-
-/// Resolve the same model family for a tested internal route.
-pub fn resolve_for_runtime(
-    config: &RecognitionConfig,
-    runtime: AsrRuntime,
-) -> Result<ExecutionSpec, ResolveError> {
-    let mut spec = resolve_transcribe(config)?;
-    if runtime == AsrRuntime::Transcribe {
-        return Ok(spec);
-    }
-    let id = match config.asr_model.as_str() {
-        "nemotron-speech-streaming-en-0.6b-q80" => "nemo-nemotron-speech-streaming-en-0.6b-q80",
-        "nemotron-3.5-asr-streaming-0.6b-q80" => "nemo-nemotron-3.5-asr-streaming-0.6b-q80",
-        "parakeet-tdt-0.6b-v3-q80" => "nemo-parakeet-tdt-0.6b-v3-q80",
-        _ => {
-            return Err(ResolveError::RuntimeUnavailable {
-                model: config.asr_model.clone(),
-            });
-        }
-    };
-    let m = model(id).expect("pinned NeMo artifact");
-    spec.artifacts[0] = ArtifactSpec {
-        id: m.id.clone(),
-        filename: m.filename.clone(),
-        sha256: m.sha256.clone(),
-        revision: m.revision.clone(),
-        url: m.url.clone(),
-        size_bytes: m.size_bytes,
-        format: "nemo-gguf".into(),
-    };
-    spec.runtimes
-        .retain(|r| r.name != "transcribe.cpp" && r.name != "NeMo-Speech.cpp");
-    spec.runtimes.insert(
-        0,
-        RuntimeSpec {
-            name: "NeMo-Speech.cpp".into(),
-            revision: NEMO_REVISION.into(),
-        },
-    );
-    spec.capabilities.live_attributed_text =
-        spec.capabilities.live_transcription && spec.capabilities.live_speaker_analysis;
-    Ok(spec)
-}
-
 /// The model bundle of `asr_model`: the artifacts of every valid choice of
 /// speaker source, processing mode, and speaker processing mode, without
 /// duplicates. The transcription model comes first. A model that is not a
@@ -336,7 +261,6 @@ pub fn bundle(asr_model: &str) -> Vec<ArtifactSpec> {
     let sources = [
         SpeakerSource::Off,
         SpeakerSource::Pyannote,
-        SpeakerSource::Sortformer,
         SpeakerSource::Nemotron,
     ];
     let modes = [ProcessingMode::AfterStop, ProcessingMode::DuringRecording];

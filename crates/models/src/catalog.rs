@@ -79,8 +79,6 @@ pub struct CatalogModel {
 #[derive(Deserialize)]
 struct CatalogRoot {
     models: Vec<CatalogModel>,
-    #[serde(default)]
-    runtime_artifacts: Vec<CatalogModel>,
 }
 
 pub static CATALOG: LazyLock<Vec<CatalogModel>> = LazyLock::new(|| {
@@ -89,34 +87,22 @@ pub static CATALOG: LazyLock<Vec<CatalogModel>> = LazyLock::new(|| {
         .models
 });
 
-pub static RUNTIME_ARTIFACTS: LazyLock<Vec<CatalogModel>> = LazyLock::new(|| {
-    serde_json::from_str::<CatalogRoot>(include_str!("../catalog.json"))
-        .expect("bundled catalog.json is valid")
-        .runtime_artifacts
-});
-
 pub fn model(id: &str) -> Option<&'static CatalogModel> {
-    CATALOG
-        .iter()
-        .chain(RUNTIME_ARTIFACTS.iter())
-        .find(|m| m.id == id)
+    CATALOG.iter().find(|m| m.id == id)
 }
 
 /// The recognition model a fresh install selects (KD8, R3). An install that
 /// already has a stored model keeps it.
 pub const DEFAULT_ASR_MODEL: &str = "parakeet-unified-en-0.6b-q80";
 
-/// The models processing cannot run without: the selected recognition model
-/// and both diarization weights.
+/// The default recognition model and Nemotron diarization model.
 pub fn required_for(asr_model: &str) -> Vec<&'static CatalogModel> {
     CATALOG
         .iter()
         .filter(|m| match m.kind {
             ModelKind::Asr => m.id == asr_model,
-            ModelKind::Segmentation | ModelKind::Embedding => matches!(
-                m.id.as_str(),
-                "pyannote-segmentation-3.0" | "wespeaker-voxceleb-resnet34-lm"
-            ),
+            ModelKind::Segmentation => m.id == "nemotron-3-diarization-q80",
+            ModelKind::Embedding => false,
         })
         .collect()
 }
@@ -184,7 +170,7 @@ mod tests {
 
     #[test]
     fn every_entry_is_pinned_and_verifiable() {
-        for m in CATALOG.iter().chain(RUNTIME_ARTIFACTS.iter()) {
+        for m in CATALOG.iter() {
             assert_eq!(m.revision.len(), 40, "{}: revision is not a commit", m.id);
             assert!(
                 m.url.contains(&m.revision),
@@ -200,11 +186,7 @@ mod tests {
 
     #[test]
     fn filenames_are_unique_and_plain() {
-        let mut names: Vec<_> = CATALOG
-            .iter()
-            .chain(RUNTIME_ARTIFACTS.iter())
-            .map(|m| m.filename.as_str())
-            .collect();
+        let mut names: Vec<_> = CATALOG.iter().map(|m| m.filename.as_str()).collect();
         assert!(names.iter().all(|n| !n.contains('/') && !n.contains("..")));
         names.sort_unstable();
         let before = names.len();
@@ -266,7 +248,7 @@ mod tests {
 
     #[test]
     fn every_entry_names_its_licence() {
-        for m in CATALOG.iter().chain(RUNTIME_ARTIFACTS.iter()) {
+        for m in CATALOG.iter() {
             assert!(!m.licence.name.is_empty(), "{}", m.id);
             assert!(m.licence.url.starts_with("https://"), "{}", m.id);
         }
@@ -286,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn default_model_needs_three_files() {
+    fn default_model_needs_transcription_and_nemotron_files() {
         assert_eq!(DEFAULT_ASR_MODEL, "parakeet-unified-en-0.6b-q80");
         let mut ids: Vec<_> = required_for(DEFAULT_ASR_MODEL)
             .iter()
@@ -295,21 +277,17 @@ mod tests {
         ids.sort_unstable();
         assert_eq!(
             ids,
-            [
-                "parakeet-unified-en-0.6b-q80",
-                "pyannote-segmentation-3.0",
-                "wespeaker-voxceleb-resnet34-lm",
-            ]
+            ["nemotron-3-diarization-q80", "parakeet-unified-en-0.6b-q80"]
         );
     }
 
     #[test]
-    fn unknown_model_needs_only_the_diarization_weights() {
+    fn unknown_model_needs_only_the_default_diarization_model() {
         let kinds: Vec<_> = required_for("no-such-model")
             .iter()
             .map(|m| m.kind)
             .collect();
-        assert_eq!(kinds.len(), 2);
+        assert_eq!(kinds.len(), 1);
         assert!(!kinds.contains(&ModelKind::Asr));
     }
 }
