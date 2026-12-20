@@ -606,6 +606,7 @@ async fn a_run_with_no_summary_is_not_judged_and_counts_as_no_summary() {
         context_tokens: Some(32_000),
         output_tokens: None,
         thinking: None,
+        prices: None,
     }];
     start(&setup, &config, Mode::New).await.unwrap();
     let report = report_of(&setup, "empty");

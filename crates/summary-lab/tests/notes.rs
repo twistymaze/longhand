@@ -64,7 +64,9 @@ fn a_missing_audio_file_and_a_title_used_twice_are_refused() {
     let models = models(&[ASR_FILE, SEGMENTATION_FILE, EMBEDDING_FILE]);
     let parent = tempfile::tempdir().unwrap();
     let mut spec = spec(parent.path().join("notes"), models.path().into());
-    spec.audio.push(PathBuf::from(SPEECH));
+    let copy = parent.path().join("ami-sdm-speech.wav");
+    fs::copy(SPEECH, &copy).unwrap();
+    spec.audio.push(copy);
     assert!(notes::check(&spec).unwrap_err().contains("title"));
     spec.audio = vec![parent.path().join("none.wav")];
     assert!(notes::check(&spec).unwrap_err().contains("none.wav"));
@@ -74,14 +76,6 @@ fn a_missing_audio_file_and_a_title_used_twice_are_refused() {
     assert!(notes::check(&spec).unwrap_err().contains("convert"));
     spec.audio.clear();
     assert!(notes::check(&spec).is_err());
-}
-
-#[test]
-fn the_title_has_the_folder_and_the_file_name() {
-    assert_eq!(
-        notes::title_of(std::path::Path::new("/audio/ami-sdm/test_0001.wav")),
-        "ami-sdm test_0001"
-    );
 }
 
 /// `LONGHAND_LAB_MODELS=<models folder> cargo test -p summary-lab --release
@@ -111,6 +105,14 @@ async fn an_audio_file_becomes_a_note_once_and_the_lab_selects_it() {
     };
     let (selected, skipped) = summary_lab::snapshot::select(&storage, &filter).unwrap();
     assert_eq!((selected.len(), skipped.len()), (1, 0), "{skipped:?}");
+
+    // The title is a proposed title, so the app's pipeline sends a title
+    // request for the note.
+    let storage_notes = note_tools::storage::Storage::open(&storage).unwrap().notes;
+    assert_eq!(
+        storage_notes[0].doc.title_and_source().map(|t| t.source),
+        Some(session_core::TitleSource::Proposed)
+    );
 
     let again = notes::make(&spec, &mut |_| {}).await.unwrap();
     assert_eq!(

@@ -65,22 +65,15 @@ pub struct NoteFacts {
     pub seconds: f64,
 }
 
-/// The title of the note of an audio file: the name of its folder and its
-/// file name with no extension. Test audio files in different folders can
-/// have the same file name.
+/// The title of the note of an audio file: its file name with no
+/// extension. The import gives this title as a proposed title, as for a
+/// file from the watched folder, so the app's pipeline sends a title
+/// request for the note.
 pub fn title_of(audio: &Path) -> String {
-    let stem = audio
+    audio
         .file_stem()
         .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    match audio
-        .parent()
-        .and_then(Path::file_name)
-        .map(|s| s.to_string_lossy().into_owned())
-    {
-        Some(folder) if !folder.is_empty() => format!("{folder} {stem}"),
-        _ => stem,
-    }
+        .unwrap_or_default()
 }
 
 /// The Git repository that holds `folder`, if one does.
@@ -285,7 +278,7 @@ async fn make_in(
             origin: Origin::Manual,
             note_type: None,
             tags: Vec::new(),
-            title: Some(title.clone()),
+            title: None,
             notes: String::new(),
         };
         let recognition = Recognition {

@@ -46,7 +46,7 @@ pub struct NotesFilter {
 }
 
 /// One model of a run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ModelEntry {
     /// A model id with an automatic context budget.
@@ -65,7 +65,41 @@ pub enum ModelEntry {
         /// `medium` or `high`. Absent: the model's default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thinking: Option<ThinkingLevel>,
+        /// The prices of the model, for the cost of a pipeline step when
+        /// the server reports no cost in the reply. A LiteLLM server
+        /// reports the cost only in a response header.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prices: Option<Prices>,
     },
+}
+
+/// Prices in USD for 1,000,000 tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prices {
+    pub input: f64,
+    pub output: f64,
+    /// Input tokens that the server read from its cache. Absent: the
+    /// input price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_input: Option<f64>,
+    /// Input tokens that the server wrote to its cache. Absent: the input
+    /// price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<f64>,
+}
+
+impl Prices {
+    /// The cost in USD of a usage. Cached and cache write tokens are
+    /// parts of the input tokens.
+    pub fn cost(&self, input: u64, cached: u64, cache_write: u64, output: u64) -> f64 {
+        let plain = input.saturating_sub(cached).saturating_sub(cache_write);
+        (plain as f64 * self.input
+            + cached as f64 * self.cached_input.unwrap_or(self.input)
+            + cache_write as f64 * self.cache_write.unwrap_or(self.input)
+            + output as f64 * self.output)
+            / 1e6
+    }
 }
 
 impl ModelEntry {
@@ -93,6 +127,13 @@ impl ModelEntry {
         match self {
             ModelEntry::Id(_) => None,
             ModelEntry::Full { thinking, .. } => *thinking,
+        }
+    }
+
+    pub fn prices(&self) -> Option<Prices> {
+        match self {
+            ModelEntry::Id(_) => None,
+            ModelEntry::Full { prices, .. } => *prices,
         }
     }
 }

@@ -161,3 +161,22 @@ fn a_pipeline_option_with_an_unknown_name_is_refused() {
     let error = run_config(serde_json::json!({"no_such_option": true})).unwrap_err();
     assert!(error.contains("no_such_option"), "{error}");
 }
+
+#[test]
+fn the_prices_of_a_model_give_the_cost_of_a_usage() {
+    let entry: summary_lab::run_config::ModelEntry = serde_json::from_str(
+        r#"{"model": "litellm:m", "prices": {"input": 1.0, "output": 5.0, "cached_input": 0.1}}"#,
+    )
+    .unwrap();
+    let prices = entry.prices().unwrap();
+    // 1,000 plain, 2,000 cached and 500 cache write input tokens, and
+    // 400 output tokens.
+    let cost = prices.cost(3_500, 2_000, 500, 400);
+    assert!((cost - (1_000.0 + 200.0 + 500.0 + 2_000.0) / 1e6).abs() < 1e-12);
+    assert!(
+        serde_json::from_str::<summary_lab::run_config::ModelEntry>(
+            r#"{"model": "m", "prices": {"input": 1.0}}"#
+        )
+        .is_err()
+    );
+}
