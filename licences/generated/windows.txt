@@ -2566,7 +2566,7 @@ keyboard-types 0.8.3
     Copyright (c) 2017 Pyfisch
 keyring 4.2.0
     Copyright (c) 2016 keyring Developers
-keyring-core 1.0.0
+keyring-core 1.1.0
     Copyright (c) 2016 keyring Developers
 knf-rs 0.3.2
 knf-rs-sys 0.3.2 (includes kaldi-native-fbank)

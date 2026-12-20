@@ -2347,7 +2347,7 @@ adler2 2.0.1
 aho-corasick 1.1.5
     Copyright (c) 2015 Andrew Gallant
 anyhow 1.0.105
-apple-native-keyring-store 1.0.2
+apple-native-keyring-store 1.0.3
     Copyright (c) 2016 keyring Developers
 async-stream 0.3.6
 async-stream-impl 0.3.6
@@ -2597,7 +2597,7 @@ keyboard-types 0.8.3
     Copyright (c) 2017 Pyfisch
 keyring 4.2.0
     Copyright (c) 2016 keyring Developers
-keyring-core 1.0.0
+keyring-core 1.1.0
     Copyright (c) 2016 keyring Developers
 knf-rs 0.3.2
 knf-rs-sys 0.3.2 (includes kaldi-native-fbank)
