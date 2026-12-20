@@ -11,9 +11,9 @@ publish.workspace = true
 [dependencies]
 futures-util = "0.3"
 note-tools = { path = "../note-tools" }
-rig-agent = { version = "=0.47.0", default-features = false }
-rig-core = { version = "=0.47.0", default-features = false }
-rig-memory = { version = "=0.47.0", default-features = false }
+rig-agent = { version = "0.47.0", default-features = false }
+rig-core = { version = "0.47.0", default-features = false }
+rig-memory = { version = "0.47.0", default-features = false }
 serde.workspace = true
 serde_json.workspace = true
 summarize = { path = "../summarize" }
