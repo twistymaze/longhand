@@ -250,6 +250,10 @@ fn a_note_from_the_previous_runtime_is_accepted_and_an_unknown_one_is_not() {
     assert!(runtime_accepted("transcribe.cpp", TRANSCRIBE_REVISION));
     assert!(runtime_accepted(
         "transcribe.cpp",
+        "4d7c1ccefd39e5a9ea36cca5f8fefc6dcc14b99b"
+    ));
+    assert!(runtime_accepted(
+        "transcribe.cpp",
         "4807edaf210d0d7e8a6f7fb2a44b65966a2797f0"
     ));
     assert!(runtime_accepted("onnx-runtime", ONNX_RUNTIME_REVISION));
@@ -262,6 +266,30 @@ fn a_note_from_the_previous_runtime_is_accepted_and_an_unknown_one_is_not() {
         "4807edaf210d0d7e8a6f7fb2a44b65966a2797f0"
     ));
     assert!(!runtime_accepted("unknown-runtime", "1.22.0"));
+}
+
+#[test]
+fn transcribe_revision_matches_the_locked_release() {
+    let lock = include_str!("../../../Cargo.lock");
+    let version = lock
+        .split("[[package]]")
+        .filter_map(|package| {
+            let mut lines = package.trim_start().lines();
+            if lines.next()? != "name = \"transcribe-cpp\"" {
+                return None;
+            }
+            lines.find_map(|line| line.strip_prefix("version = \"")?.strip_suffix('"'))
+        })
+        .collect::<Vec<_>>();
+    let expected_revision = match version.as_slice() {
+        ["0.6.0"] => "fcdf11ce393741db1bf7a84c9d3b6d74c6684866",
+        _ => panic!("Record the published transcribe.cpp source revision for {version:?}"),
+    };
+    assert_eq!(
+        models::recognition::TRANSCRIBE_REVISION,
+        expected_revision,
+        "TRANSCRIBE_REVISION must match the locked transcribe-cpp release"
+    );
 }
 
 #[test]

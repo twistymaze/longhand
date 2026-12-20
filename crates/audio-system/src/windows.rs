@@ -66,7 +66,7 @@ pub(crate) fn probe() -> Result<(), Error> {
         .map_err(|e| failed("COM apartment", e))?;
     let enumerator = DeviceEnumerator::new().map_err(|e| failed("device enumerator", e))?;
     enumerator
-        .get_default_device(&Direction::Render)
+        .get_default_device(Direction::Render)
         .map_err(|e| failed("default output device", e))?;
     Ok(())
 }
@@ -90,7 +90,7 @@ pub(crate) fn open_loopback_capture(device: Device) -> Result<LoopbackCapture, E
     };
 
     audio_client
-        .initialize_client(&accepted_format, &Direction::Capture, &mode)
+        .initialize_client(&accepted_format, Direction::Capture, mode, None)
         .map_err(|e| failed("WASAPI loopback client", e))?;
     if format.sample_rate != DEFAULT_SAMPLE_RATE {
         return Err(Error::SpeakerStreamInitializationFailed(format!(
@@ -130,7 +130,7 @@ fn open_endpoint_loopback_client(device: &Device) -> Result<(AudioClient, WaveFo
     let desired_format = WaveFormat::new(
         32,
         32,
-        &SampleType::Float,
+        SampleType::Float,
         DEFAULT_SAMPLE_RATE as usize,
         mix_format.get_nchannels() as usize,
         Some(mix_format.get_dwchannelmask()),

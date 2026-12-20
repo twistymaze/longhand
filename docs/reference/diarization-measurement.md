@@ -34,7 +34,7 @@ give a later change something to be compared against. None of it gates Phase 2.
 
 | Input | What it is | Role |
 |---|---|---|
-| `fixtures/session/sample.wav` | 3:00:38 of a real in-person session, one microphone, 5-6 participants, converted to mono 16 kHz | The gate is measured on this. Held locally, never committed, never uploaded. |
+| `fixtures/session/sample.wav` | 3:00:38 of a real in-person session, one microphone, 5-6 participants, converted to mono 16 kHz | The gate is measured on this. Never committed to this repository. A copy is in the private test audio repository (`.devin/rules/devin-sessions.md`). |
 | `fixtures/session/sample.rttm` | Reference derived from an existing third-party transcript of the same session | **Boundaries only.** That tool reported 16 speakers where 5-6 were present, so its labels are not usable and every comparison against it is label-free. |
 | `fixtures/session-bounded/sample.rttm` | The same boundaries with labels collapsed to 6 | Exists solely to set the evaluation binary's speaker bound, which it derives from the reference's distinct-label count. Asserts nothing about who spoke. |
 | `fixtures/diar-test/` | AMI single-distant-mic and VoxConverse test subsets, human ground truth, CC BY 4.0 | Absolute DER, against real annotation. AMI SDM is a meeting room on one distant microphone, which is the condition this product targets. |

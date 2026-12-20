@@ -1,0 +1,11 @@
+diff --git a/src/editor/markdown/serializer.ts b/src/editor/markdown/serializer.ts
+--- a/src/editor/markdown/serializer.ts
++++ b/src/editor/markdown/serializer.ts
+@@ -207,7 +207,6 @@
+         // Text after a line break starts a new line of the file, where
+         // block syntax applies as at the start of the block.
+         const atBlockStart =
+-          (inline?.start && inline.text.length === 0) ||
+           (index > 0 && parent.child(index - 1).type.name === "hardBreak");
+         const next = index + 1 < parent.childCount ? parent.child(index + 1) : null;
+         const lineContinues = next !== null && next.type.name !== "hardBreak";

@@ -676,6 +676,18 @@ describe("typed markdown keeps the text", () => {
 });
 
 describe("editor keys", () => {
+  it("undoes and redoes a typed edit with its selection", () => {
+    const doc = schema.node("doc", null, [para("ab")]);
+    const editor = editorAt(doc, 2);
+    editor.type("x");
+    expect(editor.key("z", mod)).toBe(true);
+    expect(editor.state.doc.eq(doc)).toBe(true);
+    expect(editor.state.selection.from).toBe(2);
+    expect(editor.key("z", { ...mod, shiftKey: true })).toBe(true);
+    expect(editor.state.doc.textContent).toBe("axb");
+    expect(editor.state.selection.from).toBe(3);
+  });
+
   it("toggles the task at the cursor with Mod-Enter", () => {
     const doc = schema.node("doc", null, [schema.node("taskList", null, [taskItem(false, "a"), taskItem(false, "b")])]);
     const editor = editorAt(doc, getTextStartPos(doc, "b") + 1);
