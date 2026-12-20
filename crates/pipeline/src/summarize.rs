@@ -312,8 +312,8 @@ pub fn send_title_request(
     control: &dyn Control,
     queued: Duration,
 ) -> Result<Result<String, String>, StageError> {
-    let sent = measure_title_request(note_id, endpoint, request, control, queued)?;
-    Ok(sent.map(|(title, _)| title))
+    let (title, _) = measure_title_request(note_id, endpoint, request, control, queued)?;
+    Ok(title)
 }
 
 /// [`send_title_request`], with the usage of the request as the step
@@ -324,14 +324,18 @@ pub fn measure_title_request(
     request: &TitleRequest,
     control: &dyn Control,
     queued: Duration,
-) -> Result<Result<(String, StepUsage), String>, StageError> {
+) -> Result<(Result<String, String>, StepUsage), StageError> {
     // The title job holds a turn in the summary queue, and a title is
     // optional. The request is sent once, with no retry waits, so an
     // endpoint that cannot be reached does not stop the other jobs of the
     // summary queue.
+    let mut step = StepUsage {
+        step: "title".into(),
+        ..StepUsage::default()
+    };
     let client = match Client::new(client_endpoint(endpoint)) {
         Ok(client) => with_routing(client.with_thinking(endpoint.thinking), endpoint),
-        Err(e) => return Ok(Err(e.to_string())),
+        Err(e) => return Ok((Err(e.to_string()), step)),
     };
     if client.crosses_network_unencrypted() {
         log::warn!(
@@ -358,24 +362,23 @@ pub fn measure_title_request(
         client.complete(&label, &request.messages, request.cap, num_ctx),
         control,
     )?;
-    Ok(reply
-        .map(|completion| {
-            let usage = completion.usage;
-            let step = StepUsage {
-                step: "title".into(),
-                requests: 1,
-                input_tokens: usage.input_tokens.unwrap_or(0),
-                output_tokens: usage.output_tokens.unwrap_or(0),
-                cached_tokens: usage.cached_input_tokens.unwrap_or(0),
-                cache_write_tokens: usage.cache_creation_input_tokens.unwrap_or(0),
-                cost: completion.cost.unwrap_or(0.0),
-                elapsed_ms: started.elapsed().as_millis() as u64,
-                usage_incomplete: usage.input_tokens.is_none() || usage.output_tokens.is_none(),
-                ..StepUsage::default()
-            };
-            (clean_title(&completion.text), step)
-        })
-        .map_err(|e| e.to_string()))
+    step.requests = 1;
+    step.elapsed_ms = started.elapsed().as_millis() as u64;
+    let title = reply.map(|completion| {
+        let usage = completion.usage;
+        step.input_tokens = usage.input_tokens.unwrap_or(0);
+        step.output_tokens = usage.output_tokens.unwrap_or(0);
+        step.cached_tokens = usage.cached_input_tokens.unwrap_or(0);
+        step.cache_write_tokens = usage.cache_creation_input_tokens.unwrap_or(0);
+        step.cost = completion.cost.unwrap_or(0.0);
+        step.usage_incomplete = usage.input_tokens.is_none() || usage.output_tokens.is_none();
+        clean_title(&completion.text)
+    });
+    if title.is_err() {
+        step.failed_requests = 1;
+        step.usage_incomplete = true;
+    }
+    Ok((title.map_err(|e| e.to_string()), step))
 }
 
 /// The endpoint of the summarize client for `endpoint`.

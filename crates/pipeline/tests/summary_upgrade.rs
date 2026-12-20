@@ -646,7 +646,7 @@ async fn the_title_request_reports_its_usage_as_a_step() {
     measured(&store, folder.path(), endpoint(&mock.base)).await;
     let request = pending_title_request(&store, NOTE).unwrap().unwrap();
     let endpoint = endpoint(&mock.base);
-    let (_, step) = tokio::task::spawn_blocking(move || {
+    let (title, step) = tokio::task::spawn_blocking(move || {
         measure_title_request(
             NOTE,
             &endpoint,
@@ -657,12 +657,37 @@ async fn the_title_request_reports_its_usage_as_a_step() {
     })
     .await
     .unwrap()
-    .unwrap()
     .unwrap();
+    assert!(title.is_ok());
     assert_eq!((step.step.as_str(), step.requests), ("title", 1));
     assert_eq!(
         (step.input_tokens, step.cached_tokens, step.output_tokens),
         (120, 100, 7)
     );
     assert!(!step.usage_incomplete);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_title_request_still_counts() {
+    let (store, folder) = note();
+    let mock = serve(|body| counted(normal(turn_of(body)))).await;
+    measured(&store, folder.path(), endpoint(&mock.base)).await;
+    let request = pending_title_request(&store, NOTE).unwrap().unwrap();
+    let failing = serve(|_| server_error()).await;
+    let endpoint = endpoint(&failing.base);
+    let (title, step) = tokio::task::spawn_blocking(move || {
+        measure_title_request(
+            NOTE,
+            &endpoint,
+            &request,
+            &Unattended,
+            std::time::Duration::ZERO,
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(title.is_err());
+    assert_eq!((step.requests, step.failed_requests), (1, 1));
+    assert!(step.usage_incomplete);
 }

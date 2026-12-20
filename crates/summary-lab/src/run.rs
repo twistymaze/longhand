@@ -809,7 +809,7 @@ async fn baseline(
         // The app sends the title request after it saves the summary. A
         // title that fails does not fail the baseline.
         if let Ok(Some(request)) = pipeline::summarize::pending_title_request(&store, &note_id)
-            && let Ok(Ok((_, title))) = pipeline::summarize::measure_title_request(
+            && let Ok((_, title)) = pipeline::summarize::measure_title_request(
                 &note_id,
                 &summary_endpoint,
                 &request,
