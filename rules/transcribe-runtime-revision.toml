@@ -1,0 +1,10 @@
+family = "transcribe-runtime-revision"
+rule = "Record the published source revision of the locked transcribe-cpp release in new recognition snapshots."
+state = "enforced"
+enforced_by = "cargo test --locked -p models --test recognition transcribe_revision_matches_the_locked_release -- --exact"
+lessons = ["docs/solutions/logic-errors/stale-transcribe-runtime-revision.md"]
+
+[[negative]]
+apply = "rules/negatives/transcribe-runtime-revision.patch"
+run = "cargo test --locked -p models --test recognition transcribe_revision_matches_the_locked_release -- --exact"
+expect = "TRANSCRIBE_REVISION must match the locked transcribe-cpp release"

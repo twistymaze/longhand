@@ -3,7 +3,7 @@ use crate::{DEFAULT_ASR_MODEL, ModelKind, model};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-pub const TRANSCRIBE_REVISION: &str = "4d7c1ccefd39e5a9ea36cca5f8fefc6dcc14b99b";
+pub const TRANSCRIBE_REVISION: &str = "fcdf11ce393741db1bf7a84c9d3b6d74c6684866";
 pub const NEMO_REVISION: &str = "97a15afa5caa9bce5baaa86c1184103877af4101";
 pub const ONNX_RUNTIME_REVISION: &str = "1.31.0";
 
@@ -12,6 +12,7 @@ pub const ONNX_RUNTIME_REVISION: &str = "1.31.0";
 /// or interrupted when Longhand updates names the previous ones. These
 /// updates do not change the model files, so the note can process.
 const EARLIER_REVISIONS: &[(&str, &str)] = &[
+    ("transcribe.cpp", "4d7c1ccefd39e5a9ea36cca5f8fefc6dcc14b99b"),
     ("transcribe.cpp", "4807edaf210d0d7e8a6f7fb2a44b65966a2797f0"),
     ("onnx-runtime", "1.22.0"),
 ];
