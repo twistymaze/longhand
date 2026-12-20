@@ -2879,14 +2879,16 @@ tracing-core 0.1.37
     Copyright (c) 2019 Tokio Contributors
 tracing-futures 0.2.5
     Copyright (c) 2019 Tokio Contributors
-transcribe-cpp 0.4.2
+transcribe-cpp 0.6.0
     Copyright (c) 2026 The transcribe.cpp authors
-transcribe-cpp-sys 0.4.2 (includes ggml, miniz and code translated from Silero VAD)
+transcribe-cpp-sys 0.6.0 (includes ggml, miniz and code translated from Silero VAD)
     Copyright (c) 2020-present Silero Team
     Copyright (c) 2023-2026 The ggml authors
     Copyright (c) 2026 The transcribe.cpp authors
     Copyright 2010-2014 Rich Geldreich and Tenacious Software LLC All Rights Reserved.
     Copyright 2013-2014 RAD Game Tools and Valve Software
+transcribe-cpp-types 0.6.0
+    Copyright (c) 2026 The transcribe.cpp authors
 transpose 0.2.3
     Copyright (c) 2022 The transpose Developers
 trash 5.3.0
