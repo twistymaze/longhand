@@ -29,5 +29,4 @@ Borrowed material in this crate, one record per file (R27).
 - Source paths: `src-tauri/src/audio_toolkit/audio/resampler.rs`
 - Copyright: Copyright (c) 2025 CJ Pais
 - Licence: MIT, licences/sources/Handy-MIT.txt
-- Status: copied — moved here from `crates/audio-cpal` so that the microphone and the system audio backends both use it
-
+- Status: modified — uses the rubato 5 API. The microphone and system audio backends both use it.
