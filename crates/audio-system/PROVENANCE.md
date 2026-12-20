@@ -60,8 +60,8 @@ Borrowed material in this crate, one record per file (R27). `src/lib.rs` (the pu
 ## `src/apps.rs`
 
 - Repository: https://github.com/fastrepl/anarlog
-- Revision: afb3565040e69e72b11d785533f9b965d203904a
-- Source paths: `crates/detect/src/list/macos.rs` (`find_outermost_app`, `APPLE_CALL_DAEMON_IDS`)
+- Revision: 20e40c708b1e54b6cf157686501418d406842c9a
+- Source paths: `crates/detect/src/list/macos.rs` (`find_outermost_app`, `APPLE_CALL_DAEMON_IDS`), `crates/detect/src/list/mod.rs` (`mic_app_id`)
 - Copyright: Copyright (c) 2023-present Fastrepl, Inc.
 - Licence: MIT, licences/sources/anarlog-MIT.txt
-- Status: modified — the outermost `.app` rule works on the executable path text, and the FaceTime processes map to the FaceTime app ID in place of a display label; the WebKit rule (the responsible app), the call-app table, the Windows app ID, the running-app list and the icon read are new
+- Status: modified — the outermost `.app` rule works on the executable path text, and the FaceTime processes map to the FaceTime app ID in place of a display label; a standalone Teams ModuleHost maps to the Teams app ID for app audio; the WebKit rule (the responsible app), the call-app table, the Windows app ID, the running-app list and the icon read are new
