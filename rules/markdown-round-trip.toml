@@ -1,0 +1,10 @@
+family = "markdown-round-trip"
+rule = "Saving and reopening a note keeps its text and structure."
+state = "enforced"
+enforced_by = "npm test -- src/editor/markdown.test.ts"
+lessons = ["docs/solutions/ui-bugs/notes-markdown-round-trip-and-typed-shortcuts-changed-text.md"]
+
+[[negative]]
+apply = "rules/negatives/markdown-line-start.patch"
+run = "npm test -- src/editor/markdown.test.ts"
+expect = "keeps line-start syntax after leading spaces as text"

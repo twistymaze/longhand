@@ -90,7 +90,7 @@ function listsBefore(parent: PMNode, index: number): number {
 // Fields of the serializer state that its type declarations omit.
 function internals(state: MarkdownSerializerState) {
   return state as unknown as {
-    atBlockStart: boolean;
+    inlineContext: { start: boolean; text: string } | null;
     closed: PMNode | null;
     flushClose: (size: number) => void;
   };
@@ -191,7 +191,7 @@ export function getSerializer(): MarkdownSerializer {
       hardBreak(state, node, parent, index) {
         for (let i = index + 1; i < parent.childCount; i++) {
           if (parent.child(i).type !== node.type) {
-            state.write("\\\n");
+            state.text("\\\n", false);
             return;
           }
         }
@@ -203,11 +203,11 @@ export function getSerializer(): MarkdownSerializer {
           state.text(node.text!, true);
           return;
         }
-        state.write();
+        const inline = internals(state).inlineContext;
         // Text after a line break starts a new line of the file, where
         // block syntax applies as at the start of the block.
         const atBlockStart =
-          internals(state).atBlockStart ||
+          (inline?.start && inline.text.length === 0) ||
           (index > 0 && parent.child(index - 1).type.name === "hardBreak");
         const next = index + 1 < parent.childCount ? parent.child(index + 1) : null;
         const lineContinues = next !== null && next.type.name !== "hardBreak";
@@ -231,7 +231,6 @@ export function getSerializer(): MarkdownSerializer {
         open: "~~",
         close: "~~",
         mixable: true,
-        expelEnclosingWhitespace: true,
       },
       link: {
         open: "[",

@@ -305,6 +305,17 @@ describe("text that looks like syntax", () => {
       expectStable(doc(p(t("foo"), { type: "hardBreak" }, t(text))));
     }
   });
+
+  test("writes list indentation once after a line break", () => {
+    const json = doc(bullets(li(p(t("a"), { type: "hardBreak" }, t("b", ["bold"])))));
+    expect(json2md(json)).toBe("- a\\\n  **b**");
+    expectStable(json);
+  });
+
+  test("keeps punctuation struck through inside a word without adding spaces", () => {
+    const markdown = "one~~!~~two";
+    expect(roundTrip(markdown)).toBe(markdown);
+  });
 });
 
 describe("adjacent lists", () => {
