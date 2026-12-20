@@ -330,13 +330,6 @@ impl LiveManager {
         if let Some(spec) = snapshot {
             config.text_enabled = spec.enabled_live_transcription;
             config.speakers_enabled = spec.enabled_live_speaker_analysis;
-            if pipeline::recognition::TaskGraph::resolve(&spec)
-                .is_ok_and(|graph| graph.route == pipeline::recognition::Route::CombinedNemo)
-            {
-                config.text_enabled = false;
-                config.speakers_enabled =
-                    spec.enabled_live_transcription || spec.enabled_live_speaker_analysis;
-            }
             config.snapshot = Some(spec);
         }
         match workers.start(
@@ -719,10 +712,10 @@ fn recognition_event(
         text_final: false,
         speaker_final: turn.finality == asr::Finality::Final,
     }));
-    let phase = if !block.speakers.is_empty() {
-        LiveRecognitionPhase::SnapshotBatch
-    } else if block.key.contains("/interim/") {
+    let phase = if block.key.contains("/interim/") {
         LiveRecognitionPhase::InterimBatch
+    } else if !block.speakers.is_empty() {
+        LiveRecognitionPhase::SnapshotBatch
     } else {
         LiveRecognitionPhase::Patch
     };
@@ -1243,6 +1236,52 @@ mod tests {
         block.key = "result/9/row/0".into();
         block.rows[0].id.ordinal += 1;
         assert_ne!(recognition_event("s", &block).key, live.key);
+    }
+
+    #[test]
+    fn live_speaker_preview_is_published_as_interim_and_provisional() {
+        use session_core::recognition::{
+            Coverage, Finality, OutputBlock, SampleRange, SpeakerTurn,
+        };
+        let scope = asr::SpeakerScope {
+            generation: "g".into(),
+            epoch: 0,
+        };
+        let range = SampleRange {
+            start: 16_000,
+            end: 32_000,
+        };
+        let event = recognition_event(
+            "s",
+            &OutputBlock {
+                key: "live/interim/speakers/16000".into(),
+                scope: scope.clone(),
+                revision: range.end,
+                coverage: Coverage {
+                    received: Some(range),
+                    computed: Some(range),
+                    provisional: Some(range),
+                    committed: None,
+                },
+                rows: vec![],
+                speakers: vec![SpeakerTurn {
+                    range,
+                    timing: asr::TimingPrecision::NativeSegment,
+                    speaker: asr::SpeakerKey {
+                        scope,
+                        input_start_sample: 16_000,
+                        local_id: 0,
+                    },
+                    finality: Finality::Provisional,
+                }],
+            },
+        );
+
+        assert_eq!(event.phase, LiveRecognitionPhase::InterimBatch);
+        assert_eq!(event.epoch, 0);
+        assert_eq!(event.rows.len(), 1);
+        assert_eq!(event.rows[0].text, None);
+        assert!(!event.rows[0].speaker_final);
     }
 
     fn word(start_ms: u64, text: &str) -> asr::LiveWord {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { LiveRecognitionEvent_Serialize as LiveRecognitionEvent, LiveRecognitionRow_Serialize as LiveRecognitionRow } from "../bindings";
-import { applyRecognition, applyRecognitionEvents, emptyRecognition, recognitionRows, type RecognitionView } from "./liveRecognition";
+import { applyRecognition, applyRecognitionEvents, emptyRecognition, recognitionRows, speakerBlocks, type RecognitionView } from "./liveRecognition";
 
 const row = (start: number, speaker: string | null = "one"): LiveRecognitionRow => ({
   start_sample: start, end_sample: start + 10, text: `Word ${start}`,
@@ -104,6 +104,92 @@ describe("live recognition growth", () => {
       expect(actual).toEqual(expected);
       expect(recognitionRows(actual)).toEqual(recognitionRows(expected));
     }
+  });
+
+  test("provisional speaker previews apply until a final snapshot replaces them", () => {
+    const applyPreview = (
+      current: RecognitionView,
+      key: string,
+      revision: number,
+      preview: LiveRecognitionRow,
+    ) =>
+      applyRecognitionEvents(current, [
+        event([], { phase: "interim_begin", key: "interim", revision }),
+        event([preview], { phase: "interim_batch", key, revision }),
+        event([], { phase: "interim_end", key: "interim", revision }),
+      ]);
+    let view = applyPreview(
+      emptyRecognition,
+      "live/interim/speakers/0",
+      16_000,
+      { ...row(0, "preview"), text: null, speaker_final: false },
+    );
+    view = applyPreview(
+      view,
+      "live/interim/speakers/0",
+      32_000,
+      { ...row(0, "preview"), text: null, speaker_final: false },
+    );
+    view = applyPreview(
+      view,
+      "live/interim/speakers/16000",
+      48_000,
+      { ...row(16_000, "preview two"), text: null, speaker_final: false },
+    );
+    view = applyRecognition(view, event([row(0, null), row(16_000, null)], { key: "word" }));
+    expect(speakerBlocks(view)).toEqual([
+      {
+        generation: "g",
+        epoch: 0,
+        turns: [
+          { start_sample: 0, end_sample: 10, speaker: "preview", speaker_final: false },
+          { start_sample: 16_000, end_sample: 16_010, speaker: "preview two", speaker_final: false },
+        ],
+      },
+    ]);
+    expect(recognitionRows(view)).toEqual([
+      expect.objectContaining({
+        speaker: "preview",
+        speaker_final: false,
+      }),
+      expect.objectContaining({
+        speaker: "preview two",
+        speaker_final: false,
+      }),
+    ]);
+    expect(recognitionRows(view)[0]).toMatchObject({
+      speaker: "preview",
+      speaker_final: false,
+    });
+
+    view = snapshot(
+      view,
+      [{ ...row(0, "final"), end_sample: 32_000, text: null }],
+      0,
+      1,
+    );
+    expect(speakerBlocks(view)).toEqual([
+      {
+        generation: "g",
+        epoch: 0,
+        turns: [{ start_sample: 0, end_sample: 32_000, speaker: "final", speaker_final: true }],
+      },
+    ]);
+    expect(recognitionRows(view)).toEqual([
+      expect.objectContaining({
+        speaker: "final",
+        speaker_final: true,
+      }),
+      expect.objectContaining({
+        speaker: "final",
+        speaker_final: true,
+      }),
+    ]);
+    expect(recognitionRows(view)[0]).toMatchObject({
+      speaker: "final",
+      speaker_final: true,
+    });
+    expect(Object.values(view.blocks).some((block) => block.kind === "interim")).toBe(false);
   });
 
   test("one patch does not compare every pair of stored rows", () => {

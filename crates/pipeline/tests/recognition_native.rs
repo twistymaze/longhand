@@ -41,6 +41,16 @@ impl EngineProvider for Provider {
             &path("wespeaker-voxceleb-resnet34-lm")?,
         )?))
     }
+    fn diarizer_exact(&self, spec: &ExecutionSpec) -> Result<Box<dyn asr::Diarizer>, String> {
+        let artifact = spec
+            .artifacts
+            .iter()
+            .find(|artifact| artifact.id == "nemotron-3-diarization-q80")
+            .ok_or_else(|| "Nemotron diarization artifact is absent".to_string())?;
+        let path = self.artifact_path(artifact)?;
+        let diarizer = asr::TranscribeDiarizer::load(path).map_err(|error| error.to_string())?;
+        Ok(Box::new(diarizer))
+    }
     fn nemo_helper(&self) -> Result<PathBuf, String> {
         Ok(self.helper.clone())
     }

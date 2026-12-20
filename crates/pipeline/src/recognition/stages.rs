@@ -76,7 +76,7 @@ pub(crate) fn normalize_snapshot(
 }
 /// A processing attempt keeps its generation across checkpoints. A replacement
 /// that clears recognition checkpoints must create a fresh generation.
-pub(super) fn generation(store: &SharedStore, id: &str) -> Result<String, StageError> {
+pub(crate) fn generation(store: &SharedStore, id: &str) -> Result<String, StageError> {
     if let Some(saved) = checkpoint::get(store, id, Stage::Transcribe, GENERATION_KEY)? {
         return Ok(saved);
     }

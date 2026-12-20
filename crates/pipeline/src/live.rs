@@ -32,6 +32,7 @@
 //! the worker of the segment before it.
 
 pub mod archive;
+mod diarize;
 pub mod features;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1131,15 +1132,37 @@ pub fn recognize(
     end: &CaptureEnd,
     sink: &mut dyn LiveSink,
 ) -> Result<(), StageError> {
-    if config.snapshot.as_ref().is_some_and(|spec| {
-        spec.config.speaker_source == models::recognition::SpeakerSource::Pyannote
-    }) {
-        let mut analyzer = provider
-            .analyzer_exact(config.snapshot.as_ref().unwrap())
-            .map_err(|e| StageError::Failed(e.to_string()))?;
-        features::extract(store, config, analyzer.as_mut(), cancel, end)
-    } else {
-        crate::recognition::nemo::run_live(store, config, provider, cancel, end, sink)
+    if !config.speakers_enabled {
+        return Ok(());
+    }
+    let Some(spec) = &config.snapshot else {
+        log::warn!(
+            "live speaker analysis has no recognition snapshot for {}",
+            config.note_id
+        );
+        return Ok(());
+    };
+    match spec.config.speaker_source {
+        models::recognition::SpeakerSource::Pyannote => {
+            let mut analyzer = provider
+                .analyzer_exact(spec)
+                .map_err(|error| StageError::Failed(error.to_string()))?;
+            features::extract(store, config, analyzer.as_mut(), cancel, end)
+        }
+        models::recognition::SpeakerSource::Nemotron => {
+            if let Err(error) =
+                diarize::run_live_transcribe_diarize(store, config, provider, cancel, end, sink)
+                && !matches!(error, StageError::Cancelled)
+            {
+                log::warn!(
+                    "live Nemotron diarization stopped for segment {} of {}: {error}",
+                    config.segment,
+                    config.note_id
+                );
+            }
+            Ok(())
+        }
+        models::recognition::SpeakerSource::Off => Ok(()),
     }
 }
 

@@ -64,6 +64,40 @@ impl Recognizer for Fake {
             }],
         })
     }
+
+    fn start_stream(&mut self) -> Result<Option<Box<dyn asr::LiveStream + '_>>, AsrError> {
+        Ok(Some(Box::new(FakeLiveStream {
+            calls: Arc::clone(&self.calls),
+        })))
+    }
+}
+
+struct FakeLiveStream {
+    calls: Arc<AtomicUsize>,
+}
+
+impl asr::LiveStream for FakeLiveStream {
+    fn feed(&mut self, _: &[f32]) -> Result<bool, AsrError> {
+        self.calls.fetch_add(1, Ordering::SeqCst);
+        Ok(true)
+    }
+
+    fn text(&self) -> asr::LiveText {
+        asr::LiveText {
+            committed: "Live text".into(),
+            tentative: String::new(),
+        }
+    }
+
+    fn finish(&mut self) -> Result<Vec<asr::TimedToken>, AsrError> {
+        Ok(vec![asr::TimedToken {
+            text: " Live".into(),
+            start_ms: 0,
+            end_ms: 500,
+        }])
+    }
+
+    fn reset(&mut self) {}
 }
 struct Provider {
     calls: Arc<AtomicUsize>,
@@ -137,6 +171,9 @@ struct DiarizerState {
     presets: Mutex<Vec<DiarizePreset>>,
     feed_sizes: Mutex<Vec<usize>>,
     total_samples: AtomicUsize,
+    preview_updates: AtomicBool,
+    fail_live_start: AtomicBool,
+    fail_live_feed: AtomicBool,
 }
 
 struct FakeDiarizer {
@@ -150,8 +187,13 @@ impl asr::Diarizer for FakeDiarizer {
     ) -> Result<Box<dyn LiveDiarizeStream + '_>, DiarizeError> {
         self.state.starts.fetch_add(1, Ordering::SeqCst);
         self.state.presets.lock().unwrap().push(preset);
+        if preset == DiarizePreset::Live && self.state.fail_live_start.swap(false, Ordering::SeqCst)
+        {
+            return Err(DiarizeError::Start("synthetic live start failure".into()));
+        }
         Ok(Box::new(FakeDiarizeStream {
             state: Arc::clone(&self.state),
+            preset,
             total_samples: 0,
         }))
     }
@@ -159,17 +201,33 @@ impl asr::Diarizer for FakeDiarizer {
 
 struct FakeDiarizeStream {
     state: Arc<DiarizerState>,
+    preset: DiarizePreset,
     total_samples: u64,
 }
 
 impl LiveDiarizeStream for FakeDiarizeStream {
     fn feed(&mut self, pcm: &[f32]) -> Result<Vec<DiarizeTurn>, DiarizeError> {
-        self.total_samples = self.total_samples.saturating_add(pcm.len() as u64);
         self.state.feed_sizes.lock().unwrap().push(pcm.len());
+        if self.preset == DiarizePreset::Live
+            && self.state.fail_live_feed.swap(false, Ordering::SeqCst)
+        {
+            return Err(DiarizeError::Feed("synthetic live feed failure".into()));
+        }
+        self.total_samples = self.total_samples.saturating_add(pcm.len() as u64);
         self.state
             .total_samples
             .store(self.total_samples as usize, Ordering::SeqCst);
-        Ok(Vec::new())
+        Ok(if self.state.preview_updates.load(Ordering::SeqCst) {
+            vec![DiarizeTurn {
+                range: SampleRange {
+                    start: 0,
+                    end: self.total_samples,
+                },
+                local_id: 7,
+            }]
+        } else {
+            Vec::new()
+        })
     }
 
     fn flush(&mut self) -> Result<Vec<DiarizeTurn>, DiarizeError> {
@@ -263,6 +321,395 @@ fn diarizer_provider(state: Arc<DiarizerState>) -> DiarizerProvider {
         },
         state,
     }
+}
+
+#[derive(Default)]
+struct PreviewSink {
+    snapshots: Vec<(u64, u64, bool)>,
+    blocks: Vec<session_core::recognition::OutputBlock>,
+    failures: Vec<String>,
+    text_calls: Arc<AtomicUsize>,
+}
+
+impl pipeline::live::LiveSink for PreviewSink {
+    fn interim_snapshot(&mut self, scope: &asr::SpeakerScope, revision: u64, begin: bool) {
+        self.snapshots.push((scope.epoch, revision, begin));
+    }
+
+    fn recognition(&mut self, block: &session_core::recognition::OutputBlock) {
+        self.blocks.push(block.clone());
+    }
+
+    fn failed(&mut self, message: &str) {
+        self.failures.push(message.to_string());
+    }
+
+    fn text(&mut self, _: u32, _: &asr::LiveText, _: u32, _: &[asr::LiveWord]) {
+        self.text_calls.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn live_config(
+    temp: &tempfile::TempDir,
+    spec: &ExecutionSpec,
+    segment: &session_core::Segment,
+) -> pipeline::live::LiveConfig {
+    let mut config =
+        pipeline::live::LiveConfig::new("route", segment.index, &spec.config.asr_model, 16_000)
+            .with_archive(
+                temp.path().join("route").join(pipeline::RECOVERY_DIR),
+                segment.offset_ms,
+            );
+    config.text_enabled = false;
+    config.speakers_enabled = true;
+    config.snapshot = Some(spec.clone());
+    config
+}
+
+#[test]
+fn nemotron_live_preview_is_provisional_and_offline_pass_persists_final_turns() {
+    let (temp, store, spec, segments) = setup(SpeakerSource::Nemotron);
+    let state = Arc::new(DiarizerState::default());
+    state.preview_updates.store(true, Ordering::SeqCst);
+    let provider = diarizer_provider(Arc::clone(&state));
+    let config = live_config(&temp, &spec, &segments[0]);
+    let end = Arc::new(Mutex::new(Some(pipeline::live::LiveEnd::Keep)));
+    let mut sink = PreviewSink::default();
+
+    pipeline::live::recognize(
+        &store,
+        &config,
+        &provider,
+        &tokio_util::sync::CancellationToken::new(),
+        &end,
+        &mut sink,
+    )
+    .unwrap();
+
+    assert_eq!(state.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(*state.presets.lock().unwrap(), vec![DiarizePreset::Live]);
+    assert!(!sink.blocks.is_empty());
+    assert!(sink.blocks.iter().all(|block| {
+        block.key.contains("/interim/")
+            && block.scope.epoch == 0
+            && block
+                .speakers
+                .iter()
+                .all(|turn| turn.finality == Finality::Provisional && turn.speaker.scope.epoch == 0)
+    }));
+    assert!(sink.snapshots.iter().all(|(epoch, _, _)| *epoch == 0));
+    let revisions: Vec<_> = sink
+        .snapshots
+        .iter()
+        .filter(|(_, _, begin)| !begin)
+        .map(|(_, revision, _)| *revision)
+        .collect();
+    assert!(revisions.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(
+        checkpoint::get::<serde_json::Value>(
+            &store,
+            "route",
+            Stage::Diarize,
+            pipeline::recognition::SPEAKERS_KEY,
+        )
+        .unwrap()
+        .is_none(),
+        "live preview must not persist final speaker turns"
+    );
+
+    state.preview_updates.store(false, Ordering::SeqCst);
+    pipeline::recognition::execute(
+        &store,
+        "route",
+        &temp.path().join("route"),
+        &segments,
+        &spec,
+        &provider,
+        Stage::Diarize,
+        &Unattended,
+        &mut |_| {},
+    )
+    .unwrap();
+
+    assert_eq!(
+        *state.presets.lock().unwrap(),
+        vec![DiarizePreset::Live, DiarizePreset::Offline]
+    );
+    let index: serde_json::Value = checkpoint::get(
+        &store,
+        "route",
+        Stage::Diarize,
+        pipeline::recognition::SPEAKERS_KEY,
+    )
+    .unwrap()
+    .unwrap();
+    let prefix = index["prefix"].as_str().unwrap();
+    let blocks = store
+        .lock()
+        .unwrap()
+        .recognition_page("route", "speaker-analysis", prefix, "")
+        .unwrap();
+    assert!(!blocks.is_empty());
+    assert!(
+        blocks
+            .iter()
+            .flat_map(|block| &block.speakers)
+            .all(|turn| turn.finality == Finality::Final && turn.speaker.scope.epoch == 0)
+    );
+}
+
+#[test]
+fn nemotron_live_diarizer_start_failure_does_not_block_offline_diarization() {
+    let (temp, store, spec, segments) = setup(SpeakerSource::Nemotron);
+    let state = Arc::new(DiarizerState::default());
+    state.fail_live_start.store(true, Ordering::SeqCst);
+    let provider = diarizer_provider(Arc::clone(&state));
+    let config = live_config(&temp, &spec, &segments[0]);
+    let end = Arc::new(Mutex::new(Some(pipeline::live::LiveEnd::Keep)));
+    let mut sink = PreviewSink::default();
+
+    pipeline::live::recognize(
+        &store,
+        &config,
+        &provider,
+        &tokio_util::sync::CancellationToken::new(),
+        &end,
+        &mut sink,
+    )
+    .unwrap();
+
+    assert!(sink.blocks.is_empty());
+    assert!(sink.failures.is_empty());
+    assert_eq!(*state.presets.lock().unwrap(), vec![DiarizePreset::Live]);
+    pipeline::recognition::execute(
+        &store,
+        "route",
+        &temp.path().join("route"),
+        &segments,
+        &spec,
+        &provider,
+        Stage::Diarize,
+        &Unattended,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        *state.presets.lock().unwrap(),
+        vec![DiarizePreset::Live, DiarizePreset::Offline]
+    );
+    assert!(
+        checkpoint::get::<serde_json::Value>(
+            &store,
+            "route",
+            Stage::Diarize,
+            pipeline::recognition::SPEAKERS_KEY,
+        )
+        .unwrap()
+        .is_some()
+    );
+}
+
+#[test]
+fn nemotron_live_diarizer_feed_failure_does_not_block_offline_diarization() {
+    let (temp, store, spec, segments) = setup(SpeakerSource::Nemotron);
+    let state = Arc::new(DiarizerState::default());
+    state.fail_live_feed.store(true, Ordering::SeqCst);
+    let provider = diarizer_provider(Arc::clone(&state));
+    let config = live_config(&temp, &spec, &segments[0]);
+    let end = Arc::new(Mutex::new(Some(pipeline::live::LiveEnd::Keep)));
+    let mut sink = PreviewSink::default();
+
+    pipeline::live::recognize(
+        &store,
+        &config,
+        &provider,
+        &tokio_util::sync::CancellationToken::new(),
+        &end,
+        &mut sink,
+    )
+    .unwrap();
+
+    assert!(sink.blocks.is_empty());
+    assert!(sink.failures.is_empty());
+    assert_eq!(state.feed_sizes.lock().unwrap().len(), 1);
+    assert_eq!(*state.presets.lock().unwrap(), vec![DiarizePreset::Live]);
+    pipeline::recognition::execute(
+        &store,
+        "route",
+        &temp.path().join("route"),
+        &segments,
+        &spec,
+        &provider,
+        Stage::Diarize,
+        &Unattended,
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(
+        *state.presets.lock().unwrap(),
+        vec![DiarizePreset::Live, DiarizePreset::Offline]
+    );
+    assert!(
+        checkpoint::get::<serde_json::Value>(
+            &store,
+            "route",
+            Stage::Diarize,
+            pipeline::recognition::SPEAKERS_KEY,
+        )
+        .unwrap()
+        .is_some()
+    );
+}
+
+#[test]
+fn nemotron_live_diarizer_failure_does_not_stop_live_transcription() {
+    let (temp, store, spec, segments) = setup(SpeakerSource::Nemotron);
+    let state = Arc::new(DiarizerState::default());
+    state.fail_live_feed.store(true, Ordering::SeqCst);
+    let provider = Arc::new(diarizer_provider(state));
+    let calls = Arc::new(AtomicUsize::new(0));
+    let load: pipeline::live::Loader = Arc::new(|_| Err("legacy loader forbidden".into()));
+    let exact_calls = Arc::clone(&calls);
+    let exact: pipeline::live::ExactLoader = Arc::new(move |_| {
+        Ok(Box::new(Fake {
+            calls: Arc::clone(&exact_calls),
+            native_tokens: false,
+        }) as Box<dyn Recognizer>)
+    });
+    let engine = pipeline::live::EngineAccess::new(
+        Arc::new(Mutex::new(None)),
+        load,
+        tokio_util::sync::CancellationToken::new(),
+    )
+    .with_exact_loader(exact);
+    let (idle_tx, idle_rx) = mpsc::channel();
+    let worker_provider = Arc::clone(&provider);
+    let workers = pipeline::live::Workers::new(store.clone(), engine)
+        .with_idle(move || {
+            let _ = idle_tx.send(());
+        })
+        .with_recognition(Arc::new(move |store, config, cancel, end, sink| {
+            pipeline::live::recognize(store, config, worker_provider.as_ref(), cancel, end, sink)
+        }));
+    let mut config = live_config(&temp, &spec, &segments[0]);
+    config.text_enabled = true;
+    let text_events = Arc::new(AtomicUsize::new(0));
+    let sink = PreviewSink {
+        text_calls: Arc::clone(&text_events),
+        ..Default::default()
+    };
+    let (tap, worker) = workers
+        .start(
+            config,
+            asr::Parts::new(0, asr::PartPolicy::default()),
+            Box::new(sink),
+        )
+        .unwrap();
+    let audio = common::speech();
+    assert!(audio.len() >= 3 * 16_000);
+    for (index, frame) in audio[..3 * 16_000].chunks(320).enumerate() {
+        let frame: Arc<[f32]> = Arc::from(frame);
+        assert!(tap.offer(index as u64 * 320, &frame));
+    }
+    drop(tap);
+    worker.end(pipeline::live::LiveEnd::Keep);
+
+    idle_rx
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .expect("live workers finish after diarizer failure");
+    workers.shutdown();
+    assert!(
+        text_events.load(Ordering::SeqCst) > 0,
+        "live transcription continues after the diarizer stops"
+    );
+    assert!(calls.load(Ordering::SeqCst) > 0);
+}
+
+#[test]
+fn nemotron_live_stream_keeps_epoch_zero_past_twenty_minutes() {
+    use std::io::Write;
+
+    let temp = tempfile::tempdir().unwrap();
+    let store = common::store();
+    store
+        .lock()
+        .unwrap()
+        .create_session("route", common::at(0), None)
+        .unwrap();
+    let samples = 20 * 60 * 16_000 + 16_000;
+    let data_bytes = u32::try_from(samples * 2).unwrap();
+    let duration_ms = samples as u64 * 1000 / 16_000;
+    let archive_dir = temp.path();
+    let path = archive_dir.join(format!("0-1800000000000-0-{duration_ms}-0.wav"));
+    let mut file = std::fs::File::create(path).unwrap();
+    file.write_all(b"RIFF").unwrap();
+    file.write_all(&(36_u32 + data_bytes).to_le_bytes())
+        .unwrap();
+    file.write_all(b"WAVEfmt ").unwrap();
+    file.write_all(&16_u32.to_le_bytes()).unwrap();
+    file.write_all(&1_u16.to_le_bytes()).unwrap();
+    file.write_all(&1_u16.to_le_bytes()).unwrap();
+    file.write_all(&16_000_u32.to_le_bytes()).unwrap();
+    file.write_all(&32_000_u32.to_le_bytes()).unwrap();
+    file.write_all(&2_u16.to_le_bytes()).unwrap();
+    file.write_all(&16_u16.to_le_bytes()).unwrap();
+    file.write_all(b"data").unwrap();
+    file.write_all(&data_bytes.to_le_bytes()).unwrap();
+    file.set_len(44 + u64::from(data_bytes)).unwrap();
+    file.flush().unwrap();
+    drop(file);
+
+    let spec = spec(SpeakerSource::Nemotron);
+    let mut config = pipeline::live::LiveConfig::new("route", 0, MODEL, 16_000)
+        .with_archive(archive_dir.to_path_buf(), 0);
+    config.speakers_enabled = true;
+    config.snapshot = Some(spec);
+    let end = Arc::new(Mutex::new(Some(pipeline::live::LiveEnd::Keep)));
+    let cancel = tokio_util::sync::CancellationToken::new();
+    let state = Arc::new(DiarizerState::default());
+    state.preview_updates.store(true, Ordering::SeqCst);
+    let provider = diarizer_provider(Arc::clone(&state));
+    let mut sink = PreviewSink::default();
+
+    pipeline::live::recognize(&store, &config, &provider, &cancel, &end, &mut sink).unwrap();
+
+    assert_eq!(state.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(*state.presets.lock().unwrap(), vec![DiarizePreset::Live]);
+    let feed_sizes = state.feed_sizes.lock().unwrap();
+    assert_eq!(feed_sizes.len(), samples / 16_000);
+    assert!(feed_sizes.iter().all(|size| *size <= 16_000));
+    let fed = feed_sizes.iter().sum::<usize>();
+    assert_eq!(fed, samples);
+    assert!(sink.snapshots.iter().all(|(epoch, _, _)| *epoch == 0));
+    let revisions: Vec<_> = sink
+        .snapshots
+        .iter()
+        .filter(|(_, _, begin)| !begin)
+        .map(|(_, revision, _)| *revision)
+        .collect();
+    assert!(revisions.windows(2).all(|pair| pair[0] < pair[1]));
+    assert!(
+        revisions
+            .last()
+            .is_some_and(|revision| *revision > 20 * 60 * 16_000)
+    );
+    assert!(sink.blocks.iter().all(|block| {
+        block.scope.epoch == 0
+            && block
+                .speakers
+                .iter()
+                .all(|turn| turn.finality == Finality::Provisional)
+    }));
+    assert!(
+        checkpoint::get::<serde_json::Value>(
+            &store,
+            "route",
+            Stage::Diarize,
+            pipeline::recognition::SPEAKERS_KEY,
+        )
+        .unwrap()
+        .is_none()
+    );
 }
 
 fn setup_multisegment_nemotron() -> (
