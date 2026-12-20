@@ -8,3 +8,8 @@ lessons = ["docs/solutions/ui-bugs/notes-markdown-round-trip-and-typed-shortcuts
 apply = "rules/negatives/markdown-line-start.patch"
 run = "npm test -- src/editor/markdown.test.ts"
 expect = "keeps line-start syntax after leading spaces as text"
+
+[[negative]]
+apply = "rules/negatives/markdown-leading-emphasis.patch"
+run = "npm test -- src/editor/markdown.test.ts"
+expect = "keeps line-start syntax after spaces with emphasis as text"

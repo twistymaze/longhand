@@ -1,0 +1,15 @@
+diff --git a/src/editor/markdown/serializer.ts b/src/editor/markdown/serializer.ts
+--- a/src/editor/markdown/serializer.ts
++++ b/src/editor/markdown/serializer.ts
+@@ -226,10 +226,7 @@
+         let text = escapeText(node.text!, atBlockStart || afterEmphasizedSpace, lineContinues);
+-        if (isLeadingEmphasizedSpace(parent, index)) {
+-          // An entity keeps the space inside the emphasis delimiters.
+-          text = node.text!.replace(/[ \t]/g, (c) => `&#${c.charCodeAt(0)};`);
+-        } else if (afterEmphasizedSpace) {
++        if (afterEmphasizedSpace) {
+           // After the entity's semicolon, the closing delimiter needs
+           // punctuation or whitespace on its right.
+           text = text.replace(/^(?:[\u{10000}-\u{10FFFF}]|[^\s\p{P}\p{S}])/u, (c) => `&#${c.codePointAt(0)};`);
+         }
+         state.text(text, false);

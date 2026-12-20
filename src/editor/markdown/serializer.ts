@@ -96,6 +96,17 @@ function internals(state: MarkdownSerializerState) {
   };
 }
 
+function isLeadingEmphasizedSpace(parent: PMNode, index: number): boolean {
+  if (index < 0 || index + 1 >= parent.childCount) return false;
+  if (index > 0 && parent.child(index - 1).type.name !== "hardBreak") return false;
+  const node = parent.child(index);
+  const next = parent.child(index + 1);
+  return node.isText && /^[ \t]+$/.test(node.text!) &&
+    node.marks.length > 0 &&
+    node.marks.every((mark) => mark.type.name === "bold" || mark.type.name === "italic") &&
+    next.isText && next.marks.length === 0;
+}
+
 // Write the list, with one blank line after a list of the same type before
 // it. The base serializer writes two, which the parser reads as an empty
 // paragraph.
@@ -211,7 +222,17 @@ export function getSerializer(): MarkdownSerializer {
           (index > 0 && parent.child(index - 1).type.name === "hardBreak");
         const next = index + 1 < parent.childCount ? parent.child(index + 1) : null;
         const lineContinues = next !== null && next.type.name !== "hardBreak";
-        state.text(escapeText(node.text!, atBlockStart, lineContinues), false);
+        const afterEmphasizedSpace = isLeadingEmphasizedSpace(parent, index - 1);
+        let text = escapeText(node.text!, atBlockStart || afterEmphasizedSpace, lineContinues);
+        if (isLeadingEmphasizedSpace(parent, index)) {
+          // An entity keeps the space inside the emphasis delimiters.
+          text = node.text!.replace(/[ \t]/g, (c) => `&#${c.charCodeAt(0)};`);
+        } else if (afterEmphasizedSpace) {
+          // After the entity's semicolon, the closing delimiter needs
+          // punctuation or whitespace on its right.
+          text = text.replace(/^(?:[\u{10000}-\u{10FFFF}]|[^\s\p{P}\p{S}])/u, (c) => `&#${c.codePointAt(0)};`);
+        }
+        state.text(text, false);
       },
     },
     {
