@@ -5,7 +5,7 @@
 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { type ReactNode, useEffect, useState } from "react";
-import { commands, type BuildInfo, type ModelStatus } from "../bindings";
+import { commands, type BuildInfo, type ModelStatus_Serialize as ModelStatus } from "../bindings";
 import { type Acknowledgement, components, type LicenceEntry, personal, technical } from "./acknowledgements";
 import { ChevronIcon, ExternalIcon } from "./icons";
 import { roleLabel } from "./Models";

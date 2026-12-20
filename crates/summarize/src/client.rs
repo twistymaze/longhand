@@ -611,9 +611,9 @@ impl Client {
         if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
             return Err(SummarizeError::BadUrl(address));
         }
-        let probe_http =
-            http_client(probe.connect).map_err(|e| SummarizeError::Transport(without_url(e)))?;
-        let transport = Transport::with_limits(completion).map_err(|e| match e {
+        let probe_http = http_client(probe.connect, Some(&base))
+            .map_err(|e| SummarizeError::Transport(without_url(e)))?;
+        let transport = Transport::for_endpoint(completion, &base).map_err(|e| match e {
             TransportError::Request(text) => SummarizeError::Transport(text),
             _ => SummarizeError::Transport("the HTTP client could not be made".into()),
         })?;
@@ -914,7 +914,7 @@ impl Client {
     /// [`Transport`] with the probe limits (KTD5). Rig sends no request
     /// again. The listing also gives the body of the last success reply.
     pub(crate) async fn rig_models(&self, label: &Label) -> Listing {
-        let transport = match Transport::with_limits(self.probe) {
+        let transport = match Transport::for_endpoint(self.probe, &self.base) {
             Ok(transport) => Recording::new(transport),
             Err(_) => {
                 return Listing {
@@ -1312,12 +1312,19 @@ impl Client {
 }
 
 /// An HTTP client that follows no redirects and stops a connection attempt
-/// after `connect`.
-pub(crate) fn http_client(connect: Duration) -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
+/// after `connect`. A loopback endpoint does not use a proxy.
+pub(crate) fn http_client(
+    connect: Duration,
+    endpoint: Option<&Url>,
+) -> reqwest::Result<reqwest::Client> {
+    let builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(connect)
-        .build()
+        .connect_timeout(connect);
+    if endpoint.is_some_and(is_loopback) {
+        builder.no_proxy().build()
+    } else {
+        builder.build()
+    }
 }
 
 /// The target that a redirect names, or [`NO_LOCATION`].
@@ -1389,7 +1396,10 @@ fn crosses(url: &Url) -> bool {
 
 fn is_loopback(url: &Url) -> bool {
     match url.host() {
-        Some(url::Host::Domain(d)) => d.eq_ignore_ascii_case("localhost"),
+        Some(url::Host::Domain(d)) => {
+            let d = d.strip_suffix('.').unwrap_or(d);
+            d == "localhost" || d.ends_with(".localhost")
+        }
         Some(url::Host::Ipv4(ip)) => IpAddr::V4(ip).is_loopback(),
         Some(url::Host::Ipv6(ip)) => IpAddr::V6(ip).is_loopback(),
         None => false,

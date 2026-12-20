@@ -4,7 +4,7 @@
 // accident.
 
 import { useCallback, useState } from "react";
-import { commands, type OldNotes, type Result, type Settings, type WatchedFolderPreview } from "../bindings";
+import { commands, type OldNotes, type Result, type Settings_Serialize as Settings, type WatchedFolderPreview } from "../bindings";
 import { ConfirmDialog } from "../lib/ConfirmDialog";
 import { folderName } from "./ui";
 import { type Answer as ExistingFilesAnswer, ExistingFilesDialog } from "./WatchedFolder";

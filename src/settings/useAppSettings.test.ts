@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { Settings } from "../bindings";
+import type { Settings_Serialize as Settings } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { useAppSettings } from "./useAppSettings";
 

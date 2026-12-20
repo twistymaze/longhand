@@ -8,7 +8,7 @@
 // button is used many times a day.
 
 import { type Ref, useRef, useState } from "react";
-import type { NewNoteType, NoteTypeEntry, NoteTypeList, Readiness } from "../bindings";
+import type { NewNoteType, NoteTypeEntry_Serialize as NoteTypeEntry, NoteTypeList_Serialize as NoteTypeList, Readiness_Serialize as Readiness } from "../bindings";
 import { withGeneral } from "../lib/Labels";
 import { NewTypeDialog } from "../lib/NewTypeDialog";
 import { missingPreconditions } from "../processing/describe";

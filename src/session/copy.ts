@@ -4,7 +4,7 @@
 // and lists, and a plain-text app pastes the markdown as the folder holds it.
 
 import MarkdownIt from "markdown-it";
-import type { SessionDocument } from "../bindings";
+import type { SessionDocument_Serialize as SessionDocument } from "../bindings";
 import { highlightPlugin, strikethroughPlugin } from "../editor/markdown/parser";
 import { type Block, type Inline, type ListBlock, parseMarkdown } from "./markdown";
 

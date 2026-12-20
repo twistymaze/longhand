@@ -1,5 +1,5 @@
 import { type ReactNode, useId } from "react";
-import type { ModelStatus } from "../bindings";
+import type { ModelStatus_Serialize as ModelStatus } from "../bindings";
 import { formatBytes } from "./ui";
 import { CheckIcon } from "./icons";
 

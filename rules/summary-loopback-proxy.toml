@@ -1,0 +1,9 @@
+family = "summary-loopback-proxy"
+rule = "Do not use the system proxy for a summary provider with a loopback address."
+state = "enforced"
+enforced_by = "cargo test --locked -p summarize --test client loopback_provider_bypasses_the_system_proxy -- --exact"
+
+[[negative]]
+apply = "rules/negatives/summary-loopback-proxy.patch"
+run = "cargo test --locked -p summarize --test client loopback_provider_bypasses_the_system_proxy -- --exact"
+expect = "loopback summary must reach the provider directly"

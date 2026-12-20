@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import type { Readiness, Settings } from "../bindings";
+import type { Readiness_Serialize as Readiness, Settings_Serialize as Settings } from "../bindings";
 import { mockTauri, shortcutStatuses } from "../test/tauri";
 import { type PaneId, StatusPane } from "./Status";
 

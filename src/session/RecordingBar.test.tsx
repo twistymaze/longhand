@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Readiness, RecordingStatus } from "../bindings";
+import type { Readiness_Serialize as Readiness, RecordingStatus_Serialize as RecordingStatus } from "../bindings";
 import type { Capture } from "../recording/useCapture";
 import { imeKeyDown } from "../test/keys";
 import { mockTauri } from "../test/tauri";

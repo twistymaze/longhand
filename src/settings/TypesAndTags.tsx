@@ -11,8 +11,8 @@
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   commands,
-  type NoteTypeEntry,
-  type NoteTypeList,
+  type NoteTypeEntry_Serialize as NoteTypeEntry,
+  type NoteTypeList_Serialize as NoteTypeList,
   type Result,
   type SummaryPromptEntry,
   type TagEntry,

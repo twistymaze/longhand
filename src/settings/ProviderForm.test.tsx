@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { StrictMode, useState } from "react";
-import type { CredentialStatus, EndpointCheck, EndpointModels, Provider, ProviderEntry, Settings } from "../bindings";
+import type { CredentialStatus, EndpointCheck_Serialize as EndpointCheck, EndpointModels_Serialize as EndpointModels, Provider, ProviderEntry_Serialize as ProviderEntry, Settings_Serialize as Settings } from "../bindings";
 import { type CommandHandler, mockTauri } from "../test/tauri";
 import { ProviderForm } from "./ProviderForm";
 

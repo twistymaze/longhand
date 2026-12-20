@@ -38,7 +38,6 @@ pub struct ImportRefusal {
 /// only the accepted formats (R19). An empty list when the user closes
 /// the dialog.
 #[tauri::command]
-#[specta::specta]
 pub async fn pick_audio_files(app: AppHandle) -> Result<Vec<String>, String> {
     let picked = tauri::async_runtime::spawn_blocking(move || {
         app.dialog()
@@ -68,7 +67,6 @@ pub async fn pick_audio_files(app: AppHandle) -> Result<Vec<String>, String> {
 /// is not available, as New Note is. A path that is not a file with an
 /// accepted extension gets a refusal, and the other files import (R20).
 #[tauri::command]
-#[specta::specta]
 pub async fn import_files(
     app: AppHandle,
     processing: State<'_, Arc<ProcessingManager>>,

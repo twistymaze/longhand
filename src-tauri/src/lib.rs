@@ -18,7 +18,7 @@ mod window;
 mod zoom;
 
 use tauri::Manager;
-use tauri_specta::{Builder, collect_commands, collect_events};
+use tauri_specta::{Builder, ErrorHandlingMode, collect_commands, collect_events};
 
 /// Where the generated TypeScript bindings are written, relative to this crate.
 pub const BINDINGS_PATH: &str = "../src/bindings.ts";
@@ -45,6 +45,8 @@ pub const LOG_TARGET_LEVELS: [(&str, log::LevelFilter); 3] = [
 /// the running app and the `export_bindings` test generate identical bindings.
 pub fn specta_builder() -> Builder<tauri::Wry> {
     Builder::<tauri::Wry>::new()
+        .dangerously_cast_bigints_to_number()
+        .error_handling(ErrorHandlingMode::Result)
         .commands(collect_commands![
             commands::settings::get_settings,
             commands::settings::set_recognition_defaults,
@@ -226,33 +228,12 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
 pub fn export_bindings(builder: &Builder<tauri::Wry>) {
     builder
         .export(
-            specta_typescript::Typescript::default()
-                .bigint(specta_typescript::BigIntExportBehavior::Number)
-                .header("// @ts-nocheck"),
+            specta_typescript::Typescript::default().header(
+                "export type Result<T, E> = { status: \"ok\"; data: T } | { status: \"error\"; error: E };",
+            ),
             BINDINGS_PATH,
         )
         .expect("failed to export TypeScript bindings");
-    let bindings =
-        std::fs::read_to_string(BINDINGS_PATH).expect("failed to read TypeScript bindings");
-    let cleaned = without_unused_channel_import(&bindings);
-    if cleaned != bindings {
-        std::fs::write(BINDINGS_PATH, cleaned).expect("failed to write TypeScript bindings");
-    }
-}
-
-/// The import that tauri-specta always writes for channel arguments.
-const CHANNEL_IMPORT: &str = "\tChannel as TAURI_CHANNEL,\n";
-
-/// Remove the channel import when no command has a channel argument, so
-/// GitHub Code Quality does not report an unused import. `// @ts-nocheck`
-/// stops the type check from finding a missing import, so the import stays
-/// when any other line uses `TAURI_CHANNEL`.
-fn without_unused_channel_import(bindings: &str) -> String {
-    if bindings.contains(CHANNEL_IMPORT) && bindings.matches("TAURI_CHANNEL").count() == 1 {
-        bindings.replacen(CHANNEL_IMPORT, "", 1)
-    } else {
-        bindings.to_string()
-    }
 }
 
 /// Take the single-instance lock in the app's data directory before the
@@ -317,7 +298,7 @@ fn setup_app(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let launch_reason = autostart::launch_reason();
     log::info!("startup launch reason: {launch_reason:?}");
-    specta_builder.mount_events(app);
+    specta_builder.mount_events(app)?;
     app.manage(commands::session::ShownNote::default());
     app.manage(commands::session::Conversion::default());
 
@@ -597,27 +578,9 @@ mod tests {
     #[test]
     fn export_bindings() {
         super::export_bindings(&super::specta_builder());
-    }
-
-    const GLOBALS: &str = "import {\n\tinvoke as TAURI_INVOKE,\n\tChannel as TAURI_CHANNEL,\n} from \"@tauri-apps/api/core\";\n";
-
-    #[test]
-    fn unused_channel_import_is_removed() {
-        assert_eq!(
-            super::without_unused_channel_import(GLOBALS),
-            "import {\n\tinvoke as TAURI_INVOKE,\n} from \"@tauri-apps/api/core\";\n"
-        );
-    }
-
-    #[test]
-    fn used_channel_import_is_kept() {
-        let bindings = format!("{GLOBALS}const onEvent = new TAURI_CHANNEL();\n");
-        assert_eq!(super::without_unused_channel_import(&bindings), bindings);
-    }
-
-    #[test]
-    fn bindings_without_channel_import_are_unchanged() {
-        let bindings = "import { invoke as TAURI_INVOKE } from \"@tauri-apps/api/core\";\n";
-        assert_eq!(super::without_unused_channel_import(bindings), bindings);
+        let bindings = std::fs::read_to_string(super::BINDINGS_PATH).unwrap();
+        assert!(!bindings.lines().any(|line| {
+            line.starts_with("import ") && line.split_whitespace().any(|part| part == "Channel")
+        }));
     }
 }

@@ -1,6 +1,6 @@
 // Home's list: sessions in groups of one local day, newest first (R5).
 
-import type { SessionEntry } from "../bindings";
+import type { SessionEntry_Serialize as SessionEntry } from "../bindings";
 import { daysBefore, sessionTitle } from "../processing/describe";
 
 export type DayGroup = { key: string; label: string; entries: SessionEntry[] };

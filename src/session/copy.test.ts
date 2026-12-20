@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { SessionDocument } from "../bindings";
+import type { SessionDocument_Serialize as SessionDocument } from "../bindings";
 import { tabHtml, tabMarkdown } from "./copy";
 
 const doc: SessionDocument = {

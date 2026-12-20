@@ -5,7 +5,7 @@
 // also reads both when it shows again, after the note page changed a note.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, type NoteTypeList, type TagEntry } from "../bindings";
+import { commands, type NoteTypeList_Serialize as NoteTypeList, type TagEntry } from "../bindings";
 import { useReloadOn } from "../lib/useReloadOn";
 
 export function useTypesAndTags(active: boolean) {

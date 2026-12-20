@@ -5,12 +5,12 @@
 
 import type { ReactNode } from "react";
 import type {
-  LibraryNotices,
-  Readiness,
-  RecordingStatus,
-  SessionDetail,
-  SessionDocument,
-  SessionEntry,
+  LibraryNotices_Serialize as LibraryNotices,
+  Readiness_Serialize as Readiness,
+  RecordingStatus_Serialize as RecordingStatus,
+  SessionDetail_Serialize as SessionDetail,
+  SessionDocument_Serialize as SessionDocument,
+  SessionEntry_Serialize as SessionEntry,
   TagEntry,
 } from "../bindings";
 import { Home } from "../home/Home";

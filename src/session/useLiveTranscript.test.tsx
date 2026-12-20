@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { LiveTranscript as Catchup, LiveWord } from "../bindings";
+import type { LiveTranscript_Serialize as Catchup, LiveWord } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { useLiveTranscript } from "./useLiveTranscript";
 

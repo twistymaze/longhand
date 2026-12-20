@@ -3,13 +3,13 @@ import type { ComponentProps } from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
-  ExecutionSpec,
+  ExecutionSpec_Serialize as ExecutionSpec,
   DownloadUpdate,
-  ModelStatus,
-  RecognitionChoice,
+  ModelStatus_Serialize as ModelStatus,
+  RecognitionChoice_Serialize as RecognitionChoice,
   RecognitionConfig,
-  RecognitionState,
-  Settings,
+  RecognitionState_Serialize as RecognitionState,
+  Settings_Serialize as Settings,
 } from "../bindings";
 import { mockTauri, shortcutStatuses } from "../test/tauri";
 import { Models } from "./Models";
@@ -77,8 +77,8 @@ function choosing(chosen: RecognitionConfig | RecognitionChoice, state: Partial<
       speaker_source: config.speaker_source,
       live_transcript: config.processing_mode === "during_recording",
       speaker_processing_mode: config.speaker_processing_mode ?? "after_stop",
-      default_speaker_count: config.speaker_count,
-      recognition_language: config.language,
+      default_speaker_count: config.speaker_count ?? null,
+      recognition_language: config.language ?? null,
     },
     recognition: { ...settled, differs: true, ...state },
   };
@@ -112,7 +112,12 @@ function resolve(config: RecognitionConfig): ExecutionSpec {
   )
     throw "Eight speakers maximum";
   return {
-    config,
+    config: {
+      ...config,
+      speaker_processing_mode: config.speaker_processing_mode ?? "after_stop",
+      speaker_count: config.speaker_count ?? null,
+      language: config.language ?? null,
+    },
     schema_version: 1,
     catalog_revision: "test",
     artifacts: [

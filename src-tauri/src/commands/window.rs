@@ -8,7 +8,6 @@ use crate::window::SettingsPane;
 /// pane, the window shows that pane (KTD10). Async because a synchronous
 /// command that builds a window deadlocks on Windows.
 #[tauri::command]
-#[specta::specta]
 pub async fn open_settings(app: AppHandle, pane: Option<SettingsPane>) {
     crate::window::open_settings_on(&app, pane);
 }
@@ -16,7 +15,6 @@ pub async fn open_settings(app: AppHandle, pane: Option<SettingsPane>) {
 /// Show the window with the full licence list, and build it first when it
 /// is not open. Async for the same reason as `open_settings`.
 #[tauri::command]
-#[specta::specta]
 pub async fn open_licences(app: AppHandle) {
     crate::window::open_licences(&app);
 }
@@ -24,7 +22,6 @@ pub async fn open_licences(app: AppHandle) {
 /// Show the Recent changes window, and build it first when it is not open
 /// (R10). Async for the same reason as `open_settings`.
 #[tauri::command]
-#[specta::specta]
 pub async fn open_changelog(app: AppHandle) {
     crate::window::open_changelog(&app);
 }
@@ -35,7 +32,6 @@ pub async fn open_changelog(app: AppHandle) {
 /// listener can stop. It acts only on the calling window, so a late call
 /// cannot close a Settings window that opened after it.
 #[tauri::command]
-#[specta::specta]
 pub async fn close_settings_window(window: WebviewWindow) -> Result<(), String> {
     if window.label() != crate::window::SETTINGS_WINDOW {
         return Err(format!(

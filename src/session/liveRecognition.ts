@@ -1,4 +1,4 @@
-import type { LiveRecognitionEvent, LiveRecognitionRow } from "../bindings";
+import type { LiveRecognitionEvent_Serialize as LiveRecognitionEvent, LiveRecognitionRow_Serialize as LiveRecognitionRow } from "../bindings";
 import { overlaps, type SpeakerBlock } from "./liveRows";
 
 type Block = {

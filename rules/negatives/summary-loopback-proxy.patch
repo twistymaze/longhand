@@ -1,0 +1,12 @@
+diff --git a/crates/summarize/src/client.rs b/crates/summarize/src/client.rs
+--- a/crates/summarize/src/client.rs
++++ b/crates/summarize/src/client.rs
+@@ -1321,7 +1321,7 @@
+         .redirect(reqwest::redirect::Policy::none())
+         .connect_timeout(connect);
+     if endpoint.is_some_and(is_loopback) {
+-        builder.no_proxy().build()
++        builder.build()
+     } else {
+         builder.build()
+     }

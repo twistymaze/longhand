@@ -5,7 +5,7 @@
 // only a time.
 
 import { useRef, useState } from "react";
-import { type CheckTimeSetting, commands, type Result, type Settings } from "../bindings";
+import { type CheckTimeSetting, commands, type Result, type Settings_Serialize as Settings } from "../bindings";
 import { plural, sentence } from "../processing/describe";
 import { readOnlyReason } from "./shared";
 import { type CommitHow, CommitField, ErrorText, Group, Row, Switch } from "./ui";

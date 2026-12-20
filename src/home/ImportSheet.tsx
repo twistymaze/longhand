@@ -13,7 +13,7 @@
 // stays in the field, as in My Notes.
 
 import { type CSSProperties, type FormEvent, useEffect, useId, useRef, useState } from "react";
-import { commands, type ImportResult, type NewNoteType, type NoteTypeList, type Result } from "../bindings";
+import { commands, type ImportResult, type NewNoteType, type NoteTypeList_Serialize as NoteTypeList, type Result } from "../bindings";
 import { NoteEditor } from "../editor/NoteEditor";
 import { GENERAL, TagLabel, tagKey, withGeneral } from "../lib/Labels";
 import { isImeComposing } from "../lib/keyboard";

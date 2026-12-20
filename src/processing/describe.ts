@@ -1,7 +1,7 @@
 // Plain-language wording for a session's lifecycle and stages, shared by the
 // Home and the processing view so each state reads the same everywhere.
 
-import type { Readiness, SessionDetail, SessionEntry, SpeakerProgressView, WaitView } from "../bindings";
+import type { Readiness_Serialize as Readiness, SessionDetail_Serialize as SessionDetail, SessionEntry_Serialize as SessionEntry, SpeakerProgressView, WaitView } from "../bindings";
 
 export const STAGES = ["assemble", "diarize", "transcribe", "join", "verify", "summarize", "save"] as const;
 export type StageName = (typeof STAGES)[number];

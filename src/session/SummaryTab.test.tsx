@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { mockTauri } from "../test/tauri";
-import type { SummaryView } from "../bindings";
+import type { SummaryView_Serialize as SummaryView } from "../bindings";
 import { SummaryTab } from "./SummaryTab";
 
 afterEach(() => clearMocks());

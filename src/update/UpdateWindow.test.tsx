@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from "vitest";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ChangelogEntry, UpdateState } from "../bindings";
+import type { ChangelogEntry_Serialize as ChangelogEntry, UpdateState_Serialize as UpdateState } from "../bindings";
 import { PAGES_URL, prAddress } from "../changelog/months";
 import { mockTauri } from "../test/tauri";
 import { UpdateWindow } from "./UpdateWindow";

@@ -5,7 +5,7 @@
 // moved through many times a day.
 
 import { useRef, useState } from "react";
-import type { SessionEntry } from "../bindings";
+import type { SessionEntry_Serialize as SessionEntry } from "../bindings";
 import { entryStatus, entryTone, formatDuration, sessionTitle } from "../processing/describe";
 import { canDelete, Menu, remoteLabels, remoteReasons } from "../session/SessionMenu";
 import { MoreIcon } from "../settings/icons";

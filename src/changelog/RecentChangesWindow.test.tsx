@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Changelog, ChangelogEntry } from "../bindings";
+import type { Changelog, ChangelogEntry_Serialize as ChangelogEntry } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { PAGES_URL, prAddress } from "./months";
 import { RecentChangesWindow } from "./RecentChangesWindow";

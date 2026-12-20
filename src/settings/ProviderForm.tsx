@@ -7,10 +7,10 @@ import { type ReactNode, useCallback, useEffect, useRef, useState } from "react"
 import {
   commands,
   type CredentialStatus,
-  type EndpointModels,
+  type EndpointModels_Serialize as EndpointModels,
   type Provider,
   type Result,
-  type Settings,
+  type Settings_Serialize as Settings,
   type ThinkingLevel,
 } from "../bindings";
 import { ModelPicker } from "./ModelPicker";

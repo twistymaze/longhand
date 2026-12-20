@@ -4,7 +4,7 @@
 // rank order; in a group, the newest line first. The update
 // window (U6) uses `byMonth` for the changes that an update gives.
 
-import type { ChangelogEntry } from "../bindings";
+import type { ChangelogEntry_Serialize as ChangelogEntry } from "../bindings";
 import { byMonth, PAGES_URL, REPOSITORY, type Month, type MonthGroup } from "../../scripts/lib/changelog";
 
 export { byMonth, PAGES_URL };

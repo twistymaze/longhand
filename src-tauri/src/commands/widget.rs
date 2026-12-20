@@ -8,7 +8,6 @@ use crate::widget::{self, Request};
 /// change. `note_id` is the note that the pill showed when the user
 /// clicked, so a click does not hide the pill of a later note.
 #[tauri::command]
-#[specta::specta]
 pub fn widget_hide(app: AppHandle, note_id: String) {
     widget::request(&app, Request::Hide(note_id));
 }
@@ -18,7 +17,6 @@ pub fn widget_hide(app: AppHandle, note_id: String) {
 /// tray's open path does the same. Async, because a command that shows a
 /// window must not run on the main thread.
 #[tauri::command(async)]
-#[specta::specta]
 pub fn widget_open_note(app: AppHandle) {
     crate::tray::open_longhand(&app);
 }

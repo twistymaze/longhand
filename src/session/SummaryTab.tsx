@@ -3,7 +3,7 @@
 // from parsed blocks, never as HTML.
 
 import type { ReactNode } from "react";
-import type { SummaryView } from "../bindings";
+import type { SummaryView_Serialize as SummaryView } from "../bindings";
 import { openLink } from "../lib/links";
 import { type Inline, type ListBlock, parseMarkdown } from "./markdown";
 

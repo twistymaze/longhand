@@ -5,7 +5,7 @@
 // dialog opens and closes at once, with no motion.
 
 import { useEffect, useId, useRef, useState } from "react";
-import { commands, type NoteTypeList } from "../bindings";
+import { commands, type NoteTypeList_Serialize as NoteTypeList } from "../bindings";
 import { sentence } from "../processing/describe";
 import { fieldClass } from "../settings/ui";
 import { sameType } from "./Labels";

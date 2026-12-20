@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Prompt, Readiness, RecordingStatus, SessionEntry, Settings } from "./bindings";
+import type { Prompt_Serialize as Prompt, Readiness_Serialize as Readiness, RecordingStatus_Serialize as RecordingStatus, SessionEntry_Serialize as SessionEntry, Settings_Serialize as Settings } from "./bindings";
 import App from "./App";
 import { mockTauri, shortcutStatuses } from "./test/tauri";
 

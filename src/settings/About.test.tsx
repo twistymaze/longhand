@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ModelStatus } from "../bindings";
+import type { ModelStatus_Serialize as ModelStatus } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { About, leadingAddress, longhandAddresses } from "./About";
 import { components, personal, technical } from "./acknowledgements";

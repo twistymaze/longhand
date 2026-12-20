@@ -3,7 +3,7 @@
 // holds settings only; the notes are in the main window.
 
 import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
-import { commands, events, type DownloadUpdate, type Readiness, type Settings } from "../bindings";
+import { commands, events, type DownloadUpdate, type Readiness_Serialize as Readiness, type Settings_Serialize as Settings } from "../bindings";
 import { DestinationPicker } from "./DestinationPicker";
 import { ProviderForm } from "./ProviderForm";
 import { SummariesPane } from "./Summaries";

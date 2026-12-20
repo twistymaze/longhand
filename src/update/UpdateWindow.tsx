@@ -12,7 +12,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { getCurrentWindow, LogicalSize } from "@tauri-apps/api/window";
-import { commands, events, type Choice, type UpdateState } from "../bindings";
+import { commands, events, type Choice, type UpdateState_Serialize as UpdateState } from "../bindings";
 import { ChangelogMonths } from "../changelog/ChangelogMonths";
 import { byMonth, type ChangelogMonth, PAGES_URL } from "../changelog/months";
 import { WebLink } from "../settings/About";

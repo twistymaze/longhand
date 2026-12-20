@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { DestinationStatus, MoveStatus, Settings } from "../bindings";
+import type { DestinationStatus_Serialize as DestinationStatus, MoveStatus, Settings_Serialize as Settings } from "../bindings";
 import { type CommandHandler, mockTauri } from "../test/tauri";
 import { DestinationPicker } from "./DestinationPicker";
 
