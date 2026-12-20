@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 pub const TRANSCRIBE_REVISION: &str = "fcdf11ce393741db1bf7a84c9d3b6d74c6684866";
-pub const NEMO_REVISION: &str = "97a15afa5caa9bce5baaa86c1184103877af4101";
 pub const ONNX_RUNTIME_REVISION: &str = "1.31.0";
 
 /// Runtime revisions of earlier releases that this build still runs. A note
@@ -22,7 +21,6 @@ const EARLIER_REVISIONS: &[(&str, &str)] = &[
 pub fn current_revision(runtime: &str) -> Option<&'static str> {
     match runtime {
         "transcribe.cpp" => Some(TRANSCRIBE_REVISION),
-        "NeMo-Speech.cpp" => Some(NEMO_REVISION),
         "onnx-runtime" => Some(ONNX_RUNTIME_REVISION),
         _ => None,
     }

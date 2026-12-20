@@ -4,13 +4,15 @@ use crate::{
     Control, SharedStore, StageError, checkpoint, lock, runner::EngineProvider, transcribe,
 };
 use asr::{
-    Finality, RecognitionId, RecognitionSegment, SampleRange, SpeakerKey, SpeakerScope,
-    SpeakerTurn, TimingPrecision,
+    DiarizePreset, DiarizeTurn, Finality, RecognitionId, RecognitionSegment, SampleRange,
+    SpeakerKey, SpeakerScope, SpeakerTurn, TimingPrecision,
 };
-use models::recognition::{ExecutionSpec, SpeakerCount};
+use models::recognition::{ExecutionSpec, SpeakerCount, SpeakerSource};
 use session_core::recognition::GENERATION_KEY;
 use session_core::{Segment, Stage};
 use std::{collections::BTreeMap, path::Path, sync::Mutex};
+
+const DIARIZE_CHUNK_SAMPLES: usize = 30 * 16_000;
 
 pub fn snapshot(store: &SharedStore, id: &str) -> Result<Option<ExecutionSpec>, StageError> {
     let record = lock(store)
@@ -21,8 +23,7 @@ pub fn snapshot(store: &SharedStore, id: &str) -> Result<Option<ExecutionSpec>, 
     let Some(value) = pending.or(record.recognition_snapshot) else {
         return Ok(None);
     };
-    let spec: ExecutionSpec = serde_json::from_value(value)?;
-    TaskGraph::resolve(&spec)?;
+    let spec: ExecutionSpec = serde_json::from_value(value.clone())?;
     let count = if is_pending {
         spec.config.speaker_count
     } else {
@@ -31,9 +32,47 @@ pub fn snapshot(store: &SharedStore, id: &str) -> Result<Option<ExecutionSpec>, 
             session_core::SpeakerCount::Range { min, max } => SpeakerCount::Range { min, max },
         })
     };
+    let spec = normalize_snapshot(&value, spec, count)?;
+    TaskGraph::resolve(&spec)?;
     spec.validate_count(count)
         .map_err(|e| failed(e.to_string()))?;
     Ok(Some(spec))
+}
+
+pub(crate) fn normalize_snapshot(
+    value: &serde_json::Value,
+    spec: ExecutionSpec,
+    count: Option<SpeakerCount>,
+) -> Result<ExecutionSpec, StageError> {
+    let legacy_source = value
+        .pointer("/config/speaker_source")
+        .and_then(serde_json::Value::as_str)
+        == Some("sortformer");
+    let legacy_runtime = spec
+        .runtimes
+        .iter()
+        .any(|runtime| runtime.name == "NeMo-Speech.cpp");
+    let legacy_artifact = spec.artifacts.iter().any(|artifact| {
+        artifact.format == "nemo-gguf"
+            || artifact.id.contains("nemo-gguf")
+            || artifact.id.contains("sortformer")
+    });
+    if !legacy_source && !legacy_runtime && !legacy_artifact {
+        return Ok(spec);
+    }
+
+    let mut config = spec.config.clone();
+    let count = count.or(config.speaker_count);
+    config.speaker_count = count;
+    if config.speaker_source == SpeakerSource::Nemotron
+        && count.is_some_and(|count| match count {
+            SpeakerCount::Exact { count } => count > 8,
+            SpeakerCount::Range { max, .. } => max > 8,
+        })
+    {
+        config.speaker_source = SpeakerSource::Pyannote;
+    }
+    models::recognition::resolve(&config).map_err(|error| failed(error.to_string()))
 }
 /// A processing attempt keeps its generation across checkpoints. A replacement
 /// that clears recognition checkpoints must create a fresh generation.
@@ -286,6 +325,69 @@ fn analyze(
                 });
             }
         }
+        Route::SeparateTranscribe => {
+            let all = ranges(dir, note)?;
+            let total: u64 = all
+                .iter()
+                .map(|range| range.end.saturating_sub(range.start))
+                .sum();
+            let complete: u64 = all[..saved]
+                .iter()
+                .map(|range| range.end.saturating_sub(range.start))
+                .sum();
+            speakers.plan(total, complete);
+            if segments.is_empty() || total == complete {
+                speakers.unmeasured();
+            } else {
+                let mut diarizer = provider.diarizer_exact(spec).map_err(failed)?;
+                let mut stream = diarizer
+                    .start_stream(DiarizePreset::Offline)
+                    .map_err(|error| failed(error.to_string()))?;
+                let mut spans = Vec::with_capacity(segments.len());
+                let mut stream_offset = 0_u64;
+                for segment in segments {
+                    let mut reader = crate::assemble::open_proc(dir, segment)?;
+                    let segment_samples = reader.duration() as u64;
+                    let stream_start = stream_offset;
+                    let mut samples = reader.samples::<f32>();
+                    loop {
+                        let chunk: Vec<f32> = samples
+                            .by_ref()
+                            .take(DIARIZE_CHUNK_SAMPLES)
+                            .collect::<Result<_, _>>()?;
+                        if chunk.is_empty() {
+                            break;
+                        }
+                        control.proceed()?;
+                        stream
+                            .feed(&chunk)
+                            .map_err(|error| failed(error.to_string()))?;
+                        let count = chunk.len() as u64;
+                        stream_offset = stream_offset.saturating_add(count);
+                        speakers.finished(count);
+                    }
+                    if stream_offset.saturating_sub(stream_start) != segment_samples {
+                        return Err(failed("diarization input ended before segment audio"));
+                    }
+                    if segment_samples > 0 {
+                        spans.push(DiarizeSpan {
+                            stream: SampleRange {
+                                start: stream_start,
+                                end: stream_offset,
+                            },
+                            timeline_start: segment.offset_ms * 16,
+                        });
+                    }
+                }
+                control.proceed()?;
+                let raw = stream.flush().map_err(|error| failed(error.to_string()))?;
+                let scope = SpeakerScope {
+                    generation,
+                    epoch: 0,
+                };
+                turns.extend(map_diarize_turns(&raw, &spans, &scope));
+            }
+        }
         Route::SeparateNemo | Route::CombinedNemo => {
             let all = ranges(dir, note)?;
             let length = |range: &SampleRange| range.end - range.start;
@@ -328,6 +430,47 @@ fn analyze(
     super::durable::persist_speakers(store, id, &turns)?;
     checkpoint::mark_complete(store, id, Stage::Diarize, segments.len())
 }
+
+struct DiarizeSpan {
+    stream: SampleRange,
+    timeline_start: u64,
+}
+
+fn map_diarize_turns(
+    raw: &[DiarizeTurn],
+    spans: &[DiarizeSpan],
+    scope: &SpeakerScope,
+) -> Vec<SpeakerTurn> {
+    let mut turns = Vec::new();
+    for turn in raw {
+        for span in spans {
+            let start = turn.range.start.max(span.stream.start);
+            let end = turn.range.end.min(span.stream.end);
+            if start >= end {
+                continue;
+            }
+            let timeline_start = span
+                .timeline_start
+                .saturating_add(start.saturating_sub(span.stream.start));
+            turns.push(SpeakerTurn {
+                range: SampleRange {
+                    start: timeline_start,
+                    end: timeline_start.saturating_add(end.saturating_sub(start)),
+                },
+                timing: TimingPrecision::NativeSegment,
+                speaker: SpeakerKey {
+                    scope: scope.clone(),
+                    input_start_sample: 0,
+                    local_id: turn.local_id,
+                },
+                finality: Finality::Final,
+            });
+        }
+    }
+    turns.sort_by_key(|turn| (turn.range.start, turn.speaker.local_id, turn.range.end));
+    turns
+}
+
 #[allow(clippy::too_many_arguments)]
 fn transcribe_route(
     store: &SharedStore,
@@ -364,7 +507,7 @@ fn transcribe_route(
     };
     if matches!(
         route,
-        Route::Off | Route::SeparateNemo | Route::SeparatePyannote
+        Route::Off | Route::SeparateNemo | Route::SeparateTranscribe | Route::SeparatePyannote
     ) {
         // Reuse successful live text and the established ordered gap-fill
         // contract. The fresh slot prevents reuse of a different artifact.
@@ -401,37 +544,40 @@ fn transcribe_route(
             model: &spec.config.asr_model,
             load: &load,
         };
-        let cuts: transcribe::TurnCuts =
-            if !native_tokens && matches!(route, Route::SeparatePyannote | Route::SeparateNemo) {
-                segments
-                    .iter()
-                    .map(|segment| {
-                        let start = segment.offset_ms * 16;
-                        let end = start + segment.duration_ms * 16;
-                        let mut turns: Vec<_> = result
-                            .speakers
-                            .iter()
-                            .filter(|t| t.range.start < end && t.range.end > start)
-                            .collect();
-                        turns.sort_by_key(|t| t.range.start);
-                        let mut previous = None;
-                        let mut cuts = Vec::new();
-                        for turn in turns {
-                            if previous.is_some_and(|key: &SpeakerKey| key != &turn.speaker)
-                                && turn.range.start > start
-                            {
-                                cuts.push((turn.range.start - start) / 16);
-                            }
-                            previous = Some(&turn.speaker);
+        let cuts: transcribe::TurnCuts = if !native_tokens
+            && matches!(
+                route,
+                Route::SeparatePyannote | Route::SeparateTranscribe | Route::SeparateNemo
+            ) {
+            segments
+                .iter()
+                .map(|segment| {
+                    let start = segment.offset_ms * 16;
+                    let end = start + segment.duration_ms * 16;
+                    let mut turns: Vec<_> = result
+                        .speakers
+                        .iter()
+                        .filter(|t| t.range.start < end && t.range.end > start)
+                        .collect();
+                    turns.sort_by_key(|t| t.range.start);
+                    let mut previous = None;
+                    let mut cuts = Vec::new();
+                    for turn in turns {
+                        if previous.is_some_and(|key: &SpeakerKey| key != &turn.speaker)
+                            && turn.range.start > start
+                        {
+                            cuts.push((turn.range.start - start) / 16);
                         }
-                        cuts.sort_unstable();
-                        cuts.dedup();
-                        (segment.index, cuts)
-                    })
-                    .collect()
-            } else {
-                BTreeMap::new()
-            };
+                        previous = Some(&turn.speaker);
+                    }
+                    cuts.sort_unstable();
+                    cuts.dedup();
+                    (segment.index, cuts)
+                })
+                .collect()
+        } else {
+            BTreeMap::new()
+        };
         transcribe::run_with_timing(
             store,
             id,

@@ -5,6 +5,7 @@ pub(crate) mod nemo;
 mod saved_prefix;
 mod stages;
 pub(crate) use stages::execute_prepared;
+pub(crate) use stages::normalize_snapshot;
 pub use stages::{execute, execute_with_speakers, prepare_retry, saved_result, snapshot};
 
 use crate::StageError;
@@ -20,6 +21,7 @@ pub const SPEAKERS_KEY: &str = "recognition-speakers-v1";
 pub enum Route {
     Off,
     SeparatePyannote,
+    SeparateTranscribe,
     SeparateNemo,
     CombinedNemo,
 }
@@ -42,24 +44,15 @@ impl TaskGraph {
                 return Err(failed("the note requires a different runtime revision"));
             }
         }
-        let native_nemo = spec
-            .artifacts
-            .first()
-            .is_some_and(|a| a.format == "nemo-gguf");
-        let route = match (spec.config.speaker_source, native_nemo) {
-            (SpeakerSource::Off, false) => Route::Off,
-            (SpeakerSource::Pyannote, false) => Route::SeparatePyannote,
-            (SpeakerSource::Nemotron, false) => Route::SeparateNemo,
-            (SpeakerSource::Nemotron, true) => Route::CombinedNemo,
-            _ => {
-                return Err(failed(
-                    "this NeMo ASR artifact requires a compatible separate speaker model",
-                ));
-            }
+        let route = match spec.config.speaker_source {
+            SpeakerSource::Off => Route::Off,
+            SpeakerSource::Pyannote => Route::SeparatePyannote,
+            SpeakerSource::Nemotron => Route::SeparateTranscribe,
         };
-        let separate_analysis = matches!(route, Route::SeparatePyannote | Route::SeparateNemo)
-            || (route == Route::CombinedNemo
-                && spec.enabled_live_transcription != spec.enabled_live_speaker_analysis);
+        let separate_analysis = matches!(
+            route,
+            Route::SeparatePyannote | Route::SeparateTranscribe | Route::SeparateNemo
+        );
         let mut stages = vec![Stage::Assemble];
         if separate_analysis {
             stages.push(Stage::Diarize);

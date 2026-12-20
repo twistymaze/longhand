@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use asr::{Engine, Recognizer};
+use asr::{Diarizer, Engine, Recognizer, TranscribeDiarizer};
 use diarize::{DiarizeError, OnnxAnalyzer, SpeakerAnalyzer};
 use models::ModelKind;
 use pipeline::early_home::EarlyHomes;
@@ -552,6 +552,23 @@ impl EngineProvider for Models {
             &path("wespeaker-voxceleb-resnet34-lm")?,
         )
         .map(|analyzer| Box::new(analyzer) as Box<dyn SpeakerAnalyzer>)
+    }
+
+    fn diarizer_exact(
+        &self,
+        spec: &models::recognition::ExecutionSpec,
+    ) -> Result<Box<dyn Diarizer>, String> {
+        let artifact = spec
+            .artifacts
+            .iter()
+            .find(|artifact| {
+                artifact.id == "nemotron-3-diarization-q80" && artifact.format == "transcribe-gguf"
+            })
+            .ok_or("The selected Nemotron diarization artifact is missing from the note")?;
+        let path = self.artifact_path(artifact)?;
+        TranscribeDiarizer::load(path)
+            .map(|diarizer| Box::new(diarizer) as Box<dyn Diarizer>)
+            .map_err(|error| error.to_string())
     }
 
     fn nemo_helper(&self) -> Result<std::path::PathBuf, String> {

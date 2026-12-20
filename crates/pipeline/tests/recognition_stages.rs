@@ -1,7 +1,7 @@
 mod common;
 use asr::{
-    AsrError, AsrSegment, Finality, Recognizer, SampleRange, SpeakerKey, TimingPrecision,
-    WindowText,
+    AsrError, AsrSegment, DiarizeError, DiarizePreset, DiarizeTurn, Finality, LiveDiarizeStream,
+    Recognizer, SampleRange, SpeakerKey, TimingPrecision, WindowText,
 };
 use models::recognition::{ExecutionSpec, RecognitionConfig, SpeakerSource, resolve};
 use pipeline::{EndpointProblem, EngineProvider, SummaryEndpoint, Unattended, checkpoint};
@@ -9,8 +9,9 @@ use session_core::Stage;
 use std::{
     path::PathBuf,
     sync::{
-        Arc,
-        atomic::{AtomicUsize, Ordering},
+        Arc, Condvar, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
     },
 };
 
@@ -96,6 +97,11 @@ impl EngineProvider for Provider {
             panic!("separate analyzer forbidden")
         }
     }
+    fn diarizer_exact(&self, _: &ExecutionSpec) -> Result<Box<dyn asr::Diarizer>, String> {
+        Ok(Box::new(FakeDiarizer {
+            state: Arc::new(DiarizerState::default()),
+        }))
+    }
     fn ready(&self, _: &str) -> bool {
         true
     }
@@ -123,6 +129,194 @@ impl EngineProvider for Provider {
     fn destination(&self) -> Option<PathBuf> {
         None
     }
+}
+
+#[derive(Default)]
+struct DiarizerState {
+    starts: AtomicUsize,
+    presets: Mutex<Vec<DiarizePreset>>,
+    feed_sizes: Mutex<Vec<usize>>,
+    total_samples: AtomicUsize,
+}
+
+struct FakeDiarizer {
+    state: Arc<DiarizerState>,
+}
+
+impl asr::Diarizer for FakeDiarizer {
+    fn start_stream(
+        &mut self,
+        preset: DiarizePreset,
+    ) -> Result<Box<dyn LiveDiarizeStream + '_>, DiarizeError> {
+        self.state.starts.fetch_add(1, Ordering::SeqCst);
+        self.state.presets.lock().unwrap().push(preset);
+        Ok(Box::new(FakeDiarizeStream {
+            state: Arc::clone(&self.state),
+            total_samples: 0,
+        }))
+    }
+}
+
+struct FakeDiarizeStream {
+    state: Arc<DiarizerState>,
+    total_samples: u64,
+}
+
+impl LiveDiarizeStream for FakeDiarizeStream {
+    fn feed(&mut self, pcm: &[f32]) -> Result<Vec<DiarizeTurn>, DiarizeError> {
+        self.total_samples = self.total_samples.saturating_add(pcm.len() as u64);
+        self.state.feed_sizes.lock().unwrap().push(pcm.len());
+        self.state
+            .total_samples
+            .store(self.total_samples as usize, Ordering::SeqCst);
+        Ok(Vec::new())
+    }
+
+    fn flush(&mut self) -> Result<Vec<DiarizeTurn>, DiarizeError> {
+        if self.total_samples == 0 {
+            return Ok(Vec::new());
+        }
+        Ok(vec![DiarizeTurn {
+            range: SampleRange {
+                start: 0,
+                end: self.total_samples,
+            },
+            local_id: 7,
+        }])
+    }
+}
+
+struct DiarizerProvider {
+    inner: Provider,
+    state: Arc<DiarizerState>,
+}
+
+impl EngineProvider for DiarizerProvider {
+    fn artifact_path(
+        &self,
+        artifact: &models::recognition::ArtifactSpec,
+    ) -> Result<PathBuf, String> {
+        self.inner.artifact_path(artifact)
+    }
+
+    fn load_exact(&self, spec: &ExecutionSpec) -> Result<Box<dyn Recognizer>, String> {
+        self.inner.load_exact(spec)
+    }
+
+    fn diarizer_exact(&self, _: &ExecutionSpec) -> Result<Box<dyn asr::Diarizer>, String> {
+        Ok(Box::new(FakeDiarizer {
+            state: Arc::clone(&self.state),
+        }))
+    }
+
+    fn analyzer_exact(
+        &self,
+        spec: &ExecutionSpec,
+    ) -> Result<Box<dyn diarize::SpeakerAnalyzer>, diarize::DiarizeError> {
+        self.inner.analyzer_exact(spec)
+    }
+
+    fn ready(&self, model: &str) -> bool {
+        self.inner.ready(model)
+    }
+
+    fn ready_exact(&self, spec: &ExecutionSpec) -> bool {
+        self.inner.ready_exact(spec)
+    }
+
+    fn load(&self, model: &str) -> Result<Box<dyn Recognizer>, String> {
+        self.inner.load(model)
+    }
+
+    fn default_model(&self) -> String {
+        self.inner.default_model()
+    }
+
+    fn analyzer(&self) -> Result<Box<dyn diarize::SpeakerAnalyzer>, diarize::DiarizeError> {
+        self.inner.analyzer()
+    }
+
+    fn summary_endpoint(&self) -> Result<SummaryEndpoint, EndpointProblem> {
+        self.inner.summary_endpoint()
+    }
+
+    fn summary_prompt(&self, note_type: Option<&str>) -> pipeline::summarize::Prompt {
+        self.inner.summary_prompt(note_type)
+    }
+
+    fn background(&self) -> String {
+        self.inner.background()
+    }
+
+    fn destination(&self) -> Option<PathBuf> {
+        self.inner.destination()
+    }
+}
+
+fn diarizer_provider(state: Arc<DiarizerState>) -> DiarizerProvider {
+    DiarizerProvider {
+        inner: Provider {
+            calls: Arc::new(AtomicUsize::new(0)),
+            loads: Arc::new(AtomicUsize::new(0)),
+            fail_speaker: false,
+            native_tokens: false,
+        },
+        state,
+    }
+}
+
+fn setup_multisegment_nemotron() -> (
+    tempfile::TempDir,
+    pipeline::SharedStore,
+    ExecutionSpec,
+    Vec<session_core::Segment>,
+) {
+    let temp = tempfile::tempdir().unwrap();
+    let store = common::store();
+    let spec = spec(SpeakerSource::Nemotron);
+    let mut first_audio = Vec::with_capacity(31 * 16_000);
+    let speech = common::speech();
+    while first_audio.len() < 31 * 16_000 {
+        first_audio.extend_from_slice(&speech);
+    }
+    first_audio.truncate(31 * 16_000);
+    let second_audio = speech;
+    let directory = temp.path().join("route");
+    let second_offset_ms = 21 * 60 * 1_000;
+    {
+        let mut store = store.lock().unwrap();
+        store.create_session("route", common::at(0), None).unwrap();
+        store
+            .set_asr_model("route", &spec.config.asr_model)
+            .unwrap();
+        let first = common::write_segment(&directory, 0, 0, 16_000, &first_audio, false);
+        let second = common::write_segment(
+            &directory,
+            1,
+            second_offset_ms,
+            16_000,
+            &second_audio,
+            false,
+        );
+        store.put_segment("route", &first).unwrap();
+        store.put_segment("route", &second).unwrap();
+        store
+            .set_recognition_snapshot("route", &serde_json::to_value(&spec).unwrap())
+            .unwrap();
+    }
+    common::stop_session(&store, "route", 22 * 60);
+    let segments = store.lock().unwrap().segments("route").unwrap();
+    pipeline::assemble::run(&store, "route", &directory, &segments, None, &Unattended).unwrap();
+    pipeline::recognition::durable::prepare(&store, "route", &directory, &segments, &spec).unwrap();
+    checkpoint::put(
+        &store,
+        "route",
+        Stage::Transcribe,
+        session_core::recognition::GENERATION_KEY,
+        &"speaker-analysis",
+    )
+    .unwrap();
+    (temp, store, spec, segments)
 }
 fn spec(source: SpeakerSource) -> ExecutionSpec {
     resolve(&RecognitionConfig {
@@ -1593,12 +1787,7 @@ fn resumed_silent_tail_preserves_saved_words_without_model_inference() {
 }
 
 #[test]
-fn combined_nemo_resume_preserves_saved_prefix_and_completed_new_live_epoch() {
-    completed_nemo_resume(false);
-}
-
-#[test]
-fn separate_nemo_resume_repeated_diarize_keeps_one_copy_of_saved_turns() {
+fn separate_transcribe_resume_repeated_diarize_keeps_one_copy_of_saved_turns() {
     completed_nemo_resume(true);
 }
 
@@ -1752,7 +1941,8 @@ fn completed_nemo_resume(separate: bool) {
     );
     config.snapshot = Some(case.spec.clone());
     pipeline::live::archive::save_proof(&case.store, &config, &archive).unwrap();
-    // The provider has no real helper. Recomputing old or completed new audio fails.
+    // The final diarizer replaces the preview for the appended audio.
+    let mut expected_speakers = None;
     for _ in 0..2 {
         if separate {
             let mut seen = Vec::new();
@@ -1769,15 +1959,14 @@ fn completed_nemo_resume(separate: bool) {
                 &mut |_| {},
             )
             .unwrap();
-            // The saved prefix and the saved epoch count before new input,
-            // and the persistence is active work below 100 (U3).
-            assert_eq!(
-                seen,
-                vec![pipeline::progress::SpeakerWork {
-                    percent: Some(99),
-                    measuring: false
-                }]
+            // The saved prefix counts before active audio. Each chunk reports
+            // measured progress, and no report reaches 100 before completion.
+            assert!(seen.iter().any(|work| work.measuring));
+            assert!(
+                seen.iter()
+                    .all(|work| work.percent.is_none_or(|percent| percent < 100))
             );
+            assert_eq!(seen.last().and_then(|work| work.percent), Some(99));
         }
         pipeline::recognition::execute(
             &case.store,
@@ -1803,12 +1992,27 @@ fn completed_nemo_resume(separate: bool) {
                     .any(|row| row.range.start >= range.start && row.text == "Hello there"),
                 "each separate speaker pass must keep the appended ASR text"
             );
-            let mut expected = case.original.speakers.clone();
-            expected.push(new_turn.clone());
             assert_eq!(
-                result.speakers, expected,
-                "Diarize retry duplicated or changed saved turns"
+                result.speakers.len(),
+                case.original.speakers.len() + 1,
+                "Diarize retry duplicated a saved turn"
             );
+            assert_eq!(
+                &result.speakers[..case.original.speakers.len()],
+                case.original.speakers.as_slice()
+            );
+            let final_turn = result.speakers.last().unwrap();
+            assert_eq!(final_turn.speaker.scope.epoch, 0);
+            assert_eq!(final_turn.speaker.input_start_sample, 0);
+            assert_eq!(final_turn.speaker.local_id, 7);
+            if let Some(expected) = &expected_speakers {
+                assert_eq!(
+                    &result.speakers, expected,
+                    "Diarize retry changed saved turns"
+                );
+            } else {
+                expected_speakers = Some(result.speakers.clone());
+            }
         } else {
             assert_eq!(result.rows.last(), Some(&row));
             assert_eq!(result.rows.len(), case.original.rows.len() + 1);
@@ -2367,4 +2571,183 @@ fn a_retry_without_a_failure_record_recognizes_the_audio_again() {
         provider.0.loads.load(Ordering::SeqCst) > loads,
         "the retry must send the audio to the model again"
     );
+}
+
+#[test]
+fn nemotron_stream_uses_one_scope_across_segments_beyond_twenty_minutes() {
+    let (temp, store, spec, segments) = setup_multisegment_nemotron();
+    let state = Arc::new(DiarizerState::default());
+    let provider = diarizer_provider(Arc::clone(&state));
+    let mut progress = Vec::new();
+
+    pipeline::recognition::execute_with_speakers(
+        &store,
+        "route",
+        &temp.path().join("route"),
+        &segments,
+        &spec,
+        &provider,
+        Stage::Diarize,
+        &Unattended,
+        &mut |work| progress.push(work),
+        &mut |_| {},
+    )
+    .unwrap();
+
+    assert_eq!(state.starts.load(Ordering::SeqCst), 1);
+    assert_eq!(*state.presets.lock().unwrap(), [DiarizePreset::Offline]);
+    let feed_sizes = state.feed_sizes.lock().unwrap().clone();
+    assert!(feed_sizes.len() >= 3);
+    assert_eq!(feed_sizes[0], 30 * 16_000);
+    assert!(feed_sizes.iter().all(|size| *size <= 30 * 16_000));
+    assert!(progress.iter().any(|work| work.measuring));
+
+    pipeline::recognition::execute(
+        &store,
+        "route",
+        &temp.path().join("route"),
+        &segments,
+        &spec,
+        &provider,
+        Stage::Transcribe,
+        &Unattended,
+        &mut |_| {},
+    )
+    .unwrap();
+    let result = pipeline::recognition::saved_result(&store, "route")
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        result.route,
+        pipeline::recognition::Route::SeparateTranscribe
+    );
+    assert_eq!(result.speakers.len(), 2);
+    assert!(!result.rows.is_empty());
+    let speaker = result.rows[0].speaker.as_ref().unwrap();
+    assert_eq!(speaker.scope.epoch, 0);
+    assert_eq!(speaker.input_start_sample, 0);
+    assert_eq!(speaker.local_id, 7);
+    assert!(
+        result
+            .rows
+            .iter()
+            .all(|row| row.speaker.as_ref() == Some(speaker)),
+        "every joined row uses the same speaker key"
+    );
+    assert!(
+        result
+            .speakers
+            .iter()
+            .all(|turn| turn.speaker == *speaker && turn.finality == Finality::Final)
+    );
+}
+
+struct CancelAfterFirstChunk(Arc<DiarizerState>);
+
+impl pipeline::Control for CancelAfterFirstChunk {
+    fn proceed(&self) -> Result<(), pipeline::StageError> {
+        if !self.0.feed_sizes.lock().unwrap().is_empty() {
+            return Err(pipeline::StageError::Cancelled);
+        }
+        Ok(())
+    }
+}
+
+struct PauseAfterFirstChunk {
+    state: Arc<DiarizerState>,
+    sender: Mutex<Option<mpsc::Sender<()>>>,
+    resumed: (Mutex<bool>, Condvar),
+    paused: AtomicBool,
+}
+
+impl PauseAfterFirstChunk {
+    fn resume(&self) {
+        *self.resumed.0.lock().unwrap() = true;
+        self.resumed.1.notify_all();
+    }
+}
+
+impl pipeline::Control for PauseAfterFirstChunk {
+    fn proceed(&self) -> Result<(), pipeline::StageError> {
+        if self.state.feed_sizes.lock().unwrap().len() == 1
+            && !self.paused.swap(true, Ordering::SeqCst)
+        {
+            self.sender
+                .lock()
+                .unwrap()
+                .take()
+                .unwrap()
+                .send(())
+                .unwrap();
+            let mut resumed = self.resumed.0.lock().unwrap();
+            while !*resumed {
+                resumed = self.resumed.1.wait(resumed).unwrap();
+            }
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn cancel_and_pause_between_diarization_chunks_are_clean() {
+    let (temp, store, spec, segments) = setup_multisegment_nemotron();
+    let directory = temp.path().join("route");
+    let cancel_state = Arc::new(DiarizerState::default());
+    let cancel_provider = diarizer_provider(Arc::clone(&cancel_state));
+    let canceled = pipeline::recognition::execute_with_speakers(
+        &store,
+        "route",
+        &directory,
+        &segments,
+        &spec,
+        &cancel_provider,
+        Stage::Diarize,
+        &CancelAfterFirstChunk(Arc::clone(&cancel_state)),
+        &mut |_| {},
+        &mut |_| {},
+    );
+    assert!(matches!(canceled, Err(pipeline::StageError::Cancelled)));
+    assert_eq!(cancel_state.feed_sizes.lock().unwrap().len(), 1);
+    assert!(
+        !checkpoint::is_complete(&store, "route", Stage::Diarize, segments.len()).unwrap(),
+        "a canceled stage is not complete"
+    );
+
+    let pause_state = Arc::new(DiarizerState::default());
+    let provider = diarizer_provider(Arc::clone(&pause_state));
+    let (sender, receiver) = mpsc::channel();
+    let pause = Arc::new(PauseAfterFirstChunk {
+        state: Arc::clone(&pause_state),
+        sender: Mutex::new(Some(sender)),
+        resumed: (Mutex::new(false), Condvar::new()),
+        paused: AtomicBool::new(false),
+    });
+    let worker_store = Arc::clone(&store);
+    let worker_pause = Arc::clone(&pause);
+    let worker_directory = directory.clone();
+    let worker_segments = segments.clone();
+    let worker_spec = spec.clone();
+    let worker = std::thread::spawn(move || {
+        pipeline::recognition::execute_with_speakers(
+            &worker_store,
+            "route",
+            &worker_directory,
+            &worker_segments,
+            &worker_spec,
+            &provider,
+            Stage::Diarize,
+            worker_pause.as_ref(),
+            &mut |_| {},
+            &mut |_| {},
+        )
+    });
+    let paused = receiver
+        .recv_timeout(std::time::Duration::from_secs(10))
+        .is_ok();
+    pause.resume();
+    let result = worker.join().unwrap();
+    assert!(paused, "the worker reached the paused state between chunks");
+    assert!(result.is_ok(), "the stage resumes without a failure");
+    assert!(pause_state.feed_sizes.lock().unwrap().len() >= 3);
+    assert!(checkpoint::is_complete(&store, "route", Stage::Diarize, segments.len()).unwrap());
 }

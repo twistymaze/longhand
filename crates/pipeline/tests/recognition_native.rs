@@ -1,9 +1,7 @@
 //! Opt-in inference through the production route stages. Keep audio and output
 //! outside the repository. This test prints counts, never transcript text.
 mod common;
-use models::recognition::{
-    ArtifactSpec, AsrRuntime, ExecutionSpec, RecognitionConfig, SpeakerSource, resolve_for_runtime,
-};
+use models::recognition::{ArtifactSpec, ExecutionSpec, RecognitionConfig, SpeakerSource, resolve};
 use pipeline::{EndpointProblem, EngineProvider, SummaryEndpoint};
 use std::{collections::BTreeMap, path::PathBuf};
 
@@ -88,19 +86,11 @@ fn production_route_recording_excerpt() {
         "nemotron" => SpeakerSource::Nemotron,
         _ => panic!("unknown speaker source"),
     };
-    let runtime = if std::env::var("LONGHAND_ROUTE_RUNTIME").as_deref() == Ok("nemo") {
-        AsrRuntime::Nemo
-    } else {
-        AsrRuntime::Transcribe
-    };
-    let spec = resolve_for_runtime(
-        &RecognitionConfig {
-            asr_model: model,
-            speaker_source: speaker,
-            ..Default::default()
-        },
-        runtime,
-    )
+    let spec = resolve(&RecognitionConfig {
+        asr_model: model,
+        speaker_source: speaker,
+        ..Default::default()
+    })
     .unwrap();
     let mapping: serde_json::Value = serde_json::from_slice(
         &std::fs::read(std::env::var("LONGHAND_ROUTE_PATHS").expect("LONGHAND_ROUTE_PATHS"))
@@ -333,13 +323,7 @@ fn paced_durable_capture_runs_native_recognition_before_stop() {
         "nemotron" => SpeakerSource::Nemotron,
         _ => panic!("live test requires separate NeMo speakers"),
     };
-    let runtime = if std::env::var("LONGHAND_ROUTE_RUNTIME").as_deref() == Ok("nemo") {
-        AsrRuntime::Nemo
-    } else {
-        AsrRuntime::Transcribe
-    };
-    let live_text = runtime == AsrRuntime::Nemo
-        && std::env::var("LONGHAND_LIVE_TEXT").as_deref() != Ok("false");
+    let live_text = std::env::var("LONGHAND_LIVE_TEXT").as_deref() != Ok("false");
     let live_speakers = std::env::var("LONGHAND_LIVE_SPEAKERS").as_deref() != Ok("false");
     let timing = |enabled| {
         if enabled {
@@ -348,16 +332,13 @@ fn paced_durable_capture_runs_native_recognition_before_stop() {
             models::recognition::ProcessingMode::AfterStop
         }
     };
-    let spec = resolve_for_runtime(
-        &RecognitionConfig {
-            asr_model: std::env::var("LONGHAND_ROUTE_MODEL").unwrap(),
-            speaker_source: speaker,
-            processing_mode: timing(live_text),
-            speaker_processing_mode: timing(live_speakers),
-            ..Default::default()
-        },
-        runtime,
-    )
+    let spec = resolve(&RecognitionConfig {
+        asr_model: std::env::var("LONGHAND_ROUTE_MODEL").unwrap(),
+        speaker_source: speaker,
+        processing_mode: timing(live_text),
+        speaker_processing_mode: timing(live_speakers),
+        ..Default::default()
+    })
     .unwrap();
     let mapping: serde_json::Value = serde_json::from_slice(
         &std::fs::read(std::env::var("LONGHAND_ROUTE_PATHS").unwrap()).unwrap(),
