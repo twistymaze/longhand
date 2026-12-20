@@ -252,7 +252,7 @@ async fn progress_gives_the_current_part_total_after_a_halving() {
 }
 
 #[tokio::test]
-async fn a_writer_at_the_tool_call_limit_runs_again_with_no_tools() {
+async fn a_writer_answers_excess_calls_in_a_batch_without_running_them() {
     let limits = Limits {
         tool_calls: 1,
         ..Limits::default()
@@ -276,7 +276,9 @@ async fn a_writer_at_the_tool_call_limit_runs_again_with_no_tools() {
     assert_eq!(result.summary.as_deref(), Some("The summary."));
     let turns = model.turns();
     assert_eq!(turns.len(), 3);
-    assert!(turns[2].tools.is_empty(), "the second try has no tools");
+    assert!(turns[2].tools.is_empty());
+    assert_eq!(result.totals.tool_calls, 1);
+    assert!(tool_results(&turns[2])[1].contains("Not run"));
 }
 
 #[tokio::test]
@@ -841,4 +843,64 @@ async fn missing_audit_ranges_with_no_findings_need_no_reviser() {
         assert!(detail.contains("1-5"));
         assert_eq!(detail.contains("6-8"), both);
     }
+}
+
+#[tokio::test]
+async fn writer_closes_with_both_results_and_only_restarts_if_cut_off() {
+    for cut in [false, true] {
+        let mut replies = vec![
+            Ok(reply(vec![text("- [00:00:01] budget talk")], 10, 5)),
+            Ok(reply(vec![call("c1", "get_note", json!({}))], 10, 5)),
+            Ok(reply(vec![call("c2", "get_note", json!({}))], 10, 5)),
+        ];
+        if cut {
+            replies.push(Err(SummarizeError::ReplyCutOff));
+        }
+        replies.push(Ok(reply(vec![text("Answer")], 10, 5)));
+        let model = Script::new(replies);
+        let source = Fixed::notes("evidence");
+        let tools = ToolSet::new(vec![&source]).unwrap();
+        let r = pass(
+            &model,
+            Limits {
+                tool_calls: 2,
+                ..Limits::default()
+            },
+        )
+        .timeline(&tools, 8, 400)
+        .await
+        .result;
+        let turns = model.turns();
+        assert_eq!(r.summary.as_deref(), Some("Answer"));
+        assert_eq!(r.totals.tool_calls, 2);
+        assert_eq!(turns.len(), 4 + usize::from(cut));
+        assert!(turns[3].tools.is_empty());
+        assert_eq!(tool_results(&turns[3]).len(), 2);
+        assert!(format!("{:?}", turns[3].prompt).contains("summary now"));
+        if cut {
+            assert!(turns[4].tools.is_empty() && turns[4].history.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn cancellation_during_an_audit_stops_before_revision() {
+    struct Stopped(Script);
+    impl Model for Stopped {
+        fn cancelled(&self) -> bool {
+            !self.0.turns().is_empty()
+        }
+        fn turn<'a>(
+            &'a self,
+            label: &'a Label,
+            turn: &'a AgentTurn,
+        ) -> BoxFuture<'a, Result<AgentReply, SummarizeError>> {
+            self.0.turn(label, turn)
+        }
+    }
+    let model = Stopped(Script::new(vec![Ok(reply(vec![text("change A")], 10, 2))]));
+    pass(&model, Limits::default())
+        .review("Draft", 8, 400)
+        .await;
+    assert_eq!(model.0.kinds(), vec![RequestKind::Audit]);
 }

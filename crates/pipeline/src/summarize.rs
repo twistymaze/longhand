@@ -657,6 +657,8 @@ pub fn produce(
 pub struct PipelineOptions {
     #[serde(default)]
     pub review: summary_agent::passes::Review,
+    #[serde(default)]
+    pub writer_tool_limit: Option<usize>,
 }
 
 /// A summary with the usage of the run that made it.
@@ -825,6 +827,9 @@ pub fn produce_measured(
         background: prompt.background.clone(),
         text: prompt.text.clone(),
         limits: Limits {
+            tool_calls: options
+                .writer_tool_limit
+                .unwrap_or_else(|| Limits::default().tool_calls),
             context_tokens: u64::from(limit),
             output_max: budget.output_max,
             num_ctx: budget.num_ctx,

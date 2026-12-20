@@ -481,6 +481,8 @@ impl Agent<'_> {
         // This run's own tool calls. The totals also count the calls of the
         // runs that a tool call started.
         let mut own_calls = 0;
+        let writer = self.label.kind == summarize::client::RequestKind::Writer && !names.is_empty();
+        let mut closing = false;
         loop {
             let step = match run.next_step() {
                 Ok(step) => step,
@@ -499,9 +501,18 @@ impl Agent<'_> {
                         max_tokens: 0,
                         num_ctx: self.limits.num_ctx,
                     };
+                    closing = writer && own_calls >= self.limits.tool_calls;
+                    if closing {
+                        turn.tools.clear();
+                        turn.history.push(turn.prompt);
+                        turn.prompt = Message::user(
+                            "Write the summary now with the information you have. Do not call tools.",
+                        );
+                    }
                     let mut raw = estimate(&turn);
                     let mut next = (raw as f64 * driver.ratio) as u64;
-                    if self.history == HistoryPolicy::Compact
+                    if !closing
+                        && self.history == HistoryPolicy::Compact
                         && next + reserve > self.limits.context_tokens
                     {
                         match self
@@ -541,7 +552,12 @@ impl Agent<'_> {
                             driver.turns.push(record);
                             let detail =
                                 format!("{error} (reply allowance {} tokens)", turn.max_tokens);
-                            return driver.end(outcome_of(&error), None, Some(detail));
+                            let outcome = if closing && !self.model.cancelled() {
+                                Outcome::ToolCallLimit
+                            } else {
+                                outcome_of(&error)
+                            };
+                            return driver.end(outcome, None, Some(detail));
                         }
                     };
                     driver.count(&mut record, &reply);
@@ -575,6 +591,13 @@ impl Agent<'_> {
                     }
                 }
                 AgentRunStep::CallTools { calls } => {
+                    if closing {
+                        return driver.end(
+                            Outcome::MalformedCalls,
+                            None,
+                            Some("the closing reply requested a tool".into()),
+                        );
+                    }
                     let mut answers = Vec::new();
                     let (mut executed, mut malformed) = (false, false);
                     // The results of one turn arrive in one message, which
@@ -586,6 +609,12 @@ impl Agent<'_> {
                         match call {
                             PendingToolCall::Execute(call) => {
                                 if own_calls >= self.limits.tool_calls {
+                                    if writer {
+                                        answers.push(call.answer(ToolResult::success(
+                                            ToolOutput::text("Not run: tool call limit reached."),
+                                        )));
+                                        continue;
+                                    }
                                     let detail = format!(
                                         "the run reached its limit of {} tool calls",
                                         self.limits.tool_calls

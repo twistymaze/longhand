@@ -134,20 +134,24 @@ async fn a_second_run_with_the_same_inputs_sends_no_request_for_completed_turns(
     let mock = answering("a timeline").await;
     let store = note_store();
     let client = client(&mock.base);
-    let turns = [first_turn("part one"), first_turn("part two")];
+    let mut closing = turn_after_a_call(&["first", "last"]);
+    closing.tools.clear();
+    closing.history.push(closing.prompt);
+    closing.prompt = Message::user("Write the summary now.");
+    let turns = [first_turn("part one"), first_turn("part two"), closing];
     let first_run = Turns::new(&store, NOTE, &client, &Unattended);
     let mut replies = Vec::new();
     for turn in &turns {
         replies.push(first_run.turn(&label(), turn).await.unwrap());
     }
-    assert_eq!(sent(&mock), 2);
+    assert_eq!(sent(&mock), turns.len());
 
     let second_run = Turns::new(&store, NOTE, &client, &Unattended);
     for (turn, reply) in turns.iter().zip(&replies) {
         let again = second_run.turn(&label(), turn).await.unwrap();
         assert_eq!(again.response.text(), reply.response.text());
     }
-    assert_eq!(sent(&mock), 2, "the saved replies are used again");
+    assert_eq!(sent(&mock), turns.len(), "the saved replies are used again");
 }
 
 #[tokio::test]
