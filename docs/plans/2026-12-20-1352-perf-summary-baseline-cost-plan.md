@@ -104,8 +104,8 @@ This plan covers the lower cost baseline. The list below is the current understa
 
 - Transcripts of the test audio go to the models under test through the maintainer's LiteLLM instance, and to the two judge models through OpenRouter, as the lab does today.
 - The lab today compares agent shapes with the app's pipeline as the baseline. This plan needs the lab to run a changed pipeline against the pipeline as it is today. The AMI audio is CC BY 4.0, and the maintainer approved the tabletop recordings for tests.
-- The agent's VM can run Longhand's recognition on the test audio. Not verified.
-- Provider-side input caching through LiteLLM for Haiku 5.5 reports cached tokens. Not verified.
+- The agent's VM runs Longhand's recognition on the test audio. Verified on 2026-12-20 with `crates/pipeline/tests/end_to_end.rs`, `parakeet-unified-en-0.6b-q80` and the pyannote weights on a 23-second AMI clip. That test deletes its note, so a tool that keeps the notes in a storage folder is necessary for R2.
+- LiteLLM reports cached input tokens for Haiku 5.5. Verified on 2026-12-20 with a 20,000-token prompt: a request with an Anthropic cache marker wrote the cache, and the same request read all of it. Requests with no marker cached nothing, so R11 needs explicit markers for Anthropic models. Both kinds of request took about 1 second, so cached input lowers cost and not time.
 - Lab judges and the noise measure work as in `docs/plans/2026-11-20-1211-chore-summary-agent-foundation-plan.md`.
 
 ### Outstanding Questions
@@ -113,6 +113,7 @@ This plan covers the lower cost baseline. The list below is the current understa
 **Deferred to Planning**
 
 - How the lab runs a changed pipeline against the pipeline as it is today (R3, R4).
+- The tool that makes the test notes from audio and keeps them (R2).
 - Which signal decides that the review "pays" for a note (R7), from the baseline data.
 - How many runs for each note make the interval of R4 narrow enough to reject a real loss on a set of about 7 notes.
 - Whether the lab already records elapsed time and cost for each step, or only for each run (R1).
