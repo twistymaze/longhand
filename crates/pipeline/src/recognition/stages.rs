@@ -82,6 +82,7 @@ fn normalize_snapshot(
         })
     {
         config.speaker_source = SpeakerSource::Pyannote;
+        config.speaker_processing_mode = models::recognition::ProcessingMode::AfterStop;
     }
     models::recognition::resolve(&config).map_err(|error| failed(error.to_string()))
 }

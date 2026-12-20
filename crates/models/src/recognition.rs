@@ -174,10 +174,6 @@ fn validate_count(count: Option<SpeakerCount>, limit: Option<u32>) -> Result<(),
 }
 /// Select the tested runtime without changing the user's model family or timing.
 pub fn resolve(config: &RecognitionConfig) -> Result<ExecutionSpec, ResolveError> {
-    resolve_transcribe(config)
-}
-
-fn resolve_transcribe(config: &RecognitionConfig) -> Result<ExecutionSpec, ResolveError> {
     let asr = crate::CATALOG
         .iter()
         .find(|m| m.id == config.asr_model)

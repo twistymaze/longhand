@@ -392,6 +392,7 @@ fn a_legacy_sortformer_count_above_eight_uses_pyannote() {
     )
     .unwrap();
     value["config"]["speaker_source"] = "sortformer".into();
+    value["config"]["speaker_processing_mode"] = "during_recording".into();
     value["config"]["speaker_count"] = serde_json::json!({"kind": "exact", "count": 9});
 
     let mut store = session_core::Store::open_in_memory().unwrap();

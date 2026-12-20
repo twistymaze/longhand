@@ -884,10 +884,13 @@ mod tests {
     }
 
     fn whisper_selected() -> Settings {
-        using(model_choice(WHISPER))
+        using(RecognitionChoice {
+            speaker_source: models::recognition::SpeakerSource::Pyannote,
+            ..model_choice(WHISPER)
+        })
     }
 
-    /// Whisper with Nemotron is in use, and Parakeet TDT v3 with Nemotron is
+    /// Whisper with pyannote is in use, and Parakeet TDT v3 with Nemotron is
     /// chosen.
     fn tdt_with_nemotron_chosen() -> Settings {
         let mut settings = whisper_selected();
@@ -1442,12 +1445,17 @@ mod tests {
 
     #[test]
     fn a_supporting_model_outside_every_kept_bundle_goes() {
-        // Whisper with Nemotron does not use Pyannote weights.
+        // Simulate an artifact outside the current catalog.
         let settings = whisper_selected();
-        let statuses = statuses_with(&settings, &[WHISPER, "pyannote-segmentation-3.0"]);
+        let mut statuses = statuses_with(&settings, &[WHISPER, SEGMENTATION]);
+        statuses
+            .iter_mut()
+            .find(|s| s.id == SEGMENTATION)
+            .unwrap()
+            .id = "retired-weight".into();
         assert_eq!(
             unneeded_supporting_models(&statuses, &settings),
-            ["pyannote-segmentation-3.0"]
+            ["retired-weight"]
         );
     }
 

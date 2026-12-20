@@ -1327,7 +1327,7 @@ mod tests {
 
         let written = file_of(folder.path());
         assert_eq!(written["asr_model"], "parakeet-tdt-0.6b-v3-q80");
-        assert_eq!(written["speaker_source"], "sortformer");
+        assert_eq!(written["speaker_source"], "nemotron");
         assert_eq!(written["live_transcript"], false);
         assert_eq!(written["active_summary_prompt"], "b1");
         assert_eq!(prompt_files(folder.path()), ["Standup.md"]);

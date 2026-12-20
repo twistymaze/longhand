@@ -806,7 +806,7 @@ fn transcribe_again_reads_the_speaker_count_that_another_computer_wrote() {
     assert_eq!(b.state("n1"), SessionState::Saved);
     assert_eq!(
         b.record("n1").unwrap().speaker_count,
-        Some(session_core::SpeakerCount::Exact(6))
+        Some(session_core::SpeakerCount::Exact(9))
     );
     assert!(b.store.lock().unwrap().queue().unwrap().is_empty());
 }

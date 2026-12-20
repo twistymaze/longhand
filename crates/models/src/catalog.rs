@@ -95,14 +95,16 @@ pub fn model(id: &str) -> Option<&'static CatalogModel> {
 /// already has a stored model keeps it.
 pub const DEFAULT_ASR_MODEL: &str = "parakeet-unified-en-0.6b-q80";
 
-/// The default recognition model and Nemotron diarization model.
+/// Notes without a recognition snapshot use the legacy ONNX analyzer.
 pub fn required_for(asr_model: &str) -> Vec<&'static CatalogModel> {
     CATALOG
         .iter()
         .filter(|m| match m.kind {
             ModelKind::Asr => m.id == asr_model,
-            ModelKind::Segmentation => m.id == "nemotron-3-diarization-q80",
-            ModelKind::Embedding => false,
+            ModelKind::Segmentation | ModelKind::Embedding => matches!(
+                m.id.as_str(),
+                "pyannote-segmentation-3.0" | "wespeaker-voxceleb-resnet34-lm"
+            ),
         })
         .collect()
 }
@@ -268,7 +270,7 @@ mod tests {
     }
 
     #[test]
-    fn default_model_needs_transcription_and_nemotron_files() {
+    fn legacy_processing_needs_three_files() {
         assert_eq!(DEFAULT_ASR_MODEL, "parakeet-unified-en-0.6b-q80");
         let mut ids: Vec<_> = required_for(DEFAULT_ASR_MODEL)
             .iter()
@@ -277,17 +279,21 @@ mod tests {
         ids.sort_unstable();
         assert_eq!(
             ids,
-            ["nemotron-3-diarization-q80", "parakeet-unified-en-0.6b-q80"]
+            [
+                "parakeet-unified-en-0.6b-q80",
+                "pyannote-segmentation-3.0",
+                "wespeaker-voxceleb-resnet34-lm",
+            ]
         );
     }
 
     #[test]
-    fn unknown_model_needs_only_the_default_diarization_model() {
+    fn unknown_model_needs_only_the_diarization_weights() {
         let kinds: Vec<_> = required_for("no-such-model")
             .iter()
             .map(|m| m.kind)
             .collect();
-        assert_eq!(kinds.len(), 1);
+        assert_eq!(kinds.len(), 2);
         assert!(!kinds.contains(&ModelKind::Asr));
     }
 }
