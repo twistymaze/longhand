@@ -498,14 +498,10 @@ fn drain(
             first = false;
         }
         // A switch back to stereo can make the previous gain too high.
-        // Check again within two 20 ms frames while the gain is active.
+        // Check both directions every two 20 ms frames.
         if now >= next_route_check && !objects.is_empty() {
             t.compensate = crate::tap_mix::needs_gain(output_channels(&objects));
-            next_route_check = if t.compensate {
-                now + Duration::from_millis(40)
-            } else {
-                next_check
-            };
+            next_route_check = now + Duration::from_millis(40);
         }
         t.drain_ring(available, &mut rate, |frame| send(frame, &mut closed));
     }
