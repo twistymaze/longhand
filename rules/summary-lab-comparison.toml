@@ -7,3 +7,8 @@ enforced_by = "cargo test -p summary-lab --test run versus_baselines_pairs"
 apply = "rules/negatives/summary-lab-comparison.patch"
 run = "cargo test -p summary-lab --test run versus_baselines_pairs"
 expect = "panicked at crates/summary-lab/tests/run.rs"
+
+[[negative]]
+apply = "rules/negatives/summary-lab-agent-path.patch"
+run = "cargo test -p summary-lab --test run versus_puts"
+expect = "No such file or directory"

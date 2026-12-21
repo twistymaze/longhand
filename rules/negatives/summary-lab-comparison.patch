@@ -7,7 +7,7 @@ index 7cab522..a5742a0 100644
          .collect::<Result<Vec<_>, String>>()?;
      let requests = requests(spec, &lab.out)?;
 -    let scores = folder.join(match spec.compare {
--        Compare::Agents => "agents",
+-        Compare::Agents => "", // Keep existing agent scores at the original path.
 -        Compare::Baselines => "baselines",
 -        Compare::Halves => "halves",
 -    });

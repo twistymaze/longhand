@@ -778,10 +778,7 @@ async fn versus_puts_each_run_in_one_request_and_reports_the_differences() {
     };
     let text = summary_lab::versus::versus(&spec, &lab).await.unwrap();
     // 3 samples with 1 judge for each note.
-    let dir = setup
-        .out
-        .path()
-        .join("vs/agents/note-budget-review/test_model-a");
+    let dir = setup.out.path().join("vs/note-budget-review/test_model-a");
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
     let judged: JudgeFile =
         serde_json::from_str(&fs::read_to_string(dir.join("judge-judge_a-1.json")).unwrap())

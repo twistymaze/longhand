@@ -315,7 +315,7 @@ pub(crate) async fn compare_runs(spec: &Spec, lab: &Lab<'_>) -> Result<(String, 
         .collect::<Result<Vec<_>, String>>()?;
     let requests = requests(spec, &lab.out)?;
     let scores = folder.join(match spec.compare {
-        Compare::Agents => "agents",
+        Compare::Agents => "", // Keep existing agent scores at the original path.
         Compare::Baselines => "baselines",
         Compare::Halves => "halves",
     });
