@@ -51,7 +51,6 @@ fn pass_of<'a>(
     manual_notes: &str,
 ) -> Pass<'a> {
     Pass {
-        adaptive_parts: false,
         shared_layout: false,
         model,
         note: MemoryNoteSource::new(
@@ -781,15 +780,6 @@ async fn merged_review_applies_only_unique_edits_without_a_reviser() {
         assert_eq!(model.turns().len(), 1);
         assert!(format!("{:?}", model.turns()[0].prompt).contains("draft"));
     }
-    let model = Script::new(vec![]);
-    assert_eq!(
-        pass(&model, Limits::default())
-            .review_with("X", 8, 400, Review::None)
-            .await
-            .summary
-            .as_deref(),
-        Some("X")
-    );
 }
 
 #[tokio::test]
@@ -905,65 +895,4 @@ async fn cancellation_during_an_audit_stops_before_revision() {
         .review("Draft", 8, 400)
         .await;
     assert_eq!(model.0.kinds(), vec![RequestKind::Audit]);
-}
-
-#[tokio::test]
-async fn only_the_first_parts_usage_changes_later_ranges() {
-    async fn ranges(enabled: bool, input: Option<u64>, fail: bool, count: usize) -> Vec<String> {
-        let mut first = reply(vec![text("first")], 1, 5);
-        first.response.usage.input_tokens = input;
-        let mut replies = vec![Ok(first)];
-        if fail {
-            replies.push(Err(summarize::SummarizeError::ContextExceeded));
-        }
-        replies.extend((0..count + 1).map(|_| Ok(reply(vec![text("answer")], 100, 5))));
-        let model = Script::new(replies);
-        let limits = Limits {
-            context_tokens: 6000,
-            reply_tokens: Some(1000),
-            ..Limits::default()
-        };
-        let mut p = pass_of(&model, limits, long_transcript(count - 2), "budget first");
-        p.adaptive_parts = enabled;
-        let result = p
-            .timeline(&ToolSet::empty(), count, count * 600)
-            .await
-            .result;
-        assert_eq!(result.summary.as_deref(), Some("answer"));
-        model
-            .turns()
-            .iter()
-            .zip(model.kinds())
-            .filter(|(_, k)| *k == RequestKind::Timeline)
-            .map(|(t, _)| {
-                let prompt = format!("{:?}", t.prompt);
-                let range = prompt
-                    .split_once("lines=\\\"")
-                    .unwrap()
-                    .1
-                    .split_once("\\\"")
-                    .unwrap()
-                    .0;
-                let (a, b) = range.split_once('-').unwrap();
-                for line in 3..=count {
-                    assert_eq!(
-                        prompt.contains(&format!("Line {}.", line - 2)),
-                        (a.parse::<usize>().unwrap()..=b.parse().unwrap()).contains(&line)
-                    );
-                }
-                range.to_string()
-            })
-            .collect()
-    }
-    let fixed = ranges(false, Some(100), false, 14).await;
-    assert_eq!(ranges(true, None, false, 14).await, fixed);
-    assert_eq!(ranges(true, Some(100), false, 4).await, ["1-4"]);
-    let larger = ranges(true, Some(100), false, 14).await;
-    assert_eq!(larger, ["1-5", "5-14"]);
-    assert!(larger.len() < fixed.len());
-    assert!(ranges(true, Some(2000), false, 14).await.len() > fixed.len());
-    assert_eq!(
-        ranges(true, Some(100), true, 14).await,
-        ["1-5", "5-14", "5-9", "9-13", "13-14"]
-    );
 }

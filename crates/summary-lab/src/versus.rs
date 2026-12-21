@@ -279,6 +279,19 @@ fn requests(spec: &Spec, out: &Path) -> Result<Vec<Request>, String> {
 /// `report.md` to `<out>/<name>/`. A judge file that has scores is not
 /// made again.
 pub async fn versus(spec: &Spec, lab: &Lab<'_>) -> Result<String, String> {
+    Ok(compare_runs(spec, lab).await?.0)
+}
+
+#[derive(Debug)]
+pub(crate) struct Metric {
+    pub pairs: usize,
+    pub difference: f64,
+    pub half_width: f64,
+}
+
+pub(crate) type Metrics = BTreeMap<(String, String, String, &'static str), Metric>;
+
+pub(crate) async fn compare_runs(spec: &Spec, lab: &Lab<'_>) -> Result<(String, Metrics), String> {
     match (spec.compare, spec.runs.len()) {
         (Compare::Halves, 1) => {}
         (Compare::Halves, _) => return Err("the halves need one run".into()),
@@ -288,7 +301,7 @@ pub async fn versus(spec: &Spec, lab: &Lab<'_>) -> Result<String, String> {
     let folder = lab.out.join(&spec.name);
     let routing = OpenRouterRouting {
         deny_data_collection: true,
-        zero_retention: false,
+        zero_retention: manifests(spec, &lab.out)?.iter().any(|m| m.config.zdr),
     };
     let judges = spec
         .judges
@@ -346,10 +359,10 @@ pub async fn versus(spec: &Spec, lab: &Lab<'_>) -> Result<String, String> {
     if let Some(error) = results.into_iter().find_map(Result::err) {
         return Err(error);
     }
-    let report = report(spec, &lab.out, &requests, &folder)?;
+    let (report, metrics) = report(spec, &lab.out, &requests, &folder)?;
     std::fs::write(folder.join("report.md"), &report)
         .map_err(|e| format!("cannot write the report: {e}"))?;
-    Ok(report)
+    Ok((report, metrics))
 }
 
 /// The values of one run and model.
@@ -413,7 +426,13 @@ fn wins(diffs: &[f64]) -> (usize, usize, usize) {
     (win, diffs.len() - win - loss, loss)
 }
 
-fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Result<String, String> {
+fn report(
+    spec: &Spec,
+    out: &Path,
+    requests: &[Request],
+    folder: &Path,
+) -> Result<(String, Metrics), String> {
+    let mut metrics = Metrics::new();
     let reference = reference(spec);
     let mut cells: BTreeMap<(String, String), Cell> = BTreeMap::new();
     for request in requests {
@@ -603,7 +622,20 @@ fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Resul
                 let seed = spec.seed ^ ((source.len() as u64) << 7);
                 let interval = bootstrap(&values, seed).map_or_else(
                     || "- | -".to_string(),
-                    |(lo, hi)| format!("{lo:.3} to {hi:.3} | {:.3}", (hi - lo) / 2.0),
+                    |(lo, hi)| {
+                        let half_width = (hi - lo) / 2.0;
+                        if let Some(difference) = mean(&values) {
+                            metrics.insert(
+                                (model.clone(), source.clone(), judge.clone(), *metric),
+                                Metric {
+                                    pairs,
+                                    difference,
+                                    half_width,
+                                },
+                            );
+                        }
+                        format!("{lo:.3} to {hi:.3} | {half_width:.3}")
+                    },
                 );
                 out_text.push_str(&format!(
                     "| {judge} | {metric} | {pairs} | {} | {interval} |\n",
@@ -612,5 +644,5 @@ fn report(spec: &Spec, out: &Path, requests: &[Request], folder: &Path) -> Resul
             }
         }
     }
-    Ok(out_text)
+    Ok((out_text, metrics))
 }

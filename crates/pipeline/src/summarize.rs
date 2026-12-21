@@ -325,7 +325,14 @@ pub fn measure_title_request(
     control: &dyn Control,
     queued: Duration,
 ) -> Result<(Result<String, String>, StepUsage), StageError> {
-    measure_title_with_cache(note_id, endpoint, request, control, queued, false)
+    measure_title_with_cache(
+        note_id,
+        endpoint,
+        request,
+        control,
+        queued,
+        PipelineOptions::default().cache_markers,
+    )
 }
 
 pub fn measure_title_with_cache(
@@ -671,19 +678,24 @@ pub fn produce(
 /// The options of a pipeline run. The default is the pipeline of the app.
 /// The lab sets an option to measure a change to the pipeline before the
 /// change becomes the default.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct PipelineOptions {
-    #[serde(default)]
     pub review: summary_agent::passes::Review,
-    #[serde(default)]
     pub writer_tool_limit: Option<usize>,
-    #[serde(default)]
     pub cache_markers: bool,
-    #[serde(default)]
     pub shared_layout: bool,
-    #[serde(default)]
-    pub adaptive_parts: bool,
+}
+
+impl Default for PipelineOptions {
+    fn default() -> Self {
+        Self {
+            review: summary_agent::passes::Review::Merged,
+            writer_tool_limit: Some(8),
+            cache_markers: true,
+            shared_layout: true,
+        }
+    }
 }
 
 /// A summary with the usage of the run that made it.
@@ -841,7 +853,6 @@ pub fn produce_measured(
         (*steps.borrow_mut())(step, done, total);
     };
     let pass = Pass {
-        adaptive_parts: options.adaptive_parts,
         shared_layout: options.shared_layout,
         model: &turns,
         note: MemoryNoteSource::new(

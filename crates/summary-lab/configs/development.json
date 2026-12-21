@@ -1,0 +1,10 @@
+{
+  "name": "development",
+  "storage": "/path/to/Longhand",
+  "notes": { "ids": ["replace-with-development-note-ids"] },
+  "models": [{
+    "model": "litellm:claude-haiku-5-5",
+    "prices": { "input": 0.10, "output": 0.50, "cached_input": 0.01, "cache_write": 0.125 }
+  }],
+  "judges": ["anthropic/claude-opus-5.5", "openai/gpt-6.2-sol"]
+}

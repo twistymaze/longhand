@@ -56,7 +56,7 @@ pub const BASELINES: &str = "baselines";
 /// The summary method of the baselines, in each reuse key. Change it when
 /// the app's summary method changes, so that no run uses a baseline from
 /// another method.
-pub const BASELINE_METHOD: &str = "pipeline";
+pub const BASELINE_METHOD: &str = "pipeline-direct-edits";
 
 /// How a run starts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1013,7 +1013,6 @@ async fn agent_run(
         shape => shape,
     };
     let pass = Pass {
-        adaptive_parts: false,
         shared_layout: false,
         model: client,
         note: MemoryNoteSource::new(

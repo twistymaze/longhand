@@ -34,7 +34,7 @@
 //! `versus` judges the summaries of runs in the same requests. With
 //! `--baselines`, the summaries are the baselines of each run, which
 //! compares the app's pipeline with two sets of pipeline options. With
-//! `--halves`, they are the two halves of the baselines of one run.
+//! `--baselines --split`, they are the two halves of the baselines of one run.
 //!
 //! `notes` makes a note in a storage folder from each audio file, with the
 //! recognition of the app and no summary. The storage folder must be
@@ -62,6 +62,7 @@ const USAGE: &str = "usage:
   summary-lab check-hosts [--model <id>]... [--models <file>] [--tries 3] [--zdr]
   summary-lab tool <name> <json> --root <storage folder> [--max-chars 20000]
   summary-lab run --config <file> [--resume | --dry-run] [--out .context/summary-lab]
+  summary-lab verify --config <file> [--resume | --dry-run] [--out .context/summary-lab]
   summary-lab report <run> [--out .context/summary-lab]
   summary-lab compare <run> <run>... [--out .context/summary-lab]
   summary-lab cross --name <name> --reference <run>/<model folder>... \\
@@ -78,7 +79,8 @@ async fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("check-hosts") => check_hosts(&args[1..]).await,
         Some("tool") => tool(&args[1..]),
-        Some("run") => run_command(&args[1..]).await,
+        Some("run") => run_command(&args[1..], false).await,
+        Some("verify") => run_command(&args[1..], true).await,
         Some("report") => report_command(&args[1..], false),
         Some("compare") => report_command(&args[1..], true),
         Some("cross") => cross_command(&args[1..]).await,
@@ -341,7 +343,7 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-async fn run_command(args: &[String]) -> Result<(), String> {
+async fn run_command(args: &[String], verify: bool) -> Result<(), String> {
     let mut config = None;
     let mut mode = Mode::New;
     let mut out = PathBuf::from(DEFAULT_OUT);
@@ -364,6 +366,9 @@ async fn run_command(args: &[String]) -> Result<(), String> {
         resolve: &resolve,
         log: &log,
     };
+    if verify {
+        return summary_lab::verify::verify(config, mode, &lab).await;
+    }
     let summary = run(&config, mode, &lab).await?;
     if mode == Mode::DryRun {
         return Ok(());

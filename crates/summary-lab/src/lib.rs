@@ -10,4 +10,5 @@ pub mod report;
 pub mod run;
 pub mod run_config;
 pub mod snapshot;
+pub mod verify;
 pub mod versus;

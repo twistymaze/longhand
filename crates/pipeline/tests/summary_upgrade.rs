@@ -121,11 +121,11 @@ fn user_text(body: &str) -> String {
 
 fn turn_of(body: &str) -> Turn {
     let text = user_text(body);
-    if text.contains("<findings>") {
+    if text.contains("</findings>") {
         Turn::Revise
-    } else if text.contains("<draft>") {
+    } else if text.contains("</draft>") {
         Turn::Audit
-    } else if text.contains("<timeline>") {
+    } else if text.contains("</timeline>") {
         Turn::Writer
     } else {
         Turn::Timeline
@@ -236,14 +236,13 @@ async fn an_auditor_failure_keeps_the_draft_and_the_summary_completes() {
     );
 }
 
-/// Covers R3, KTD12: a reviser edit changes the saved summary, and the
+/// Covers R3, KTD12: an auditor edit changes the saved summary, and the
 /// title request is made from the revised summary, not from the draft.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_reviser_edit_gives_the_saved_summary_and_the_title_request() {
+async fn an_auditor_edit_gives_the_saved_summary_and_the_title_request() {
     let (store, folder) = note();
     let mock = serve(|body| match turn_of(body) {
-        Turn::Audit => ok("missed [00:00:09] Sam owns the release notes."),
-        Turn::Revise => {
+        Turn::Audit => {
             ok(r#"{"edits": [{"find": "The draft summary.", "replace": "The revised summary."}]}"#)
         }
         turn => ok(normal(turn)),
@@ -258,10 +257,7 @@ async fn a_reviser_edit_gives_the_saved_summary_and_the_title_request() {
     .await
     .unwrap();
     assert_eq!(summary.body, "The revised summary.");
-    assert_eq!(
-        turns(&mock),
-        [Turn::Timeline, Turn::Writer, Turn::Audit, Turn::Revise]
-    );
+    assert_eq!(turns(&mock), [Turn::Timeline, Turn::Writer, Turn::Audit]);
     let request = pipeline::summarize::pending_title_request(&store, NOTE)
         .unwrap()
         .expect("a title request");
@@ -379,9 +375,7 @@ async fn a_cancel_during_the_review_publishes_nothing() {
         let turn = turn_of(body);
         if turn == Turn::Audit {
             cancel.0.store(true, Ordering::SeqCst);
-            // A finding, so that a run that missed the cancel would send
-            // the reviser.
-            return ok("missed: the date of the launch.");
+            return ok(r#"{"edits":[{"find":"draft","replace":"corrected"}]}"#);
         }
         ok(normal(turn))
     })
@@ -602,28 +596,20 @@ async fn nothing_transcribed_sends_no_request() {
 async fn a_measured_run_reports_each_step_and_a_second_run_reports_replayed_turns() {
     let (store, folder) = note();
     let mock = serve(|body| match turn_of(body) {
-        Turn::Audit => counted("missed [00:00:09] Sam owns the release notes"),
+        Turn::Audit => counted("NONE"),
         turn => counted(normal(turn)),
     })
     .await;
     let first = measured(&store, folder.path(), endpoint(&mock.base)).await;
     assert_eq!(first.summary.body, "The draft summary.");
-    let order = [Turn::Timeline, Turn::Writer, Turn::Audit, Turn::Revise];
+    let order = [Turn::Timeline, Turn::Writer, Turn::Audit];
     assert_eq!(turns(&mock), order);
     let steps: Vec<(&str, usize)> = first
         .steps
         .iter()
         .map(|s| (s.step.as_str(), s.requests))
         .collect();
-    assert_eq!(
-        steps,
-        [
-            ("timeline", 1),
-            ("writer", 1),
-            ("auditors", 1),
-            ("reviser", 1)
-        ]
-    );
+    assert_eq!(steps, [("timeline", 1), ("writer", 1), ("auditors", 1),]);
     assert!(
         first
             .steps
@@ -635,7 +621,7 @@ async fn a_measured_run_reports_each_step_and_a_second_run_reports_replayed_turn
     let second = measured(&store, folder.path(), endpoint(&mock.base)).await;
     assert_eq!(second.summary.body, first.summary.body);
     assert_eq!(turns(&mock), order);
-    assert_eq!(second.replayed, 4);
+    assert_eq!(second.replayed, 3);
 }
 
 /// The title request of a run reports its usage as the step "title".

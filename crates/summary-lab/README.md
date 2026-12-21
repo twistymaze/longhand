@@ -60,6 +60,18 @@ cargo run -p summary-lab -- versus --name <name> --run <reference run> --run <ru
 cargo run -p summary-lab -- versus --name <name> --run <run> --baselines --split
 ```
 
+## Check a change on development notes
+
+Copy `configs/development.json` to `.context/development.json` in the repository root. In the copy, set `storage` to the absolute path of the storage folder and `notes.ids` to the selected note IDs. Do not commit the copy. The example sends the notes to Haiku through LiteLLM and to both judges through OpenRouter. Check the prices before the run.
+
+```sh
+cargo run --release -p summary-lab -- verify --config .context/development.json
+```
+
+`verify` runs the previous pipeline (separate revision, no cache markers, original prompts and tool limit) and the app defaults four times each per note. It compares the first two previous samples with the last two to measure noise, then compares each new sample with the corresponding previous sample. The check fails if a mean score falls by more than half the width of its 90% noise interval, or if a request fails or a score is missing.
+
+Use `--dry-run` to check the selection without sending requests. Keep the notes unchanged until both runs finish. Use `--resume` after an interruption, or change `name` for a fresh comparison. Keep the reports under `.context/summary-lab/verify-<name>/` private.
+
 ## Notes from test audio
 
 The `notes` command makes notes that are not private, so that a lab run does not need the notes of a person:

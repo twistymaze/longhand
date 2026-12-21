@@ -157,6 +157,16 @@ fn a_run_configuration_takes_pipeline_options_and_no_agent_runs() {
 }
 
 #[test]
+fn the_app_keeps_review_and_fixed_part_sizes() {
+    assert!(run_config(serde_json::json!({"review":"none"})).is_err());
+    assert!(run_config(serde_json::json!({"adaptive_parts":true})).is_err());
+    let options = run_config(serde_json::json!({})).unwrap().pipeline;
+    assert_eq!(options.review, summary_agent::passes::Review::Merged);
+    assert_eq!(options.writer_tool_limit, Some(8));
+    assert!(options.cache_markers && options.shared_layout);
+}
+
+#[test]
 fn none_runs_only_the_baselines() {
     let config = summary_lab::run_config::RunConfig::parse(
         r#"{"name":"none","storage":"/notes","notes":{"list":{}},"models":["x"],"shape":"none"}"#,

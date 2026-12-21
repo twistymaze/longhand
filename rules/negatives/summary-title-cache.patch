@@ -1,0 +1,13 @@
+diff --git a/crates/summarize/src/client.rs b/crates/summarize/src/client.rs
+index 1ac76e6..5b250d3 100644
+--- a/crates/summarize/src/client.rs
++++ b/crates/summarize/src/client.rs
+@@ -1170,7 +1170,7 @@ impl Client {
+             && label.kind == RequestKind::Title
+             && !self.title_tools.is_empty()
+         {
+-            rig.tools(self.title_tools.clone())
++            rig.tools(Vec::new())
+                 .tool_choice(rig_core::completion::message::ToolChoice::None)
+         } else {
+             rig

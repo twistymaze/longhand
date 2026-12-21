@@ -1196,7 +1196,10 @@ pub fn audit<'a>(
     }
     .audit(draft, false)
 }
-const AUDIT_EDITS: &str = "Check every statement, especially names, numbers, owners, decisions and uncertain claims. Ignore style and length. Correct only errors the transcript shows. Respect the manual notes. Add only important omissions. Keep the draft's format. Reply directly with a JSON object, no explanation:\n{\"edits\":[{\"find\":\"exact, unique text from the draft\",\"replace\":\"corrected text\"}]}\nUse short, non-overlapping spans copied exactly, including punctuation. To delete, replace with empty text. To insert, repeat the matched text and append the addition. If no correction is needed, reply NONE.";
+
+const AUDIT_EDITS: &str = r#"Check in one pass. Keep reasoning brief: focus on discrepancies, not a recap of correct facts. Check names, numbers, attribution, decisions and important omissions. Respect manual notes. Ignore style. Reply NONE or only this JSON:
+{"edits":[{"find":"short exact unique draft text","replace":"corrected text"}]}
+Use non-overlapping matches. Delete with an empty replacement. Insert by repeating the match and appending the addition."#;
 
 const EDIT_RULE: &str = "The <draft> block is a summary of the session. The \
 <findings> block lists errors that checkers found when they compared the draft with \

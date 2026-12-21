@@ -114,11 +114,11 @@ fn pipeline_turn(request: &Value) -> Option<Turn> {
         return None;
     }
     let text = user_text(request);
-    if text.contains("<findings>") {
+    if text.contains("</findings>") {
         Some(Turn::Revise)
-    } else if text.contains("<draft>") {
+    } else if text.contains("</draft>") {
         Some(Turn::Audit)
-    } else if text.contains("<timeline>") {
+    } else if text.contains("</timeline>") {
         Some(Turn::Writer)
     } else if text.contains("First write a <people> block") {
         Some(Turn::Timeline)
@@ -815,6 +815,47 @@ fn pipeline_only(setup: &Setup, name: &str, baselines: usize) -> RunConfig {
     config.runs = 0;
     config.baselines = baselines;
     config
+}
+
+#[tokio::test]
+async fn verify_compares_four_fresh_samples_and_resumes_without_new_requests() {
+    let setup = setup().await;
+    let mut config = config(&setup, "verify");
+    config.notes.ids.retain(|id| USED.contains(&id.as_str()));
+    config.judges = vec!["judge/a".into()];
+    let resolve = |model: &str| {
+        Ok(Endpoint {
+            provider: Provider::OpenRouter,
+            base_url: setup.mock.base.clone(),
+            model: model.to_string(),
+            credential: Some(KEY.to_string()),
+        })
+    };
+    let lab = Lab {
+        out: setup.out.path().to_path_buf(),
+        resolve: &resolve,
+        log: &|_| {},
+    };
+    summary_lab::verify::verify(config.clone(), Mode::New, &lab)
+        .await
+        .unwrap();
+    let count = || setup.mock.seen.lock().unwrap().len();
+    let sent = count();
+    let timelines = setup
+        .mock
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.method == "POST")
+        .filter_map(|s| pipeline_turn(&s.json()))
+        .filter(|t| *t == Turn::Timeline)
+        .count();
+    assert_eq!(timelines, 8 * USED.len());
+    summary_lab::verify::verify(config, Mode::Resume, &lab)
+        .await
+        .unwrap();
+    assert_eq!(count(), sent);
 }
 
 /// `versus` on the runs `runs` with one scripted judge.
