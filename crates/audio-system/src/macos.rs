@@ -229,6 +229,30 @@ fn app_objects(apps: &AppSet) -> Vec<u32> {
     )
 }
 
+/// Use the output scope. The global scope can return an empty device list
+/// while the process plays. The tap has already mixed all selected apps,
+/// so we cannot correct different routes separately.
+fn output_channels(objects: &[u32]) -> Option<u32> {
+    let addr = ca::PropSelector::PROCESS_DEVICES.addr(ca::PropScope::OUTPUT, ca::PropElement::MAIN);
+    let mut output = None;
+    for &id in objects {
+        let process = ca::Process(ca::Obj(id));
+        if !process.is_running_output().ok()? {
+            continue;
+        }
+        let devices = process.prop_vec::<ca::Device>(&addr).ok()?;
+        let [device] = devices.as_slice() else {
+            return None;
+        };
+        if output.is_some_and(|previous| previous != *device) {
+            return None;
+        }
+        output = Some(*device);
+    }
+    let config = output?.output_stream_cfg().ok()?;
+    Some(config.buffers().iter().map(|b| b.number_channels).sum())
+}
+
 /// A started tap: the process tap, its private aggregate device, and the
 /// ring that the IO proc fills.
 struct Tap {
@@ -238,11 +262,26 @@ struct Tap {
     _ctx: Box<Ctx>,
     tap: ca::TapGuard,
     consumer: rtrb::Consumer<f32>,
+    compensate: bool,
     /// The rate that the tap reported when it was created.
     rate: u32,
 }
 
 impl Tap {
+    fn drain_ring(&mut self, count: usize, rate: &mut RateFollower, mut send: impl FnMut(&[f32])) {
+        if count > 0
+            && let Ok(mut chunk) = self.consumer.read_chunk(count)
+        {
+            let (a, b) = chunk.as_mut_slices();
+            if self.compensate {
+                crate::tap_mix::restore_stereo(a, b);
+            }
+            rate.push(a, &mut send);
+            rate.push(b, send);
+            chunk.commit_all();
+        }
+    }
+
     fn start(desc: arc::R<ca::TapDesc>, dropped: &Arc<AtomicU64>) -> Result<Self, Error> {
         let tap = desc
             .create_process_tap()
@@ -274,6 +313,7 @@ impl Tap {
             _ctx: ctx,
             tap,
             consumer,
+            compensate: false,
             rate,
         })
     }
@@ -351,6 +391,7 @@ fn drain(
     let mut rate = RateFollower::new(in_rate, out_rate, chunk_size);
     let mut objects: Vec<u32> = Vec::new();
     let mut next_check = Instant::now();
+    let mut next_route_check = next_check;
     let mut first = true;
     let mut last_dropped = 0;
     let mut closed = false;
@@ -362,14 +403,7 @@ fn drain(
     // Send the audio that is in the ring and in the resampler.
     let flush = |tap: &mut Tap, rate: &mut RateFollower, closed: &mut bool| {
         let left = tap.consumer.slots();
-        if left > 0
-            && let Ok(chunk) = tap.consumer.read_chunk(left)
-        {
-            let (a, b) = chunk.as_slices();
-            rate.push(a, |frame| send(frame, closed));
-            rate.push(b, |frame| send(frame, closed));
-            chunk.commit_all();
-        }
+        tap.drain_ring(left, rate, |frame| send(frame, closed));
         rate.finish(|frame| send(frame, closed));
     };
 
@@ -441,6 +475,7 @@ fn drain(
                         objects.clear();
                     }
                 }
+                next_route_check = now;
             }
             let total = dropped.load(Ordering::Relaxed);
             if total != last_dropped {
@@ -462,13 +497,13 @@ fn drain(
             log::info!("first system audio callback at {} Hz", rate.in_hz());
             first = false;
         }
-        let Ok(chunk) = t.consumer.read_chunk(available) else {
-            continue;
-        };
-        let (a, b) = chunk.as_slices();
-        rate.push(a, |frame| send(frame, &mut closed));
-        rate.push(b, |frame| send(frame, &mut closed));
-        chunk.commit_all();
+        // A switch back to stereo can make the previous gain too high.
+        // Check both directions every two 20 ms frames.
+        if now >= next_route_check && !objects.is_empty() {
+            t.compensate = crate::tap_mix::needs_gain(output_channels(&objects));
+            next_route_check = now + Duration::from_millis(40);
+        }
+        t.drain_ring(available, &mut rate, |frame| send(frame, &mut closed));
     }
 }
 
