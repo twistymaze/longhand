@@ -778,7 +778,10 @@ async fn versus_puts_each_run_in_one_request_and_reports_the_differences() {
     };
     let text = summary_lab::versus::versus(&spec, &lab).await.unwrap();
     // 3 samples with 1 judge for each note.
-    let dir = setup.out.path().join("vs/note-budget-review/test_model-a");
+    let dir = setup
+        .out
+        .path()
+        .join("vs/agents/note-budget-review/test_model-a");
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 3);
     let judged: JudgeFile =
         serde_json::from_str(&fs::read_to_string(dir.join("judge-judge_a-1.json")).unwrap())
@@ -990,7 +993,7 @@ async fn versus_halves_puts_two_baselines_of_one_run_in_each_request() {
     let dir = setup
         .out
         .path()
-        .join("vs-four/note-budget-review/test_model-a");
+        .join("vs-four/halves/note-budget-review/test_model-a");
     // 2 pairs with 1 judge for each note.
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
     let judged: JudgeFile =
@@ -1041,7 +1044,7 @@ async fn versus_baselines_pairs_the_baselines_of_two_runs_and_refuses_other_note
     let dir = setup
         .out
         .path()
-        .join("vs-today-changed/note-budget-review/test_model-a");
+        .join("vs-today-changed/baselines/note-budget-review/test_model-a");
     let judged: JudgeFile =
         serde_json::from_str(&fs::read_to_string(dir.join("judge-judge_a-2.json")).unwrap())
             .unwrap();

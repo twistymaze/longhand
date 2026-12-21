@@ -314,10 +314,15 @@ pub(crate) async fn compare_runs(spec: &Spec, lab: &Lab<'_>) -> Result<(String, 
         })
         .collect::<Result<Vec<_>, String>>()?;
     let requests = requests(spec, &lab.out)?;
+    let scores = folder.join(match spec.compare {
+        Compare::Agents => "agents",
+        Compare::Baselines => "baselines",
+        Compare::Halves => "halves",
+    });
     let mut jobs = Vec::new();
     for request in &requests {
         for (judge, client) in &judges {
-            let path = request.path(&folder, judge);
+            let path = request.path(&scores, judge);
             if !read_json::<JudgeFile>(&path).is_ok_and(|f| f.scores.is_some()) {
                 jobs.push((request, judge, client, path));
             }
@@ -359,7 +364,7 @@ pub(crate) async fn compare_runs(spec: &Spec, lab: &Lab<'_>) -> Result<(String, 
     if let Some(error) = results.into_iter().find_map(Result::err) {
         return Err(error);
     }
-    let (report, metrics) = report(spec, &lab.out, &requests, &folder)?;
+    let (report, metrics) = report(spec, &lab.out, &requests, &scores)?;
     std::fs::write(folder.join("report.md"), &report)
         .map_err(|e| format!("cannot write the report: {e}"))?;
     Ok((report, metrics))
