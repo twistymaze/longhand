@@ -48,6 +48,24 @@ async fn a_storage_folder_in_a_repository_is_refused_and_nothing_is_written() {
 }
 
 #[tokio::test]
+async fn making_notes_leaves_an_existing_work_folder_alone() {
+    let models = models(&[ASR_FILE, SEGMENTATION_FILE, EMBEDDING_FILE]);
+    let parent = tempfile::tempdir().unwrap();
+    let work = parent
+        .path()
+        .join(format!(".summary-lab-notes-{}", std::process::id()));
+    fs::create_dir(&work).unwrap();
+    let marker = work.join("keep");
+    fs::write(&marker, b"existing work").unwrap();
+    let mut input = spec(parent.path().join("notes"), models.path().into());
+    let bad_audio = parent.path().join("invalid.wav");
+    fs::write(&bad_audio, b"not audio").unwrap();
+    input.audio = vec![bad_audio];
+    assert!(notes::make(&input, &mut |_| {}).await.is_err());
+    assert!(marker.is_file());
+}
+
+#[tokio::test]
 async fn a_missing_model_file_is_named_and_no_note_is_written() {
     let models = models(&[ASR_FILE, SEGMENTATION_FILE]);
     let parent = tempfile::tempdir().unwrap();

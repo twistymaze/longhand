@@ -1,0 +1,9 @@
+family = "summary-lab-work-folder"
+rule = "Remove the work folder only if this notes command created it."
+state = "enforced"
+enforced_by = "cargo test -p summary-lab --test notes making_notes_leaves"
+
+[[negative]]
+apply = "rules/negatives/summary-lab-work-folder.patch"
+run = "cargo test -p summary-lab --test notes making_notes_leaves"
+expect = "assertion failed: marker.is_file()"
