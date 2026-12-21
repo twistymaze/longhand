@@ -1,0 +1,13 @@
+diff --git a/scripts/codeql-languages.test.ts b/scripts/codeql-languages.test.ts
+index fa1c700..b92b7c2 100644
+--- a/scripts/codeql-languages.test.ts
++++ b/scripts/codeql-languages.test.ts
+@@ -4,7 +4,7 @@ import { test } from "node:test";
+
+ // GitHub manages default setup outside this repository. A PR can reuse
+ // the base database even when a fresh scan has no files to extract.
+-const configured = ["actions", "javascript-typescript", "python", "rust"];
++const configured = ["actions", "c-cpp", "javascript-typescript", "python", "rust"];
+
+ test("the tracked sources match the expected CodeQL languages", () => {
+   const files = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0");
