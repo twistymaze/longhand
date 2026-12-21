@@ -18,7 +18,7 @@ Use a signed build (the macOS blueprint's `developer-id-local` instructions) and
 - **Import:** import an audio file in the app. Check the note, its transcript and its speaker turns. The app downloads its models from Hugging Face.
 - **Microphone:** the VM has no microphone. Install a virtual input: `brew install blackhole-2ch`, then `sudo killall -9 coreaudiod` (`launchctl kickstart` fails because of SIP). Select `BlackHole 2ch` in Longhand, start a recording, and play a file into the input with `afplay -t <seconds> <file>`. Grant the macOS microphone prompt with computer use. Check the live and the final transcript.
 - **GPU:** the VM GPU (Apple Paravirtual, Apple5) has no SIMD-group matrix multiply, so transcribe-cpp does not use Metal and recognition runs on the CPU. Compare accuracy (for example DER), not speed.
-- **Not possible on the VM:** real microphones, Bluetooth devices and device changes, Teams and App Audio capture of a real meeting, GPU speed. Give these tests to the user for the Mac Studio, or to a Windows session for Windows.
+- **Not possible on the VM:** real microphones, Bluetooth devices and device changes, Teams and App Audio capture of a real meeting, GPU speed. For Mac Studio tests, [prepare a notarized ZIP and give the user the session-specific `scp` command](../../docs/development-workflow.md#manual-tests). Use a Windows session for Windows tests.
 
 ## Test audio
 

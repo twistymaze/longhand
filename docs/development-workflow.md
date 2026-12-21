@@ -4,7 +4,9 @@ Read the applicable section before manual tests, validation, pushes, or cleanup.
 
 ## Manual tests
 
-At a manual test step, make a signed macOS build immediately:
+Build on the Devin macOS VM. The maintainer pulls the build from that session to the Mac Studio. No merge or release is necessary.
+
+At a manual test step, make a signed macOS build immediately. Use the macOS blueprint's `developer-id-local` instructions for signing:
 
 ```sh
 npm run tauri -- build --bundles app
@@ -12,26 +14,47 @@ npm run tauri -- build --bundles app
 
 Build only the macOS bundle unless the user asks for Windows test steps in that session.
 
-When the user reports an app defect from testing, build a signed non-notarized bundle (without `APPLE_API_*` variables) and wait for the user to verify the fix before committing or pushing.
+When the user reports a defect, build the fix and wait for the user to verify it before committing or pushing. Use the same transfer steps for each retest. Only tests run on the build Mac can skip notarization.
 
 Test microphone and Keychain behaviour from this bundle. An unsigned `tauri dev` binary attributes microphone requests to the launching terminal.
 
 This bundle gets no updates. To test the updater, build with `LONGHAND_RELEASE=1` ([Manual test of the updater](solutions/workflow-issues/manual-test-of-the-updater-needs-a-release-flag-build.md)).
 
-Give both ways to run the build, using the exact checkout path:
+### On the Devin VM
 
-- On this Mac: `open <checkout>/target/release/bundle/macos/Longhand.app`.
-- On a remote Mac: zip the bundle with `ditto -c -k --norsrc --noextattr --keepParent`. Without `--norsrc --noextattr`, the zip keeps extended attributes as `._*` files inside the bundle. `unzip` writes them as real files, which breaks the signature, and macOS then says that the app is damaged. Provide the `scp`, unzip, `spctl` and `open` steps for that build, and the cleanup step. Start the steps with the cleanup step too: an old build in the folder makes the unzip fail. A remote Mac needs a notarized build or Gatekeeper stops the app. Explain this requirement and notarize when the user tests remotely.
+For a VM test, give the exact worktree path: `open <checkout>/target/release/bundle/macos/Longhand.app`.
 
-Never put a test build in `/Applications`. The app there is the installed release, and it gets updates. Unzip a test build into its own folder, such as `~/Downloads/longhand-test/`, and open it from there. Quit the installed release first: the test build has the same bundle ID, so the installed release can receive the launch instead. The test build uses the same app data as the installed release.
-
-After the test, quit the test build and delete its folder:
+For a Mac Studio test, notarize the signed app with Apple and staple the ticket before making the final ZIP. Gatekeeper checks the app on the other Mac. From the worktree root:
 
 ```sh
-rm -rf ~/Downloads/longhand-test
+app=target/release/bundle/macos/Longhand.app
+mkdir -p "$HOME/attachments" &&
+xcrun stapler validate "$app" &&
+codesign --verify --deep --strict "$app" &&
+ditto -c -k --norsrc --noextattr --keepParent "$app" "$HOME/attachments/Longhand-test.zip"
 ```
 
-A local build is not a release build, so it gets no updates. The release in `/Applications` keeps its updates.
+Keep both `--norsrc` and `--noextattr`. Otherwise `unzip` can create `._*` files inside the app and break its signature.
+
+### On the Mac Studio
+
+Give the maintainer a ready-to-run block. Replace `devin-<id>` with the full ID of the session that holds the ZIP and use the actual absolute ZIP path. Use [Devin SSH](https://docs.devin.ai/cli/ssh) with `scp`, not a browser download. Start with a fresh folder so old files cannot affect a retest.
+
+Quit the installed release first. Both apps have the same bundle ID, so the installed release can receive the launch instead. They share app data. Leave the installed release in `/Applications` and run the test app from Downloads.
+
+```sh
+test_dir=$(mktemp -d "$HOME/Downloads/longhand-test.XXXXXX") &&
+scp 'devin-<id>@ssh.devin.ai:/Users/devin/attachments/Longhand-test.zip' "$test_dir/" &&
+unzip -q "$test_dir/Longhand-test.zip" -d "$test_dir" &&
+spctl -a -vv -t exec "$test_dir/Longhand.app" &&
+open "$test_dir/Longhand.app"
+```
+
+Expect `source=Notarized Developer ID`. If verification fails, stop and check the build. After the test, quit the test app and move its folder to the Trash in the same Terminal session:
+
+```sh
+mv "${test_dir:?}" "$HOME/.Trash/"
+```
 
 ### Windows
 
