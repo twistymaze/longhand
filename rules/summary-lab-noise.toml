@@ -6,4 +6,4 @@ enforced_by = "cargo test -p summary-lab --test run verify_compares"
 [[negative]]
 apply = "rules/negatives/summary-lab-noise.patch"
 run = "cargo test -p summary-lab --test run verify_compares"
-expect = "verify_compares_four_fresh_samples_and_resumes_without_new_requests panicked"
+expect = "panicked at crates/summary-lab/tests/run.rs"
