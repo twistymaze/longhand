@@ -20,6 +20,8 @@ mod convert;
 mod follow;
 #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
 mod rate;
+#[cfg(any(target_os = "macos", test))]
+mod tap_mix;
 
 pub mod apps;
 #[cfg(target_os = "macos")]

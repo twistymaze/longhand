@@ -1,0 +1,9 @@
+--- a/crates/audio-system/src/tap_mix.rs
++++ b/crates/audio-system/src/tap_mix.rs
+@@ -16,5 +16,5 @@
+         .chain(b.iter())
+         .fold(0.0_f32, |peak, s| peak.max(s.abs()));
+-    let gain = 1.5_f32.min(peak.recip());
++    let gain = 1.0_f32.min(peak.recip());
+     for sample in a.iter_mut().chain(b) {
+         *sample *= gain;

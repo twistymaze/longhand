@@ -1,0 +1,9 @@
+family = "tap-mix"
+rule = "Restore the stereo average when Core Audio mixes stereo playback across three output channels."
+state = "enforced"
+enforced_by = "cargo test -p audio-system --lib tap_mix"
+
+[[negative]]
+apply = "rules/negatives/tap-mix.patch"
+run = "cargo test -p audio-system --lib stereo_tone_keeps_its_level"
+expect = "stereo_tone_keeps_its_level_across_output_changes ... FAILED"
