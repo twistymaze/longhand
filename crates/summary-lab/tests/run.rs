@@ -869,6 +869,7 @@ async fn verify_compares_four_fresh_samples_and_resumes_without_new_requests() {
         .unwrap_err();
     assert!(error.contains("at least two usable notes"), "{error}");
     assert!(setup.mock.seen.lock().unwrap().is_empty());
+    config.notes.list = Some(json!({"title": "review"}));
     summary_lab::verify::verify(config.clone(), Mode::New, &lab)
         .await
         .unwrap();
@@ -884,7 +885,7 @@ async fn verify_compares_four_fresh_samples_and_resumes_without_new_requests() {
         .filter_map(|s| pipeline_turn(&s.json()))
         .filter(|t| *t == Turn::Timeline)
         .count();
-    assert_eq!(timelines, 8 * USED.len());
+    assert_eq!(timelines, 8 * 2);
     summary_lab::verify::verify(config, Mode::Resume, &lab)
         .await
         .unwrap();

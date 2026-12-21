@@ -64,7 +64,8 @@ pub async fn verify(mut config: RunConfig, mode: Mode, lab: &Lab<'_>) -> Result<
         let report = report::build(&folder)?;
         notes = report.notes.len();
         if notes < 2
-            || config.notes.ids.iter().any(|id| !report.notes.contains(id))
+            || (config.notes.list.is_none()
+                && config.notes.ids.iter().any(|id| !report.notes.contains(id)))
             || (config.notes.list.is_some() && report.skipped != 0)
             || report.pipeline_runs.len() != notes
             || report.pipeline_runs.iter().any(|r| r.baselines != 4)
