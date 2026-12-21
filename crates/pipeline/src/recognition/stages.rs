@@ -14,6 +14,13 @@ use std::{collections::BTreeMap, path::Path, sync::Mutex};
 
 const DIARIZE_CHUNK_SAMPLES: usize = 30 * 16_000;
 
+pub(crate) fn model_count(count: Option<session_core::SpeakerCount>) -> Option<SpeakerCount> {
+    count.map(|c| match c {
+        session_core::SpeakerCount::Exact(count) => SpeakerCount::Exact { count },
+        session_core::SpeakerCount::Range { min, max } => SpeakerCount::Range { min, max },
+    })
+}
+
 pub fn snapshot(store: &SharedStore, id: &str) -> Result<Option<ExecutionSpec>, StageError> {
     let record = lock(store)
         .session(id)?
@@ -27,10 +34,7 @@ pub fn snapshot(store: &SharedStore, id: &str) -> Result<Option<ExecutionSpec>, 
     let count = if is_pending {
         spec.config.speaker_count
     } else {
-        record.speaker_count.map(|c| match c {
-            session_core::SpeakerCount::Exact(count) => SpeakerCount::Exact { count },
-            session_core::SpeakerCount::Range { min, max } => SpeakerCount::Range { min, max },
-        })
+        model_count(record.speaker_count)
     };
     let spec = normalize_snapshot(&value, spec, count)?;
     TaskGraph::resolve(&spec)?;

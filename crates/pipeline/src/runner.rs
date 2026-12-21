@@ -1275,14 +1275,7 @@ impl Runner {
             let stored_count = if is_pending {
                 None
             } else {
-                record.speaker_count.map(|count| match count {
-                    session_core::SpeakerCount::Exact(count) => {
-                        models::recognition::SpeakerCount::Exact { count }
-                    }
-                    session_core::SpeakerCount::Range { min, max } => {
-                        models::recognition::SpeakerCount::Range { min, max }
-                    }
-                })
+                crate::recognition::model_count(record.speaker_count)
             };
             let ready = if let Some(value) = pending.or(record.recognition_snapshot) {
                 // Claim invalid snapshots so their precise failure is visible.

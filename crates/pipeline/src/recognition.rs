@@ -4,8 +4,8 @@ pub mod durable;
 mod saved_prefix;
 mod stages;
 pub(crate) use stages::execute_prepared;
-pub(crate) use stages::generation;
 pub use stages::{execute, execute_with_speakers, prepare_retry, saved_result, snapshot};
+pub(crate) use stages::{generation, model_count};
 pub use stages::{replacement_spec, stored_spec};
 
 use crate::StageError;

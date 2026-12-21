@@ -1041,6 +1041,16 @@ pub fn session_doc(
         && let Some((reference, header)) = read_artifact_header(&artifact)?
         && doc.transcript_fingerprint.as_ref() == Some(&header.transcript)
     {
+        // Publish the replacement only when it made this transcript.
+        if let Some(old) = &record.recognition_snapshot
+            && let Ok(Some(spec)) = crate::recognition::replacement_spec(
+                old,
+                crate::recognition::model_count(record.speaker_count),
+            )
+            && serde_json::to_value(spec)? == header.snapshot
+        {
+            doc.recognition_snapshot = Some(header.snapshot);
+        }
         doc.recognition_artifact = Some(reference);
         let mut audio = std::collections::BTreeMap::new();
         for segment in segments {

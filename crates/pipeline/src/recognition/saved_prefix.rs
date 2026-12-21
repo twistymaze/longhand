@@ -491,6 +491,23 @@ mod tests {
     }
 
     #[test]
+    fn upgrade_save_publishes_the_replacement_for_resume() {
+        let case = Case::new();
+        let mut record = lock(&case.store).session("s").unwrap().unwrap();
+        let mut old = serde_json::to_value(&case.spec).unwrap();
+        old["config"]["speaker_source"] = "sortformer".into();
+        record.recognition_snapshot = Some(old);
+        let doc = crate::save::session_doc(&record, &case.segments[..1], case.temp.path()).unwrap();
+        assert_eq!(
+            doc.recognition_snapshot,
+            Some(serde_json::to_value(&case.spec).unwrap()),
+            "publish the replacement snapshot"
+        );
+        session_save::note_files::write_doc(case.temp.path(), &doc).unwrap();
+        assert!(case.read().unwrap().is_some());
+    }
+
+    #[test]
     fn saved_prefix_reads_the_old_audio_copy_after_the_home_file_goes() {
         // KTD8 of the audio removal plan: the working location holds the
         // copy of the old audio and its processing file.
