@@ -1,0 +1,13 @@
+diff --git a/crates/pipeline/src/save.rs b/crates/pipeline/src/save.rs
+index 18b3890..e0b4d9e 100644
+--- a/crates/pipeline/src/save.rs
++++ b/crates/pipeline/src/save.rs
+@@ -1049,7 +1049,7 @@ pub fn session_doc(
+             )
+             && serde_json::to_value(spec)? == header.snapshot
+         {
+-            doc.recognition_snapshot = Some(header.snapshot);
++            doc.recognition_snapshot = record.recognition_snapshot.clone();
+         }
+         doc.recognition_artifact = Some(reference);
+         let mut audio = std::collections::BTreeMap::new();
