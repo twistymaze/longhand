@@ -1,9 +1,14 @@
 family = "summary-title-cache"
-rule = "For Claude, send the writer's tool definitions with the title request and disable tool calls. The definitions come before the cache marker."
+rule = "For Claude on compatible chat routes, send the writer's tool definitions with the title request and disable tool calls. The definitions come before the cache marker."
 state = "enforced"
 enforced_by = "cargo test -p summarize --test request_bodies"
 
 [[negative]]
 apply = "rules/negatives/summary-title-cache.patch"
+run = "cargo test -p summarize --test request_bodies writer_and_title"
+expect = "panicked at crates/summarize/tests/request_bodies.rs"
+
+[[negative]]
+apply = "rules/negatives/summary-native-title.patch"
 run = "cargo test -p summarize --test request_bodies writer_and_title"
 expect = "panicked at crates/summarize/tests/request_bodies.rs"

@@ -104,7 +104,7 @@ async fn each_preset_sends_the_same_body_as_before() {
 }
 
 #[tokio::test]
-async fn writer_and_title_mark_the_same_first_user_block_only_for_claude() {
+async fn writer_and_title_share_cache_markers_only_on_compatible_claude_routes() {
     use serde_json::Value;
     for (provider, model, expected) in [
         (Provider::Custom, "claude-haiku-5-5", 1),
@@ -162,7 +162,9 @@ async fn writer_and_title_mark_the_same_first_user_block_only_for_claude() {
             .unwrap();
         let seen = mock.seen.lock().unwrap();
         let mut prefixes = vec![];
-        for request in seen.iter() {
+        let native = provider == Provider::Anthropic;
+        for (index, request) in seen.iter().enumerate() {
+            let expected = if native && index == 1 { 0 } else { expected };
             assert_eq!(request.body.matches("cache_control").count(), expected);
             let body: Value = serde_json::from_str(&request.body).unwrap();
             let user = body["messages"]
@@ -176,10 +178,12 @@ async fn writer_and_title_mark_the_same_first_user_block_only_for_claude() {
             }
             prefixes.push(user.clone());
         }
-        assert_eq!(prefixes[0], prefixes[1]);
+        if !native {
+            assert_eq!(prefixes[0], prefixes[1]);
+        }
         let writer: Value = serde_json::from_str(&seen[0].body).unwrap();
         let title: Value = serde_json::from_str(&seen[1].body).unwrap();
-        if expected == 1 {
+        if expected == 1 && !native {
             assert_eq!(writer["tools"], title["tools"]);
             assert!(title["tool_choice"] == "none" || title["tool_choice"]["type"] == "none");
         } else {

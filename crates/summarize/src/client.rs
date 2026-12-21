@@ -665,6 +665,8 @@ impl Client {
     fn prefix(&self, kind: RequestKind) -> Option<crate::transport::Prefix> {
         use crate::transport::Prefix;
         match kind {
+            // Native Anthropic invalidates message caches when tool choice changes to none.
+            RequestKind::Title if self.endpoint.provider == Provider::Anthropic => None,
             RequestKind::Writer | RequestKind::Title if self.cache_writer => Some(Prefix::Writer),
             RequestKind::Timeline | RequestKind::Audit if self.cache_transcript => {
                 Some(Prefix::Transcript)
@@ -1166,8 +1168,8 @@ impl Client {
             self.preferences(false),
         );
         let label = request.label;
-        let rig = if self.cache_writer
-            && label.kind == RequestKind::Title
+        let rig = if label.kind == RequestKind::Title
+            && self.prefix(label.kind).is_some()
             && !self.title_tools.is_empty()
         {
             rig.tools(self.title_tools.clone())
