@@ -366,6 +366,26 @@ impl ModelsManager {
         self.choice.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn upgrade_artifacts(&self, settings: &Settings) -> Vec<ArtifactSpec> {
+        let config = settings.recognition_config();
+        if !self.is_present(&config.asr_model) {
+            // On a new installation Settings starts the first download.
+            return Vec::new();
+        }
+        models::recognition::resolve(&config)
+            .map(|spec| self.missing_artifacts(&spec))
+            .unwrap_or_default()
+    }
+
+    pub fn download_replacements(self: &Arc<Self>, app: &AppHandle) {
+        let artifacts = self.upgrade_artifacts(&settings::get_settings(app));
+        if !artifacts.is_empty()
+            && let Err(e) = self.start_artifact_downloads(app, &artifacts)
+        {
+            log::error!("could not start replacement model downloads: {e}");
+        }
+    }
+
     /// The files of `spec` that are not on disk.
     fn missing_artifacts(&self, spec: &ExecutionSpec) -> Vec<ArtifactSpec> {
         spec.artifacts
@@ -988,6 +1008,23 @@ mod tests {
         assert_eq!(after.in_use(), settings.chosen_recognition);
         assert!(!after.recognition.differs);
         assert!(settings::shared_patch(&settings, &after).is_empty());
+    }
+
+    #[test]
+    fn upgrade_downloads_repair_an_active_nemotron_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ModelsManager::at(dir.path().into());
+        let settings = using(model_choice(WHISPER));
+        assert!(manager.upgrade_artifacts(&settings).is_empty());
+        let model = models::model(WHISPER).unwrap();
+        std::fs::File::create(dir.path().join(&model.filename))
+            .unwrap()
+            .set_len(model.size_bytes)
+            .unwrap();
+        assert_eq!(
+            ids(&manager.upgrade_artifacts(&settings)),
+            [NEMOTRON_DIARIZATION]
+        );
     }
 
     #[test]

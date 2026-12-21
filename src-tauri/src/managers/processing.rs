@@ -1131,6 +1131,7 @@ impl ProcessingManager {
         // The chosen recognition configuration can differ from the one in
         // use, for example after a change on another computer while this
         // one was off (R18).
+        self.models.download_replacements(&self.app);
         self.models.follow_choice(&self.app);
         let roots = self.roots();
         // Before the folder reconcile: a title that a sync delivered is in
