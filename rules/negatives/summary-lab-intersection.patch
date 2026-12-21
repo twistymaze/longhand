@@ -9,6 +9,6 @@ index 5149f4f..dd0725c 100644
 -            || (config.notes.list.is_none()
 -                && config.notes.ids.iter().any(|id| !report.notes.contains(id)))
 +            || config.notes.ids.iter().any(|id| !report.notes.contains(id))
-             || (config.notes.list.is_some() && report.skipped != 0)
-             || report.pipeline_runs.len() != notes
-             || report.pipeline_runs.iter().any(|r| r.baselines != 4)
+             || (config.notes.list.is_some()
+                 && report.skipped != 0
+                 && (config.notes.ids.is_empty()

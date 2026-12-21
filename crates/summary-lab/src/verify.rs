@@ -66,7 +66,13 @@ pub async fn verify(mut config: RunConfig, mode: Mode, lab: &Lab<'_>) -> Result<
         if notes < 2
             || (config.notes.list.is_none()
                 && config.notes.ids.iter().any(|id| !report.notes.contains(id)))
-            || (config.notes.list.is_some() && report.skipped != 0)
+            || (config.notes.list.is_some()
+                && report.skipped != 0
+                && (config.notes.ids.is_empty()
+                    || crate::run::read_manifest(&folder.join(MANIFEST))?
+                        .skipped
+                        .iter()
+                        .any(|item| config.notes.ids.contains(&item.note))))
             || report.pipeline_runs.len() != notes
             || report.pipeline_runs.iter().any(|r| r.baselines != 4)
             || report.steps.iter().any(|s| s.failed_requests > 0.0)
