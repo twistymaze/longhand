@@ -862,6 +862,13 @@ async fn verify_compares_four_fresh_samples_and_resumes_without_new_requests() {
         resolve: &resolve,
         log: &|_| {},
     };
+    let mut single = config.clone();
+    single.notes.ids.truncate(1);
+    let error = summary_lab::verify::verify(single, Mode::New, &lab)
+        .await
+        .unwrap_err();
+    assert!(error.contains("at least two usable notes"), "{error}");
+    assert!(setup.mock.seen.lock().unwrap().is_empty());
     summary_lab::verify::verify(config.clone(), Mode::New, &lab)
         .await
         .unwrap();

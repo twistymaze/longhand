@@ -1,7 +1,7 @@
 {
   "name": "development",
   "storage": "/path/to/Longhand",
-  "notes": { "ids": ["replace-with-development-note-ids"] },
+  "notes": { "ids": ["replace-with-first-note-id", "replace-with-second-note-id"] },
   "models": [{
     "model": "litellm:claude-haiku-5-5",
     "prices": { "input": 0.10, "output": 0.50, "cached_input": 0.01, "cache_write": 0.125 }

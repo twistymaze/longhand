@@ -1,0 +1,9 @@
+family = "summary-lab-noise"
+rule = "Require at least two usable notes before generating verification samples."
+state = "enforced"
+enforced_by = "cargo test -p summary-lab --test run verify_compares"
+
+[[negative]]
+apply = "rules/negatives/summary-lab-noise.patch"
+run = "cargo test -p summary-lab --test run verify_compares"
+expect = "panicked at crates/summary-lab/tests/run.rs"

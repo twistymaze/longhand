@@ -49,6 +49,12 @@ pub async fn verify(mut config: RunConfig, mode: Mode, lab: &Lab<'_>) -> Result<
         } else {
             mode
         };
+        if start != Mode::Resume {
+            let (selected, _) = crate::snapshot::select(&config.storage, &config.notes)?;
+            if selected.len() < 2 {
+                return Err("verify needs at least two usable notes to estimate noise".into());
+            }
+        }
         if let Some(reason) = run(&config, start, lab).await?.stopped {
             return Err(reason);
         }
@@ -57,7 +63,7 @@ pub async fn verify(mut config: RunConfig, mode: Mode, lab: &Lab<'_>) -> Result<
         }
         let report = report::build(&folder)?;
         notes = report.notes.len();
-        if notes == 0
+        if notes < 2
             || config.notes.ids.iter().any(|id| !report.notes.contains(id))
             || (config.notes.list.is_some() && report.skipped != 0)
             || report.pipeline_runs.len() != notes
