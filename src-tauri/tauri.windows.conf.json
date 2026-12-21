@@ -1,8 +1,7 @@
 {
   "bundle": {
     "resources": {
-      "transcribe-libs": ".",
-      "nemo-runtime": "nemo-runtime"
+      "transcribe-libs": "."
     },
     "windows": {
       "nsis": {

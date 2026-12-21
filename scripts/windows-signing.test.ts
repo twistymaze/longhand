@@ -17,7 +17,6 @@ const PUBLISHER = "Ervin Walter";
 const OWN = "CN=Ervin Walter, O=Ervin Walter, L=Seattle, S=Washington, C=US";
 const MICROSOFT = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US";
 const MICROSOFT_COMPATIBILITY = "CN=Microsoft Windows Software Compatibility Publisher, O=Microsoft Corporation, L=Redmond, S=Washington, C=US";
-const LUNARG ="CN=\"LunarG, Inc.\", O=\"LunarG, Inc.\", L=Boulder, S=Colorado, C=US";
 const OTHER = "CN=Other Vendor, O=Other Vendor, C=US";
 function signed(subject: string): Signature {
   return { status: "Valid", subject, timestamped: true };
@@ -25,19 +24,19 @@ function signed(subject: string): Signature {
 
 test("file selection finds .exe and .dll files in nested folders and ignores other types", () => {
   const root = fixture();
-  mkdirSync(join(root, "nemo-runtime", "lib"), { recursive: true });
+  mkdirSync(join(root, "transcribe-libs", "lib"), { recursive: true });
   writeFileSync(join(root, "longhand.exe"), "");
   writeFileSync(join(root, "uninstall.EXE"), "");
   writeFileSync(join(root, "whisper.dll"), "");
-  writeFileSync(join(root, "nemo-runtime", "lib", "onnxruntime.DLL"), "");
-  writeFileSync(join(root, "nemo-runtime", "model.onnx"), "");
+  writeFileSync(join(root, "transcribe-libs", "lib", "ggml-vulkan.DLL"), "");
+  writeFileSync(join(root, "transcribe-libs", "model.gguf"), "");
   writeFileSync(join(root, "notes.txt"), "");
   writeFileSync(join(root, "dll"), "");
   const installer = join(root, "..", "Longhand_1.2.3_x64-setup.exe");
   assert.deepEqual(verifyTargets(root, installer).sort(), [
     installer,
     join(root, "longhand.exe"),
-    join(root, "nemo-runtime", "lib", "onnxruntime.DLL"),
+    join(root, "transcribe-libs", "lib", "ggml-vulkan.DLL"),
     join(root, "uninstall.EXE"),
     join(root, "whisper.dll"),
   ].sort());
@@ -51,7 +50,7 @@ test("an install folder with no .exe or .dll files fails", () => {
 
 test("reads the common name of a certificate subject, also a quoted name", () => {
   assert.equal(publisherName(OWN), "Ervin Walter");
-  assert.equal(publisherName(LUNARG), "LunarG, Inc.");
+  assert.equal(publisherName('CN="Ervin Walter", O=Ervin Walter, L=Seattle, S=Washington, C=US'), "Ervin Walter");
   assert.equal(publisherName("O=No Name, C=US"), undefined);
 });
 
@@ -85,15 +84,9 @@ test("a Microsoft-signed VC runtime DLL passes with its own publisher", () => {
   assert.notEqual(signatureFailure("msvcp140.dll", signed(OTHER), PUBLISHER), undefined);
 });
 
-test("vulkan-1.dll passes with its vendor publisher or with the expected publisher", () => {
-  assert.equal(signatureFailure("vulkan-1.dll", signed(LUNARG), PUBLISHER), undefined);
-  assert.equal(signatureFailure("vulkan-1.dll", signed(OWN), PUBLISHER), undefined);
-  assert.notEqual(signatureFailure("vulkan-1.dll", signed(MICROSOFT), PUBLISHER), undefined);
-});
-
 test("a file not on the vendor list that another publisher signed fails", () => {
-  assert.notEqual(signatureFailure("ggml-vulkan.dll", signed(LUNARG), PUBLISHER), undefined);
-  assert.notEqual(signatureFailure("vulkan-1.exe", signed(LUNARG), PUBLISHER), undefined);
+  assert.notEqual(signatureFailure("ggml-vulkan.dll", signed(MICROSOFT), PUBLISHER), undefined);
+  assert.notEqual(signatureFailure("unknown.dll", signed(MICROSOFT), PUBLISHER), undefined);
   assert.notEqual(signatureFailure("msvcp140.dll.exe", signed(MICROSOFT), PUBLISHER), undefined);
 });
 

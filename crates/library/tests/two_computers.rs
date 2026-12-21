@@ -765,7 +765,7 @@ fn transcribe_again_reads_the_speaker_count_that_another_computer_wrote() {
     let folder = a.save_note("n1", &root, user_title("Planning"), "");
     b.sync(&root, Instant::now());
     let settings = RecognitionConfig {
-        speaker_source: SpeakerSource::Sortformer,
+        speaker_source: SpeakerSource::Nemotron,
         ..Default::default()
     };
     let ready = |_: &models::recognition::ExecutionSpec| Readiness::Ready;
@@ -780,9 +780,9 @@ fn transcribe_again_reads_the_speaker_count_that_another_computer_wrote() {
     };
     let model = check(&b).unwrap().config.asr_model;
 
-    // A sets a count above the Sortformer limit while the dialog on B is open.
+    // A sets a count above the Nemotron limit while the dialog on B is open.
     edit_doc(&folder, |doc| {
-        doc.speaker_count = Some(session_core::SpeakerCount::Exact(6));
+        doc.speaker_count = Some(session_core::SpeakerCount::Exact(9));
     });
     assert!(check(&b).is_ok(), "the check does not read the folder");
     let refused = pipeline::reprocess::queue(
@@ -797,7 +797,7 @@ fn transcribe_again_reads_the_speaker_count_that_another_computer_wrote() {
     assert_eq!(
         refused,
         Refusal {
-            message: "This note has 6 speakers. Sortformer supports up to 4. Choose another \
+            message: "This note has 9 speakers. Nemotron 3 supports up to 8. Choose another \
                       speaker source in Settings."
                 .into(),
             in_settings: true,
@@ -806,7 +806,7 @@ fn transcribe_again_reads_the_speaker_count_that_another_computer_wrote() {
     assert_eq!(b.state("n1"), SessionState::Saved);
     assert_eq!(
         b.record("n1").unwrap().speaker_count,
-        Some(session_core::SpeakerCount::Exact(6))
+        Some(session_core::SpeakerCount::Exact(9))
     );
     assert!(b.store.lock().unwrap().queue().unwrap().is_empty());
 }

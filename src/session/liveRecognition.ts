@@ -22,6 +22,11 @@ const scope = (e: LiveRecognitionEvent) =>
   JSON.stringify([e.generation, e.epoch]);
 const identity = (e: LiveRecognitionEvent) =>
   JSON.stringify([e.generation, e.epoch, e.key]);
+const isSpeakerPreview = (block: Block) =>
+  block.kind === "interim" &&
+  block.event.rows.some((row) => row.text === null && row.speaker !== null);
+const isLiveSpeakerBlock = (block: Block) =>
+  block.kind === "interim" && block.event.key.includes("/interim/speakers/");
 
 export function applyRecognition(
   view: RecognitionView,
@@ -78,7 +83,11 @@ export function applyRecognition(
       return view;
     incoming = batch.events;
     for (const [key, block] of Object.entries(blocks)) {
-      if (scope(block.event) === eventScope && block.kind === family)
+      if (scope(block.event) !== eventScope) continue;
+      const replace = isLiveSpeakerBlock(block)
+        ? family === "speakers" || incoming.some((next) => next.key === block.event.key)
+        : block.kind === family;
+      if (replace)
         delete blocks[key];
     }
     delete batches[batchKey];
@@ -88,7 +97,11 @@ export function applyRecognition(
     if (event.revision <= (revisions[key] ?? -1)) return view;
     revisions[key] = event.revision;
     for (const [key, block] of Object.entries(blocks)) {
-      if (block.kind !== "interim" || scope(block.event) !== eventScope)
+      if (
+        block.kind !== "interim" ||
+        isLiveSpeakerBlock(block) ||
+        scope(block.event) !== eventScope
+      )
         continue;
       const rows = block.event.rows.filter(
         (row) => !event.rows.some((next) => overlaps(row, next)),
@@ -99,7 +112,9 @@ export function applyRecognition(
     }
   }
   const committedByScope = new Map<string, LiveRecognitionRow[]>();
-  if (family === "interim" && event.phase !== "patch") {
+  const hasInterimText = family === "interim" && event.phase !== "patch" &&
+    incoming.some((next) => next.rows.some((row) => row.text !== null));
+  if (hasInterimText) {
     for (const block of Object.values(blocks)) {
       if (block.kind !== "text") continue;
       const key = scope(block.event);
@@ -111,10 +126,10 @@ export function applyRecognition(
   for (const next of incoming) {
     const committed = committedByScope.get(scope(next)) ?? [];
     const rows =
-      family === "interim" && event.phase !== "patch"
+      hasInterimText
         ? next.rows.filter(
             (row) =>
-              !committed.some((final) => overlaps(row, final)),
+              row.text === null || !committed.some((final) => overlaps(row, final)),
           )
         : next.rows;
     const kind = event.phase === "patch" ? "text" : family;
@@ -148,7 +163,7 @@ function applyPatches(view: RecognitionView, events: LiveRecognitionEvent[]): Re
   const revisions = { ...view.revisions };
   const interim = new Map<string, Map<string, Block>>();
   for (const [key, block] of Object.entries(blocks)) {
-    if (block.kind !== "interim") continue;
+    if (block.kind !== "interim" || isLiveSpeakerBlock(block)) continue;
     const eventScope = scope(block.event);
     const scoped = interim.get(eventScope) ?? new Map<string, Block>();
     scoped.set(key, block);
@@ -184,10 +199,15 @@ function applyPatches(view: RecognitionView, events: LiveRecognitionEvent[]): Re
 function speakersByScope(blocks: Block[]): Map<string, LiveRecognitionRow[]> {
   const speakers = new Map<string, LiveRecognitionRow[]>();
   for (const block of blocks) {
-    if (block.kind !== "speakers") continue;
+    if (block.kind !== "speakers" && !isSpeakerPreview(block)) continue;
     const key = scope(block.event);
     const rows = speakers.get(key) ?? [];
-    for (const row of block.event.rows) rows.push(row);
+    for (const row of block.event.rows)
+      if (
+        block.kind === "speakers" ||
+        (row.text === null && row.speaker !== null)
+      )
+        rows.push(row);
     speakers.set(key, rows);
   }
   return speakers;
@@ -238,17 +258,21 @@ export function recognitionRows(view: RecognitionView): ScopedRow[] {
 export function speakerBlocks(view: RecognitionView): SpeakerBlock[] {
   const byScope = new Map<string, SpeakerBlock>();
   for (const block of Object.values(view.blocks)) {
-    if (block.kind !== "speakers") continue;
+    if (block.kind !== "speakers" && !isSpeakerPreview(block)) continue;
     const { generation, epoch } = block.event;
     const key = scope(block.event);
     const entry = byScope.get(key) ?? { generation, epoch, turns: [] };
     for (const row of block.event.rows)
-      entry.turns.push({
-        start_sample: row.start_sample,
-        end_sample: row.end_sample,
-        speaker: row.speaker,
-        speaker_final: row.speaker_final,
-      });
+      if (
+        block.kind === "speakers" ||
+        (row.text === null && row.speaker !== null)
+      )
+        entry.turns.push({
+          start_sample: row.start_sample,
+          end_sample: row.end_sample,
+          speaker: row.speaker,
+          speaker_final: row.speaker_final,
+        });
     byScope.set(key, entry);
   }
   return [...byScope.values()];

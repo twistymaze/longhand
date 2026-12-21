@@ -1,0 +1,13 @@
+diff --git b/crates/models/src/recognition.rs a/crates/models/src/recognition.rs
+index 0517fdf..4fe4772 100644
+--- b/crates/models/src/recognition.rs
++++ a/crates/models/src/recognition.rs
+@@ -250,7 +250,7 @@ pub fn resolve(config: &RecognitionConfig) -> Result<ExecutionSpec, ResolveError
+         capabilities: Capabilities {
+             live_transcription: asr.streaming,
+             live_speaker_analysis,
+-            live_attributed_text: asr.streaming && live_speaker_analysis,
++            live_attributed_text: false,
+             maximum_speakers,
+             locally_verified: false,
+         },

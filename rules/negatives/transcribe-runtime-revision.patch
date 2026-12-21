@@ -1,8 +1,7 @@
 diff --git a/crates/models/src/recognition.rs b/crates/models/src/recognition.rs
 --- a/crates/models/src/recognition.rs
 +++ b/crates/models/src/recognition.rs
-@@ -6,3 +6,3 @@
+@@ -6,2 +6,2 @@
 -pub const TRANSCRIBE_REVISION: &str = "fcdf11ce393741db1bf7a84c9d3b6d74c6684866";
 +pub const TRANSCRIBE_REVISION: &str = "4d7c1ccefd39e5a9ea36cca5f8fefc6dcc14b99b";
- pub const NEMO_REVISION: &str = "97a15afa5caa9bce5baaa86c1184103877af4101";
  pub const ONNX_RUNTIME_REVISION: &str = "1.31.0";

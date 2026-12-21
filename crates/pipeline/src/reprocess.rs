@@ -200,7 +200,6 @@ fn source_name(config: &RecognitionConfig) -> String {
     match config.speaker_source {
         SpeakerSource::Off => "Off".into(),
         SpeakerSource::Pyannote => "pyannote / WeSpeaker".into(),
-        SpeakerSource::Sortformer => "Sortformer".into(),
         SpeakerSource::Nemotron => "Nemotron 3".into(),
     }
 }
@@ -483,17 +482,17 @@ mod tests {
     #[test]
     fn the_speaker_limit_names_the_speaker_source() {
         let config = RecognitionConfig {
-            speaker_source: SpeakerSource::Sortformer,
+            speaker_source: SpeakerSource::Nemotron,
             ..Default::default()
         };
         assert_eq!(
             Refusal::from(Cause::SpeakerLimit {
                 source: source_name(&config),
-                requested: 5,
-                maximum: 4
+                requested: 9,
+                maximum: 8
             }),
             Refusal {
-                message: "This note has 5 speakers. Sortformer supports up to 4. Choose \
+                message: "This note has 9 speakers. Nemotron 3 supports up to 8. Choose \
                           another speaker source in Settings."
                     .into(),
                 in_settings: true

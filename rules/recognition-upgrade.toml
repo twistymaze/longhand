@@ -1,0 +1,19 @@
+family = "recognition-upgrade"
+rule = "Fetch replacement files for installed and queued models and save the configuration that produced the transcript."
+state = "enforced"
+enforced_by = "cargo test -p longhand --lib upgrade_downloads && cargo test -p pipeline --lib upgrade_save"
+
+[[negative]]
+apply = "rules/negatives/recognition-upgrade-active.patch"
+run = "cargo test -p longhand --lib upgrade_downloads"
+expect = "upgrade_downloads_repair_an_active_nemotron_choice"
+
+[[negative]]
+apply = "rules/negatives/recognition-upgrade-queued.patch"
+run = "cargo test -p longhand --lib upgrade_downloads"
+expect = "upgrade_downloads_include_a_queued_retired_model"
+
+[[negative]]
+apply = "rules/negatives/recognition-upgrade-save.patch"
+run = "cargo test -p pipeline --lib upgrade_save"
+expect = "publish the replacement snapshot"

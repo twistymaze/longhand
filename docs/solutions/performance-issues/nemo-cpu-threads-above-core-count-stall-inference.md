@@ -13,6 +13,7 @@ root_cause: concurrency
 resolution_type: code_fix
 severity: medium
 retire_when: "The NeMo pin moves to a revision whose diarizer sets its CPU thread count from the hardware thread count; check src/asr/diar/diarizer.cpp at the new pin. scripts/patch-nemo.ts refuses a source that does not match, so a pin bump also forces this check."
+check: "none: The NeMo helper no longer exists, so no check applies"
 related_components:
   - infrastructure
   - testing_framework

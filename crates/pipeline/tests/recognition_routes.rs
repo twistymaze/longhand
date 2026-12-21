@@ -2,9 +2,7 @@ use asr::{
     Finality, RecognitionId, RecognitionSegment, SampleRange, SpeakerKey, SpeakerScope,
     SpeakerTurn, TimingPrecision,
 };
-use models::recognition::{
-    AsrRuntime, RecognitionConfig, SpeakerSource, resolve, resolve_for_runtime,
-};
+use models::recognition::{RecognitionConfig, SpeakerCount, SpeakerSource, resolve};
 use pipeline::recognition::{Route, RouteResult, TaskGraph, join_separate, validate_result};
 
 fn row() -> RecognitionSegment {
@@ -298,7 +296,7 @@ fn only_off_has_no_separate_task() {
     for (source, route) in [
         (SpeakerSource::Off, Route::Off),
         (SpeakerSource::Pyannote, Route::SeparatePyannote),
-        (SpeakerSource::Nemotron, Route::SeparateNemo),
+        (SpeakerSource::Nemotron, Route::SeparateTranscribe),
     ] {
         let spec = resolve(&RecognitionConfig {
             asr_model: "whisper-large-v3-turbo-q5km".into(),
@@ -312,23 +310,122 @@ fn only_off_has_no_separate_task() {
     }
 }
 #[test]
-fn both_nemo_routes_are_scheduled() {
-    let config = RecognitionConfig {
-        asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
-        speaker_source: SpeakerSource::Nemotron,
-        ..Default::default()
-    };
+fn nemotron_uses_one_separate_transcribe_route_for_each_asr_model() {
+    for asr_model in [
+        "whisper-large-v3-turbo-q5km",
+        "nemotron-speech-streaming-en-0.6b-q80",
+    ] {
+        let config = RecognitionConfig {
+            asr_model: asr_model.into(),
+            speaker_source: SpeakerSource::Nemotron,
+            ..Default::default()
+        };
+        let graph = TaskGraph::resolve(&resolve(&config).unwrap()).unwrap();
+        assert_eq!(graph.route, Route::SeparateTranscribe);
+        assert!(graph.separate_analysis);
+        assert!(graph.stages.contains(&session_core::Stage::Diarize));
+    }
+}
+
+#[test]
+fn queued_legacy_snapshot_is_normalized_in_memory() {
+    let mut value = serde_json::to_value(
+        resolve(&RecognitionConfig {
+            speaker_source: SpeakerSource::Nemotron,
+            ..Default::default()
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    value["runtimes"][0]["name"] = "NeMo-Speech.cpp".into();
+    value["runtimes"][0]["revision"] = "old-helper-revision".into();
+    value["config"]["speaker_source"] = "sortformer".into();
+    value["artifacts"][1]["format"] = "nemo-gguf".into();
+    let mut future = value.clone();
+    future["schema_version"] = 2.into();
+    assert!(pipeline::recognition::stored_spec(&future, None).is_err());
+
+    let mut store = session_core::Store::open_in_memory().unwrap();
+    store
+        .create_session(
+            "legacy",
+            chrono::DateTime::parse_from_rfc3339("2026-10-10T07:00:00+00:00").unwrap(),
+            None,
+        )
+        .unwrap();
+    store.set_recognition_snapshot("legacy", &value).unwrap();
+    let store = std::sync::Arc::new(std::sync::Mutex::new(store));
+    let normalized = pipeline::recognition::snapshot(&store, "legacy")
+        .unwrap()
+        .unwrap();
+
     assert_eq!(
-        TaskGraph::resolve(&resolve(&config).unwrap())
-            .unwrap()
-            .route,
-        Route::SeparateNemo
+        TaskGraph::resolve(&normalized).unwrap().route,
+        Route::SeparateTranscribe
     );
     assert_eq!(
-        TaskGraph::resolve(&resolve_for_runtime(&config, AsrRuntime::Nemo).unwrap())
+        normalized,
+        pipeline::recognition::stored_spec(&value, None).unwrap()
+    );
+    assert_eq!(normalized.config.speaker_source, SpeakerSource::Nemotron);
+    assert_eq!(normalized.runtimes[0].name, "transcribe.cpp");
+    assert_eq!(normalized.artifacts[1].format, "transcribe-gguf");
+    assert_eq!(
+        store
+            .lock()
             .unwrap()
-            .route,
-        Route::CombinedNemo
+            .recognition_snapshot("legacy")
+            .unwrap(),
+        Some(value),
+        "the database snapshot stays unchanged"
+    );
+}
+
+#[test]
+fn a_legacy_sortformer_count_above_eight_uses_pyannote() {
+    let mut value = serde_json::to_value(
+        resolve(&RecognitionConfig {
+            speaker_source: SpeakerSource::Nemotron,
+            ..Default::default()
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    value["config"]["speaker_source"] = "sortformer".into();
+    value["config"]["speaker_processing_mode"] = "during_recording".into();
+    value["config"]["speaker_count"] = serde_json::json!({"kind": "exact", "count": 9});
+
+    let mut store = session_core::Store::open_in_memory().unwrap();
+    store
+        .create_session(
+            "legacy",
+            chrono::DateTime::parse_from_rfc3339("2026-10-10T07:00:00+00:00").unwrap(),
+            Some(session_core::SpeakerCount::Exact(9)),
+        )
+        .unwrap();
+    store.set_recognition_snapshot("legacy", &value).unwrap();
+    let store = std::sync::Arc::new(std::sync::Mutex::new(store));
+    let normalized = pipeline::recognition::snapshot(&store, "legacy")
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(normalized.config.speaker_source, SpeakerSource::Pyannote);
+    assert_eq!(
+        normalized.config.speaker_count,
+        Some(SpeakerCount::Exact { count: 9 })
+    );
+    assert_eq!(
+        TaskGraph::resolve(&normalized).unwrap().route,
+        Route::SeparatePyannote
+    );
+    assert_eq!(
+        store
+            .lock()
+            .unwrap()
+            .recognition_snapshot("legacy")
+            .unwrap(),
+        Some(value),
+        "normalization does not update stored data"
     );
 }
 #[test]
@@ -501,7 +598,7 @@ fn a_note_from_the_previous_runtimes_still_resolves() {
     assert!(TaskGraph::resolve(&spec).is_ok());
 }
 #[test]
-fn historic_runtime_and_unimplemented_internal_combination_fail_explicitly() {
+fn unsupported_runtime_revision_fails_explicitly() {
     let mut spec = resolve(&RecognitionConfig {
         speaker_source: SpeakerSource::Off,
         ..Default::default()
@@ -513,18 +610,6 @@ fn historic_runtime_and_unimplemented_internal_combination_fail_explicitly() {
             .unwrap_err()
             .to_string()
             .contains("different runtime revision")
-    );
-    let config = RecognitionConfig {
-        asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
-        speaker_source: SpeakerSource::Off,
-        ..Default::default()
-    };
-    let spec = resolve_for_runtime(&config, AsrRuntime::Nemo).unwrap();
-    assert!(
-        TaskGraph::resolve(&spec)
-            .unwrap_err()
-            .to_string()
-            .contains("requires a compatible")
     );
 }
 #[test]
@@ -546,22 +631,29 @@ fn scoped_labels_do_not_claim_a_count_of_unique_people() {
 }
 
 #[test]
-fn nemo_mixed_timing_schedules_independent_analysis() {
+fn nemotron_mixed_timing_schedules_independent_analysis() {
     use models::recognition::ProcessingMode::{AfterStop, DuringRecording};
     for (text, speakers) in [(AfterStop, DuringRecording), (DuringRecording, AfterStop)] {
-        let spec = resolve_for_runtime(
-            &RecognitionConfig {
-                asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
-                speaker_source: SpeakerSource::Nemotron,
-                processing_mode: text,
-                speaker_processing_mode: speakers,
-                ..Default::default()
-            },
-            AsrRuntime::Nemo,
-        )
+        let spec = resolve(&RecognitionConfig {
+            asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
+            speaker_source: SpeakerSource::Nemotron,
+            processing_mode: text,
+            speaker_processing_mode: speakers,
+            ..Default::default()
+        })
         .unwrap();
         let graph = TaskGraph::resolve(&spec).unwrap();
         assert!(graph.separate_analysis);
         assert!(graph.stages.contains(&session_core::Stage::Diarize));
+    }
+}
+
+#[test]
+fn saved_helper_routes_read_as_transcribe() {
+    for name in ["SeparateNemo", "CombinedNemo"] {
+        assert_eq!(
+            serde_json::from_value::<Route>(name.into()).unwrap(),
+            Route::SeparateTranscribe
+        );
     }
 }

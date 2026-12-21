@@ -20,7 +20,6 @@ use crate::managers::settings::{self, RecognitionChoice, RecognitionFailure, Set
 #[serde(rename_all = "snake_case")]
 pub enum ModelRole {
     Recognition,
-    RecognitionArtifact,
     Segmentation,
     Embedding,
 }
@@ -250,7 +249,11 @@ pub fn delete_refusal(
             .recognition_snapshot
             .as_ref()
             .and_then(|v| {
-                serde_json::from_value::<models::recognition::ExecutionSpec>(v.clone()).ok()
+                pipeline::recognition::stored_spec(
+                    v,
+                    super::capture::recognition_count(s.speaker_count),
+                )
+                .ok()
             })
             .is_some_and(|spec| spec.artifacts.iter().any(|a| a.id == id));
         // Older notes use the original speaker pipeline without a snapshot.
@@ -361,6 +364,53 @@ impl ModelsManager {
 
     fn choice(&self) -> std::sync::MutexGuard<'_, ChoiceState> {
         self.choice.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn upgrade_artifacts(&self, settings: &Settings) -> Vec<ArtifactSpec> {
+        let config = settings.recognition_config();
+        if !self.is_present(&config.asr_model) {
+            // On a new installation Settings starts the first download.
+            return Vec::new();
+        }
+        models::recognition::resolve(&config)
+            .map(|spec| self.missing_artifacts(&spec))
+            .unwrap_or_default()
+    }
+
+    fn queued_replacements(
+        store: &session_core::Store,
+    ) -> Result<Vec<ArtifactSpec>, session_core::StoreError> {
+        let mut artifacts = Vec::new();
+        for id in store.queue()? {
+            let Some(record) = store.session(&id)? else {
+                continue;
+            };
+            let pending = store.result_state(&id, "pending-snapshot")?;
+            let count = if pending.is_some() {
+                None
+            } else {
+                super::capture::recognition_count(record.speaker_count)
+            };
+            if let Some(value) = pending.or(record.recognition_snapshot)
+                && let Ok(Some(spec)) = pipeline::recognition::replacement_spec(&value, count)
+            {
+                artifacts.extend(spec.artifacts);
+            }
+        }
+        Ok(artifacts)
+    }
+
+    pub fn download_replacements(self: &Arc<Self>, app: &AppHandle, store: &pipeline::SharedStore) {
+        let mut artifacts = self.upgrade_artifacts(&settings::get_settings(app));
+        match Self::queued_replacements(&pipeline::lock(store)) {
+            Ok(queued) => artifacts.extend(queued),
+            Err(e) => log::error!("could not read queued models: {e}"),
+        }
+        if !artifacts.is_empty()
+            && let Err(e) = self.start_artifact_downloads(app, &artifacts)
+        {
+            log::error!("could not start replacement model downloads: {e}");
+        }
     }
 
     /// The files of `spec` that are not on disk.
@@ -522,11 +572,6 @@ impl ModelsManager {
         models::CATALOG
             .iter()
             .map(|m| (m, m.kind.into()))
-            .chain(
-                models::catalog::RUNTIME_ARTIFACTS
-                    .iter()
-                    .map(|m| (m, ModelRole::RecognitionArtifact)),
-            )
             .map(|(m, role)| {
                 let state = self.state_of(
                     m,
@@ -886,17 +931,20 @@ mod tests {
     }
 
     fn whisper_selected() -> Settings {
-        using(model_choice(WHISPER))
+        using(RecognitionChoice {
+            speaker_source: models::recognition::SpeakerSource::Pyannote,
+            ..model_choice(WHISPER)
+        })
     }
 
-    /// Whisper with pyannote is in use, and Parakeet TDT v3 with Sortformer
-    /// is chosen.
-    fn tdt_with_sortformer_chosen() -> Settings {
+    /// Whisper with pyannote is in use, and Parakeet TDT v3 with Nemotron is
+    /// chosen.
+    fn tdt_with_nemotron_chosen() -> Settings {
         let mut settings = whisper_selected();
         settings.chosen_recognition = RecognitionChoice {
             asr_model: TDT_V3.into(),
             live_transcript: false,
-            speaker_source: models::recognition::SpeakerSource::Sortformer,
+            speaker_source: models::recognition::SpeakerSource::Nemotron,
             ..RecognitionChoice::default()
         };
         settings
@@ -919,10 +967,10 @@ mod tests {
     #[test]
     fn a_chosen_model_and_speaker_source_that_are_not_on_disk_start_both_downloads() {
         // AE5: the configuration in use stays until both are verified.
-        let settings = tdt_with_sortformer_chosen();
+        let settings = tdt_with_nemotron_chosen();
         let plan = plan_choice(&settings, nothing_on_disk, &HashSet::new(), None);
-        assert_eq!(ids(&plan.download), [TDT_V3, SORTFORMER]);
-        assert_eq!(ids(&plan.waiting), [TDT_V3, SORTFORMER]);
+        assert_eq!(ids(&plan.download), [TDT_V3, NEMOTRON_DIARIZATION]);
+        assert_eq!(ids(&plan.waiting), [TDT_V3, NEMOTRON_DIARIZATION]);
         assert_eq!(plan.apply, None);
         assert_eq!(plan.failure, None);
         assert!(plan.stop.is_empty());
@@ -941,7 +989,7 @@ mod tests {
             &HashSet::new(),
             None,
         );
-        assert_eq!(ids(&plan.download), [SORTFORMER]);
+        assert_eq!(ids(&plan.download), [NEMOTRON_DIARIZATION]);
         assert_eq!(plan.apply, None);
     }
 
@@ -976,7 +1024,7 @@ mod tests {
 
     #[test]
     fn when_the_last_file_is_on_disk_the_chosen_configuration_is_in_use() {
-        let settings = tdt_with_sortformer_chosen();
+        let settings = tdt_with_nemotron_chosen();
         let plan = plan_choice(&settings, |_| Vec::new(), &HashSet::new(), None);
         assert_eq!(plan.apply.as_ref(), Some(&settings.chosen_recognition));
         assert!(plan.download.is_empty() && plan.waiting.is_empty());
@@ -987,6 +1035,46 @@ mod tests {
         assert_eq!(after.in_use(), settings.chosen_recognition);
         assert!(!after.recognition.differs);
         assert!(settings::shared_patch(&settings, &after).is_empty());
+    }
+
+    #[test]
+    fn upgrade_downloads_include_a_queued_retired_model() {
+        let mut store = session_core::Store::open_in_memory().unwrap();
+        let at = DateTime::parse_from_rfc3339("2026-10-10T07:00:00Z").unwrap();
+        store.create_session("queued", at, None).unwrap();
+        let config = using(model_choice(WHISPER)).recognition_config();
+        let mut value =
+            serde_json::to_value(models::recognition::resolve(&config).unwrap()).unwrap();
+        value["config"]["speaker_source"] = "sortformer".into();
+        store.set_recognition_snapshot("queued", &value).unwrap();
+        store
+            .apply(
+                "queued",
+                &session_core::Event::UserStop {
+                    at,
+                    retained_audio: true,
+                },
+            )
+            .unwrap();
+        let files = ModelsManager::queued_replacements(&store).unwrap();
+        assert!(ids(&files).contains(&NEMOTRON_DIARIZATION));
+    }
+
+    #[test]
+    fn upgrade_downloads_repair_an_active_nemotron_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let manager = ModelsManager::at(dir.path().into());
+        let settings = using(model_choice(WHISPER));
+        assert!(manager.upgrade_artifacts(&settings).is_empty());
+        let model = models::model(WHISPER).unwrap();
+        std::fs::File::create(dir.path().join(&model.filename))
+            .unwrap()
+            .set_len(model.size_bytes)
+            .unwrap();
+        assert_eq!(
+            ids(&manager.upgrade_artifacts(&settings)),
+            [NEMOTRON_DIARIZATION]
+        );
     }
 
     #[test]
@@ -1006,10 +1094,10 @@ mod tests {
     fn a_failed_download_keeps_the_configuration_in_use_until_retry() {
         let dir = tempfile::tempdir().unwrap();
         let manager = ModelsManager::at(dir.path().into());
-        let settings = tdt_with_sortformer_chosen();
+        let settings = tdt_with_nemotron_chosen();
         let (plan, changed) = manager.plan_choice_now(&settings);
         assert!(changed);
-        assert_eq!(ids(&plan.download), [TDT_V3, SORTFORMER]);
+        assert_eq!(ids(&plan.download), [TDT_V3, NEMOTRON_DIARIZATION]);
         manager
             .choice()
             .started
@@ -1028,7 +1116,10 @@ mod tests {
                 message: "checksum mismatch".into()
             })
         );
-        assert_eq!(reported.recognition.waiting_for, [TDT_V3, SORTFORMER]);
+        assert_eq!(
+            reported.recognition.waiting_for,
+            [TDT_V3, NEMOTRON_DIARIZATION]
+        );
         assert_eq!(reported.asr_model, WHISPER);
 
         // A later step, for example after a file event from another
@@ -1042,7 +1133,7 @@ mod tests {
         // Retry starts the downloads again.
         manager.retry_choice();
         let (plan, _) = manager.plan_choice_now(&settings);
-        assert_eq!(ids(&plan.download), [TDT_V3, SORTFORMER]);
+        assert_eq!(ids(&plan.download), [TDT_V3, NEMOTRON_DIARIZATION]);
         assert_eq!(plan.failure, None);
     }
 
@@ -1050,7 +1141,7 @@ mod tests {
     fn a_stopped_download_of_the_chosen_configuration_is_a_failure_and_another_is_not() {
         let dir = tempfile::tempdir().unwrap();
         let manager = ModelsManager::at(dir.path().into());
-        manager.plan_choice_now(&tdt_with_sortformer_chosen());
+        manager.plan_choice_now(&tdt_with_nemotron_chosen());
         // A file that the chosen configuration does not wait for.
         assert!(!manager.note_outcome(&key_of(WHISPER), WHISPER, &DownloadUpdate::Cancelled));
         assert!(!manager.note_outcome(&key_of(TDT_V3), TDT_V3, &DownloadUpdate::Completed));
@@ -1070,7 +1161,7 @@ mod tests {
     fn a_failure_goes_when_the_chosen_configuration_changes() {
         let dir = tempfile::tempdir().unwrap();
         let manager = ModelsManager::at(dir.path().into());
-        let settings = tdt_with_sortformer_chosen();
+        let settings = tdt_with_nemotron_chosen();
         manager.plan_choice_now(&settings);
         manager.note_outcome(
             &key_of(TDT_V3),
@@ -1083,7 +1174,7 @@ mod tests {
         other.chosen_recognition.asr_model = NEMOTRON_3_5.into();
         let (plan, _) = manager.plan_choice_now(&other);
         assert_eq!(plan.failure, None);
-        assert_eq!(ids(&plan.download), [NEMOTRON_3_5, SORTFORMER]);
+        assert_eq!(ids(&plan.download), [NEMOTRON_3_5, NEMOTRON_DIARIZATION]);
     }
 
     #[test]
@@ -1121,15 +1212,14 @@ mod tests {
 
     #[test]
     fn a_change_of_choice_stops_a_download_that_no_configuration_needs() {
-        // TDT v3 and Sortformer download for the first choice. Then the
-        // user chooses Nemotron 3.5 with Sortformer: TDT v3 stops, and
-        // Sortformer continues.
-        let mut settings = tdt_with_sortformer_chosen();
-        let started: HashSet<String> = [key_of(TDT_V3), key_of(SORTFORMER)].into();
+        // TDT v3 and Nemotron download for the first choice. Then the user
+        // chooses Nemotron 3.5: TDT v3 stops, and Nemotron continues.
+        let mut settings = tdt_with_nemotron_chosen();
+        let started: HashSet<String> = [key_of(TDT_V3), key_of(NEMOTRON_DIARIZATION)].into();
         settings.chosen_recognition.asr_model = NEMOTRON_3_5.into();
         let plan = plan_choice(&settings, nothing_on_disk, &started, None);
         assert_eq!(plan.stop, [key_of(TDT_V3)]);
-        assert_eq!(ids(&plan.download), [NEMOTRON_3_5, SORTFORMER]);
+        assert_eq!(ids(&plan.download), [NEMOTRON_3_5, NEMOTRON_DIARIZATION]);
 
         // A download of a file of the configuration in use continues.
         let started: HashSet<String> = [key_of(WHISPER), key_of(TDT_V3)].into();
@@ -1154,12 +1244,12 @@ mod tests {
         let settings = Settings::from_parts(settings::LocalSettings::default(), &shared.snapshot());
         assert_eq!(manager.plan_choice_now(&settings).0, ChoicePlan::default());
 
-        // Computer A chooses Parakeet TDT v3 with Sortformer.
+        // Computer A chooses Parakeet TDT v3 with Nemotron.
         shared_settings::file::save_settings(
             folder.path(),
             &[
                 SharedValue::AsrModel(TDT_V3.into()),
-                SharedValue::SpeakerSource(models::recognition::SpeakerSource::Sortformer),
+                SharedValue::SpeakerSource(models::recognition::SpeakerSource::Nemotron),
             ],
         )
         .unwrap();
@@ -1169,7 +1259,7 @@ mod tests {
         assert_eq!(settings.asr_model, models::DEFAULT_ASR_MODEL);
         let (plan, changed) = manager.plan_choice_now(&settings);
         assert!(changed);
-        assert_eq!(ids(&plan.download), [TDT_V3, SORTFORMER]);
+        assert_eq!(ids(&plan.download), [TDT_V3, NEMOTRON_DIARIZATION]);
         assert_eq!(plan.apply, None);
     }
 
@@ -1207,7 +1297,7 @@ mod tests {
     }
 
     #[test]
-    fn status_includes_the_exact_native_artifact_required_by_the_live_route() {
+    fn status_includes_the_nemotron_artifact_required_by_the_live_route() {
         let dir = tempfile::tempdir().unwrap();
         let manager = ModelsManager::at(dir.path().into());
         let config = models::recognition::RecognitionConfig {
@@ -1217,43 +1307,35 @@ mod tests {
             ..Default::default()
         };
         let statuses = manager.statuses_for(&config).unwrap();
-        let native = statuses
+        let nemotron = statuses
             .iter()
-            .find(|s| s.id == "nemo-nemotron-speech-streaming-en-0.6b-q80")
-            .expect("native artifact status");
-        assert!(native.required);
-        assert!(matches!(native.state, ModelState::Absent { .. }));
-        assert_ne!(native.role, ModelRole::Recognition);
+            .find(|s| s.id == "nemotron-3-diarization-q80")
+            .expect("Nemotron artifact status");
+        assert!(nemotron.required);
+        assert!(matches!(nemotron.state, ModelState::Absent { .. }));
+        assert_eq!(nemotron.role, ModelRole::Segmentation);
     }
 
     #[test]
-    fn delete_refuses_the_native_artifact_selected_by_the_live_route() {
+    fn delete_refuses_the_nemotron_artifact_selected_by_the_live_route() {
         let settings = using(RecognitionChoice {
             asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
             live_transcript: true,
             speaker_source: models::recognition::SpeakerSource::Nemotron,
             ..RecognitionChoice::default()
         });
-        assert!(
-            delete_refusal(
-                "nemo-nemotron-speech-streaming-en-0.6b-q80",
-                &settings,
-                None,
-                &[]
-            )
-            .is_some()
-        );
+        assert!(delete_refusal("nemotron-3-diarization-q80", &settings, None, &[]).is_some());
     }
 
     #[test]
     fn delete_refuses_the_chosen_and_the_live_model() {
-        let settings = tdt_with_sortformer_chosen();
+        let settings = tdt_with_nemotron_chosen();
         assert_eq!(
             delete_refusal(TDT_V3, &settings, None, &[]).as_deref(),
             Some("The chosen transcription settings need this model.")
         );
         // A speaker model of the chosen configuration stays too.
-        assert!(delete_refusal(SORTFORMER, &settings, None, &[]).is_some());
+        assert!(delete_refusal(NEMOTRON_DIARIZATION, &settings, None, &[]).is_some());
         // The configuration in use keeps its models.
         assert!(delete_refusal(WHISPER, &settings, None, &[]).is_some());
         assert!(delete_refusal("pyannote-segmentation-3.0", &settings, None, &[]).is_some());
@@ -1398,9 +1480,8 @@ mod tests {
         statuses
     }
 
-    const SORTFORMER: &str = "sortformer-v2-q80";
+    const NEMOTRON_DIARIZATION: &str = "nemotron-3-diarization-q80";
     const NEMOTRON_STREAMING: &str = "nemotron-speech-streaming-en-0.6b-q80";
-    const NEMO_COPY: &str = "nemo-nemotron-speech-streaming-en-0.6b-q80";
 
     #[test]
     fn a_supporting_model_that_another_bundle_needs_stays() {
@@ -1409,51 +1490,59 @@ mod tests {
             asr_model: PARAKEET.into(),
             ..Settings::default()
         };
-        let statuses = statuses_with(
-            &settings,
-            &[PARAKEET, SORTFORMER, "pyannote-segmentation-3.0"],
-        );
+        let statuses = statuses_with(&settings, &[PARAKEET, NEMOTRON_DIARIZATION]);
         assert!(unneeded_supporting_models(&statuses, &settings).is_empty());
     }
 
     #[test]
-    fn a_supporting_model_that_only_a_deleted_bundle_needs_goes() {
-        // AE8: Nemotron Speech Streaming is deleted, so its NeMo copy goes,
-        // and the speaker models stay for Parakeet Unified.
-        let settings = Settings {
-            asr_model: PARAKEET.into(),
-            ..Settings::default()
-        };
-        let statuses = statuses_with(&settings, &[PARAKEET, SORTFORMER, NEMO_COPY]);
-        assert_eq!(
-            unneeded_supporting_models(&statuses, &settings),
-            [NEMO_COPY]
+    fn an_orphaned_nemo_asr_file_does_not_affect_model_statuses() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path()
+                .join("nemo-nemotron-speech-streaming-en-0.6b.q8_0.gguf"),
+            b"orphan",
+        )
+        .unwrap();
+        let manager = ModelsManager::at(dir.path().to_path_buf());
+        let statuses = manager.statuses(PARAKEET);
+        assert!(
+            statuses
+                .iter()
+                .all(|status| !status.id.starts_with("nemo-"))
         );
-        let kept = statuses_with(
-            &settings,
-            &[PARAKEET, NEMOTRON_STREAMING, SORTFORMER, NEMO_COPY],
-        );
-        assert!(unneeded_supporting_models(&kept, &settings).is_empty());
+        assert!(matches!(
+            statuses
+                .iter()
+                .find(|status| status.id == NEMOTRON_DIARIZATION)
+                .unwrap()
+                .state,
+            ModelState::Absent { .. }
+        ));
     }
 
     #[test]
     fn the_bundles_in_use_and_chosen_keep_their_files_without_the_model() {
-        // The model in use is not on disk (a failed download), and the
-        // chosen model downloads: both bundles stay.
-        let mut settings = using(model_choice(NEMOTRON_STREAMING));
-        settings.chosen_recognition = model_choice(PARAKEET);
-        let statuses = statuses_with(&settings, &[SORTFORMER, NEMO_COPY]);
+        let settings = Settings {
+            chosen_recognition: model_choice(PARAKEET),
+            ..using(model_choice(NEMOTRON_STREAMING))
+        };
+        let statuses = statuses_with(&settings, &[NEMOTRON_DIARIZATION]);
         assert!(unneeded_supporting_models(&statuses, &settings).is_empty());
     }
 
     #[test]
     fn a_supporting_model_outside_every_kept_bundle_goes() {
-        // AE9: Whisper does not use the NeMo copy.
+        // Simulate an artifact outside the current catalog.
         let settings = whisper_selected();
-        let statuses = statuses_with(&settings, &[WHISPER, NEMO_COPY]);
+        let mut statuses = statuses_with(&settings, &[WHISPER, SEGMENTATION]);
+        statuses
+            .iter_mut()
+            .find(|s| s.id == SEGMENTATION)
+            .unwrap()
+            .id = "retired-weight".into();
         assert_eq!(
             unneeded_supporting_models(&statuses, &settings),
-            [NEMO_COPY]
+            ["retired-weight"]
         );
     }
 
@@ -1479,9 +1568,9 @@ mod tests {
             bundle.iter().map(|a| a.size_bytes).sum::<u64>()
         );
         assert!(!parakeet.bundle_complete);
-        let sortformer = status(SORTFORMER);
-        assert_eq!(sortformer.bundle, [SORTFORMER]);
-        assert!(!sortformer.bundle_complete);
+        let nemotron = status(NEMOTRON_DIARIZATION);
+        assert_eq!(nemotron.bundle, [NEMOTRON_DIARIZATION]);
+        assert!(!nemotron.bundle_complete);
     }
 
     #[test]

@@ -1,0 +1,13 @@
+diff --git a/src-tauri/src/managers/models.rs b/src-tauri/src/managers/models.rs
+index 78b7395..d84c6ad 100644
+--- a/src-tauri/src/managers/models.rs
++++ b/src-tauri/src/managers/models.rs
+@@ -394,7 +394,7 @@ impl ModelsManager {
+             if let Some(value) = pending.or(record.recognition_snapshot)
+                 && let Ok(Some(spec)) = pipeline::recognition::replacement_spec(&value, count)
+             {
+-                artifacts.extend(spec.artifacts);
++                artifacts.extend(spec.artifacts.into_iter().take(0));
+             }
+         }
+         Ok(artifacts)

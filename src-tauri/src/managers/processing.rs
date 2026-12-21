@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use asr::{Engine, Recognizer};
+use asr::{Diarizer, Engine, Recognizer, TranscribeDiarizer};
 use diarize::{DiarizeError, OnnxAnalyzer, SpeakerAnalyzer};
 use models::ModelKind;
 use pipeline::early_home::EarlyHomes;
@@ -446,36 +446,6 @@ fn endpoint_from_settings(
     })
 }
 
-/// Resolve the private helper beside the application, without a PATH search.
-fn packaged_nemo_helper() -> Result<std::path::PathBuf, String> {
-    let executable = std::env::current_exe().map_err(|error| error.to_string())?;
-    let parent = executable
-        .parent()
-        .ok_or("The application path has no parent")?;
-    #[cfg(target_os = "macos")]
-    let packaged = parent.join("../Frameworks/LonghandNeMo/longhand-nemo-helper");
-    #[cfg(not(target_os = "macos"))]
-    let packaged = parent.join("nemo-runtime/bin/longhand-nemo-helper.exe");
-    if packaged.is_file() {
-        return Ok(packaged);
-    }
-    #[cfg(debug_assertions)]
-    {
-        let name = if cfg!(target_os = "windows") {
-            "longhand-nemo-helper.exe"
-        } else {
-            "longhand-nemo-helper"
-        };
-        let development = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("nemo-runtime/bin")
-            .join(name);
-        if development.is_file() {
-            return Ok(development);
-        }
-    }
-    Err("The application package does not contain its NeMo helper".into())
-}
-
 struct Models {
     app: AppHandle,
     models: Arc<ModelsManager>,
@@ -554,12 +524,21 @@ impl EngineProvider for Models {
         .map(|analyzer| Box::new(analyzer) as Box<dyn SpeakerAnalyzer>)
     }
 
-    fn nemo_helper(&self) -> Result<std::path::PathBuf, String> {
-        packaged_nemo_helper()
-    }
-
-    fn nemo_gpu(&self) -> i32 {
-        0
+    fn diarizer_exact(
+        &self,
+        spec: &models::recognition::ExecutionSpec,
+    ) -> Result<Box<dyn Diarizer>, String> {
+        let artifact = spec
+            .artifacts
+            .iter()
+            .find(|artifact| {
+                artifact.id == "nemotron-3-diarization-q80" && artifact.format == "transcribe-gguf"
+            })
+            .ok_or("The selected Nemotron diarization artifact is missing from the note")?;
+        let path = self.artifact_path(artifact)?;
+        TranscribeDiarizer::load(path)
+            .map(|diarizer| Box::new(diarizer) as Box<dyn Diarizer>)
+            .map_err(|error| error.to_string())
     }
 
     fn summary_endpoint(&self) -> Result<SummaryEndpoint, EndpointProblem> {
@@ -1152,6 +1131,7 @@ impl ProcessingManager {
         // The chosen recognition configuration can differ from the one in
         // use, for example after a change on another computer while this
         // one was off (R18).
+        self.models.download_replacements(&self.app, &self.store);
         self.models.follow_choice(&self.app);
         let roots = self.roots();
         // Before the folder reconcile: a title that a sync delivered is in

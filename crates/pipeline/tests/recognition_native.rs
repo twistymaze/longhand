@@ -1,16 +1,12 @@
 //! Opt-in inference through the production route stages. Keep audio and output
 //! outside the repository. This test prints counts, never transcript text.
 mod common;
-use models::recognition::{
-    ArtifactSpec, AsrRuntime, ExecutionSpec, RecognitionConfig, SpeakerSource, resolve_for_runtime,
-};
+use models::recognition::{ArtifactSpec, ExecutionSpec, RecognitionConfig, SpeakerSource, resolve};
 use pipeline::{EndpointProblem, EngineProvider, SummaryEndpoint};
 use std::{collections::BTreeMap, path::PathBuf};
 
 struct Provider {
     paths: BTreeMap<String, PathBuf>,
-    helper: PathBuf,
-    gpu: i32,
 }
 impl EngineProvider for Provider {
     fn artifact_path(&self, a: &ArtifactSpec) -> Result<PathBuf, String> {
@@ -43,11 +39,15 @@ impl EngineProvider for Provider {
             &path("wespeaker-voxceleb-resnet34-lm")?,
         )?))
     }
-    fn nemo_helper(&self) -> Result<PathBuf, String> {
-        Ok(self.helper.clone())
-    }
-    fn nemo_gpu(&self) -> i32 {
-        self.gpu
+    fn diarizer_exact(&self, spec: &ExecutionSpec) -> Result<Box<dyn asr::Diarizer>, String> {
+        let artifact = spec
+            .artifacts
+            .iter()
+            .find(|artifact| artifact.id == "nemotron-3-diarization-q80")
+            .ok_or_else(|| "Nemotron diarization artifact is absent".to_string())?;
+        let path = self.artifact_path(artifact)?;
+        let diarizer = asr::TranscribeDiarizer::load(path).map_err(|error| error.to_string())?;
+        Ok(Box::new(diarizer))
     }
     fn ready(&self, _: &str) -> bool {
         panic!("legacy readiness forbidden")
@@ -84,23 +84,14 @@ fn production_route_recording_excerpt() {
     {
         "off" => SpeakerSource::Off,
         "pyannote" => SpeakerSource::Pyannote,
-        "sortformer" => SpeakerSource::Sortformer,
         "nemotron" => SpeakerSource::Nemotron,
         _ => panic!("unknown speaker source"),
     };
-    let runtime = if std::env::var("LONGHAND_ROUTE_RUNTIME").as_deref() == Ok("nemo") {
-        AsrRuntime::Nemo
-    } else {
-        AsrRuntime::Transcribe
-    };
-    let spec = resolve_for_runtime(
-        &RecognitionConfig {
-            asr_model: model,
-            speaker_source: speaker,
-            ..Default::default()
-        },
-        runtime,
-    )
+    let spec = resolve(&RecognitionConfig {
+        asr_model: model,
+        speaker_source: speaker,
+        ..Default::default()
+    })
     .unwrap();
     let mapping: serde_json::Value = serde_json::from_slice(
         &std::fs::read(std::env::var("LONGHAND_ROUTE_PATHS").expect("LONGHAND_ROUTE_PATHS"))
@@ -118,16 +109,7 @@ fn production_route_recording_excerpt() {
             )
         })
         .collect();
-    let provider = Provider {
-        paths,
-        helper: std::env::var("LONGHAND_NEMO_HELPER")
-            .unwrap_or_default()
-            .into(),
-        gpu: std::env::var("LONGHAND_ROUTE_GPU")
-            .unwrap_or("-1".into())
-            .parse()
-            .unwrap(),
-    };
+    let provider = Provider { paths };
     let mut reader =
         hound::WavReader::open(std::env::var("LONGHAND_ROUTE_WAV").expect("LONGHAND_ROUTE_WAV"))
             .unwrap();
@@ -329,17 +311,10 @@ fn paced_durable_capture_runs_native_recognition_before_stop() {
         .as_deref()
         .unwrap_or("nemotron")
     {
-        "sortformer" => SpeakerSource::Sortformer,
         "nemotron" => SpeakerSource::Nemotron,
-        _ => panic!("live test requires separate NeMo speakers"),
+        _ => panic!("live test requires Nemotron speakers"),
     };
-    let runtime = if std::env::var("LONGHAND_ROUTE_RUNTIME").as_deref() == Ok("nemo") {
-        AsrRuntime::Nemo
-    } else {
-        AsrRuntime::Transcribe
-    };
-    let live_text = runtime == AsrRuntime::Nemo
-        && std::env::var("LONGHAND_LIVE_TEXT").as_deref() != Ok("false");
+    let live_text = std::env::var("LONGHAND_LIVE_TEXT").as_deref() != Ok("false");
     let live_speakers = std::env::var("LONGHAND_LIVE_SPEAKERS").as_deref() != Ok("false");
     let timing = |enabled| {
         if enabled {
@@ -348,16 +323,13 @@ fn paced_durable_capture_runs_native_recognition_before_stop() {
             models::recognition::ProcessingMode::AfterStop
         }
     };
-    let spec = resolve_for_runtime(
-        &RecognitionConfig {
-            asr_model: std::env::var("LONGHAND_ROUTE_MODEL").unwrap(),
-            speaker_source: speaker,
-            processing_mode: timing(live_text),
-            speaker_processing_mode: timing(live_speakers),
-            ..Default::default()
-        },
-        runtime,
-    )
+    let spec = resolve(&RecognitionConfig {
+        asr_model: std::env::var("LONGHAND_ROUTE_MODEL").unwrap(),
+        speaker_source: speaker,
+        processing_mode: timing(live_text),
+        speaker_processing_mode: timing(live_speakers),
+        ..Default::default()
+    })
     .unwrap();
     let mapping: serde_json::Value = serde_json::from_slice(
         &std::fs::read(std::env::var("LONGHAND_ROUTE_PATHS").unwrap()).unwrap(),
@@ -375,11 +347,6 @@ fn paced_durable_capture_runs_native_recognition_before_stop() {
                 )
             })
             .collect(),
-        helper: std::env::var("LONGHAND_NEMO_HELPER").unwrap().into(),
-        gpu: std::env::var("LONGHAND_ROUTE_GPU")
-            .unwrap_or("-1".into())
-            .parse()
-            .unwrap(),
     });
     let mut input = hound::WavReader::open(std::env::var("LONGHAND_ROUTE_WAV").unwrap()).unwrap();
     assert_eq!(input.spec().sample_rate, 16000);
@@ -513,21 +480,14 @@ fn paced_durable_capture_runs_native_recognition_before_stop() {
         .into_iter()
         .filter(|(key, _)| key.starts_with("recognition-epoch-"))
         .count();
-    if cancel_at.is_none() {
-        assert_eq!(epochs, seconds.div_ceil(1200));
-    }
+    assert_eq!(
+        epochs, 0,
+        "live output must not persist final speaker epochs"
+    );
     eprintln!(
         "live_finalize_seconds={:.3}",
         stopped.elapsed().as_secs_f64()
     );
-    let completed_live: Vec<_> = store
-        .lock()
-        .unwrap()
-        .checkpoints("live", stage)
-        .unwrap()
-        .into_iter()
-        .filter(|(key, _)| key.starts_with("recognition-epoch-"))
-        .collect();
     let segment = session_core::Segment {
         index: 0,
         offset_ms: 0,
@@ -584,18 +544,6 @@ fn paced_durable_capture_runs_native_recognition_before_stop() {
         eprintln!(
             "final_stage={task:?} seconds={:.3}",
             task_started.elapsed().as_secs_f64()
-        );
-    }
-    for (key, value) in completed_live {
-        assert_eq!(
-            store
-                .lock()
-                .unwrap()
-                .checkpoint_value("live", stage, &key)
-                .unwrap()
-                .as_deref(),
-            Some(value.as_str()),
-            "successful live epoch was replayed after Stop"
         );
     }
     let result = pipeline::recognition::saved_result(&store, "live")

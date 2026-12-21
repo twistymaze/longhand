@@ -181,7 +181,7 @@ CHECK_TIME_RANGES = {
 }
 STOP_COUNTDOWN_MIN_MINUTES = 1
 STOP_COUNTDOWN_MAX_MINUTES = 10
-SPEAKER_SOURCES = ("off", "pyannote", "sortformer", "nemotron")
+SPEAKER_SOURCES = ("off", "pyannote", "nemotron")
 PROCESSING_MODES = ("during_recording", "after_stop")
 
 BUILT_IN_PROMPT_IDS = ("topic-summary", "play-by-play")

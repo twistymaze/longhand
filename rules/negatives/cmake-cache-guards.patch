@@ -1,13 +1,8 @@
-diff --git a/scripts/build-nemo.sh b/scripts/build-nemo.sh
-index 1ac669a0..e088879f 100755
---- a/scripts/build-nemo.sh
-+++ b/scripts/build-nemo.sh
-@@ -35,7 +35,7 @@ missing_input() {
-     fi
-   # The same keys as the check in .github/actions/sccache-setup/action.yml;
-   # scripts/cmake-cache-guards.test.ts holds the two lists together.
--  done < <(grep -E '^(Vulkan_[A-Za-z_]+|CMAKE_TOOLCHAIN_FILE|CMAKE_[A-Z]+_COMPILER|CMAKE_(LINKER|AR|MT)):[A-Z]+=' "$1" | sed 's/^[^=]*=//' | tr -d '\r')
-+  done < <(grep -E '^(Vulkan_[A-Za-z_]+|CMAKE_TOOLCHAIN_FILE):[A-Z]+=' "$1" | sed 's/^[^=]*=//' | tr -d '\r')
-   return 1
- }
- for pair in "$tokenizer_build|$tokenizer_source" "$sdk_build|$source_dir" "$helper_build|$root/native/nemo-helper"; do
+diff --git a/.github/actions/sccache-setup/action.yml b/.github/actions/sccache-setup/action.yml
+--- a/.github/actions/sccache-setup/action.yml
++++ b/.github/actions/sccache-setup/action.yml
+@@ -124,3 +124,3 @@
+             fi
+-          done < <(grep -E '^(Vulkan_[A-Za-z_]+|CMAKE_TOOLCHAIN_FILE|CMAKE_[A-Z]+_COMPILER|CMAKE_(LINKER|AR|MT)):[A-Z]+=' "$1" | sed 's/^[^=]*=//' | tr -d '\r')
++          done < <(grep -E '^(Vulkan_[A-Za-z_]+|CMAKE_TOOLCHAIN_FILE|CMAKE_[A-Z]+_COMPILER):[A-Z]+=' "$1" | sed 's/^[^=]*=//' | tr -d '\r')
+           return 1

@@ -14,21 +14,17 @@ fn a_bundle_holds_every_speaker_model_that_a_choice_can_use() {
             "parakeet-unified-en-0.6b-q80",
             "pyannote-segmentation-3.0",
             "wespeaker-voxceleb-resnet34-lm",
-            "sortformer-v2-q80",
             "nemotron-3-diarization-q80",
         ]
     );
 }
 
 #[test]
-fn a_nemotron_streaming_bundle_holds_its_nemo_copy() {
+fn a_nemotron_streaming_bundle_contains_only_current_runtime_artifacts() {
     let ids = bundle_ids("nemotron-speech-streaming-en-0.6b-q80");
     assert_eq!(ids[0], "nemotron-speech-streaming-en-0.6b-q80");
-    assert!(ids.contains(&"nemo-nemotron-speech-streaming-en-0.6b-q80".to_string()));
-    assert!(
-        !bundle_ids("parakeet-tdt-0.6b-v3-q80")
-            .contains(&"nemo-parakeet-tdt-0.6b-v3-q80".to_string())
-    );
+    assert!(ids.contains(&"nemotron-3-diarization-q80".to_string()));
+    assert!(!ids.iter().any(|id| id.starts_with("nemo-")));
 }
 
 #[test]
@@ -54,42 +50,82 @@ fn off_needs_no_speaker_artifacts_and_is_deterministic() {
 }
 
 #[test]
-fn legacy_route_keeps_three_artifacts() {
+fn nemotron_is_the_default_and_uses_the_transcribe_runtime() {
+    assert_eq!(SpeakerSource::default(), SpeakerSource::Nemotron);
     assert_eq!(
-        resolve(&RecognitionConfig::default())
-            .unwrap()
-            .artifacts
-            .len(),
-        3
+        RecognitionConfig::default().speaker_source,
+        SpeakerSource::Nemotron
     );
+
+    let spec = resolve(&RecognitionConfig::default()).unwrap();
+    assert_eq!(
+        spec.artifacts
+            .iter()
+            .map(|artifact| artifact.id.as_str())
+            .collect::<Vec<_>>(),
+        ["parakeet-unified-en-0.6b-q80", "nemotron-3-diarization-q80"]
+    );
+    assert_eq!(spec.artifacts[1].format, "transcribe-gguf");
+    assert_eq!(
+        spec.runtimes
+            .iter()
+            .map(|runtime| runtime.name.as_str())
+            .collect::<Vec<_>>(),
+        ["transcribe.cpp"]
+    );
+    let diarization = &spec.artifacts[1];
+    assert_eq!(diarization.filename, "Nemotron-3-Diarization-Q8_0.gguf");
+    assert_eq!(
+        diarization.revision,
+        "dfb4385f5adcd8a108821404b787dbf3835b4590"
+    );
+    assert_eq!(
+        diarization.sha256,
+        "8bb6dbb3de10c94f2b413e83e0219f6a7c4a86e3a9be3074e2b46e17b9770028"
+    );
+    assert_eq!(
+        diarization.url,
+        "https://huggingface.co/handy-computer/Nemotron-3-Diarization-gguf/resolve/dfb4385f5adcd8a108821404b787dbf3835b4590/Nemotron-3-Diarization-Q8_0.gguf"
+    );
+    assert_eq!(diarization.size_bytes, 108_664_384);
+    let catalog_model = models::model("nemotron-3-diarization-q80").unwrap();
+    assert_eq!(
+        catalog_model.repository,
+        "https://huggingface.co/handy-computer/Nemotron-3-Diarization-gguf"
+    );
+    assert_eq!(catalog_model.licence.name, "OpenMDW-1.1");
+    assert_eq!(catalog_model.licence.url, "https://openmdw.ai/license/1-1/");
+    assert_eq!(spec.capabilities.maximum_speakers, Some(8));
+    assert!(spec.capabilities.live_speaker_analysis);
+    assert!(models::model("nemo-nemotron-speech-streaming-en-0.6b-q80").is_none());
 }
 
 #[test]
-fn limits_reject_exact_and_range_above_capacity() {
+fn nemotron_rejects_exact_and_range_counts_above_eight() {
     for count in [
-        SpeakerCount::Exact { count: 5 },
-        SpeakerCount::Range { min: 2, max: 5 },
+        SpeakerCount::Exact { count: 9 },
+        SpeakerCount::Range { min: 2, max: 9 },
     ] {
         let config = RecognitionConfig {
-            speaker_source: SpeakerSource::Sortformer,
+            speaker_source: SpeakerSource::Nemotron,
             speaker_count: Some(count),
             ..Default::default()
         };
         assert!(matches!(
             resolve(&config),
-            Err(ResolveError::SpeakerLimit { maximum: 4, .. })
+            Err(ResolveError::SpeakerLimit { maximum: 8, .. })
         ));
     }
 }
 
 #[test]
-fn unknown_count_retains_visible_capacity_and_unverified_claim() {
+fn nemotron_retains_its_visible_capacity_and_unverified_claim() {
     let config = RecognitionConfig {
-        speaker_source: SpeakerSource::Sortformer,
+        speaker_source: SpeakerSource::Nemotron,
         ..Default::default()
     };
     let spec = resolve(&config).unwrap();
-    assert_eq!(spec.capabilities.maximum_speakers, Some(4));
+    assert_eq!(spec.capabilities.maximum_speakers, Some(8));
     assert!(!spec.capabilities.locally_verified);
     assert_eq!(spec.artifacts.len(), 2);
 }
@@ -100,11 +136,7 @@ fn every_model_takes_speaker_labels_from_a_separate_speaker_model() {
         .iter()
         .filter(|m| m.kind == models::ModelKind::Asr)
     {
-        for speaker_source in [
-            SpeakerSource::Pyannote,
-            SpeakerSource::Sortformer,
-            SpeakerSource::Nemotron,
-        ] {
+        for speaker_source in [SpeakerSource::Pyannote, SpeakerSource::Nemotron] {
             let spec = resolve(&RecognitionConfig {
                 asr_model: model.id.clone(),
                 speaker_source,
@@ -147,7 +179,7 @@ fn offline_model_cannot_claim_live_text() {
 fn offline_text_can_have_live_separate_speaker_analysis() {
     let config = RecognitionConfig {
         asr_model: "whisper-large-v3-turbo-q5km".into(),
-        speaker_source: SpeakerSource::Sortformer,
+        speaker_source: SpeakerSource::Nemotron,
         speaker_processing_mode: ProcessingMode::DuringRecording,
         ..Default::default()
     };
@@ -157,22 +189,6 @@ fn offline_text_can_have_live_separate_speaker_analysis() {
     assert!(spec.enabled_live_speaker_analysis);
     assert!(spec.capabilities.live_speaker_analysis);
     assert!(!spec.capabilities.live_attributed_text);
-}
-
-#[test]
-fn one_family_uses_distinct_artifacts_for_each_runtime() {
-    use models::recognition::{AsrRuntime, resolve_for_runtime};
-    let config = RecognitionConfig {
-        asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
-        speaker_source: SpeakerSource::Nemotron,
-        ..Default::default()
-    };
-    let separate = resolve(&config).unwrap();
-    let combined = resolve_for_runtime(&config, AsrRuntime::Nemo).unwrap();
-    assert_ne!(separate.artifacts[0].sha256, combined.artifacts[0].sha256);
-    assert_eq!(separate.artifacts[0].format, "transcribe-gguf");
-    assert_eq!(combined.artifacts[0].format, "nemo-gguf");
-    assert_eq!(combined.runtimes.len(), 1);
 }
 
 #[test]
@@ -186,46 +202,36 @@ fn after_stop_speakers_accept_live_preview_but_do_not_claim_live_labels() {
     assert!(resolve(&config).is_ok());
     config.speaker_processing_mode = ProcessingMode::DuringRecording;
     assert!(resolve(&config).is_err());
-    config.speaker_source = SpeakerSource::Sortformer;
+    config.speaker_source = SpeakerSource::Nemotron;
     assert!(resolve(&config).is_ok());
 }
 
 #[test]
-fn live_nemotron_choices_select_the_combined_runtime_and_attributed_capability() {
+fn live_nemotron_uses_the_separate_transcribe_runtime() {
     for id in [
         "nemotron-speech-streaming-en-0.6b-q80",
         "nemotron-3.5-asr-streaming-0.6b-q80",
     ] {
-        for speaker_source in [SpeakerSource::Sortformer, SpeakerSource::Nemotron] {
-            let config = RecognitionConfig {
-                asr_model: id.into(),
-                speaker_source,
-                processing_mode: ProcessingMode::DuringRecording,
-                speaker_processing_mode: ProcessingMode::DuringRecording,
-                ..Default::default()
-            };
-            let spec = resolve(&config).unwrap();
-            assert_eq!(spec.artifacts[0].format, "nemo-gguf");
-            assert!(spec.capabilities.live_attributed_text);
-            assert_eq!(spec.runtimes.len(), 1);
-            assert_eq!(spec.config, config);
-        }
+        let config = RecognitionConfig {
+            asr_model: id.into(),
+            speaker_source: SpeakerSource::Nemotron,
+            processing_mode: ProcessingMode::DuringRecording,
+            speaker_processing_mode: ProcessingMode::DuringRecording,
+            ..Default::default()
+        };
+        let spec = resolve(&config).unwrap();
+        assert_eq!(spec.artifacts[0].format, "transcribe-gguf");
+        assert_eq!(spec.artifacts[1].format, "transcribe-gguf");
+        assert!(spec.capabilities.live_attributed_text);
+        assert_eq!(
+            spec.runtimes
+                .iter()
+                .map(|runtime| runtime.name.as_str())
+                .collect::<Vec<_>>(),
+            ["transcribe.cpp"]
+        );
+        assert_eq!(spec.config, config);
     }
-}
-
-#[test]
-fn explicit_transcribe_comparison_keeps_its_artifact_even_for_live_nemotron() {
-    use models::recognition::{AsrRuntime, resolve_for_runtime};
-    let config = RecognitionConfig {
-        asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
-        speaker_source: SpeakerSource::Nemotron,
-        processing_mode: ProcessingMode::DuringRecording,
-        speaker_processing_mode: ProcessingMode::DuringRecording,
-        ..Default::default()
-    };
-    let spec = resolve_for_runtime(&config, AsrRuntime::Transcribe).unwrap();
-    assert_eq!(spec.artifacts[0].format, "transcribe-gguf");
-    assert!(!spec.capabilities.live_attributed_text);
 }
 
 #[test]

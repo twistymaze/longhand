@@ -726,6 +726,30 @@ impl RecognitionChoice {
     ) -> (Self, bool) {
         let defaults = RecognitionChoice::default();
         let mut not_known = false;
+        let speaker_source = pick(
+            &fields.speaker_source,
+            defaults.speaker_source,
+            in_use.speaker_source,
+            &mut not_known,
+        );
+        let default_speaker_count = match &fields.default_speaker_count {
+            Field::Known(count) => count.map(SpeakerCountSetting::from),
+            Field::Absent => defaults.default_speaker_count,
+            Field::Unknown(_) => {
+                not_known = true;
+                in_use.default_speaker_count
+            }
+        };
+        let speaker_source = if !matches!(&fields.speaker_source, Field::Unknown(_))
+            && speaker_source == models::recognition::SpeakerSource::Nemotron
+            && default_speaker_count.is_some_and(|count| match count {
+                SpeakerCountSetting::Exact { count } => count > 8,
+                SpeakerCountSetting::Range { max, .. } => max > 8,
+            }) {
+            models::recognition::SpeakerSource::Pyannote
+        } else {
+            speaker_source
+        };
         let choice = Self {
             asr_model: pick(
                 &fields.asr_model,
@@ -739,12 +763,7 @@ impl RecognitionChoice {
                 in_use.live_transcript,
                 &mut not_known,
             ),
-            speaker_source: pick(
-                &fields.speaker_source,
-                defaults.speaker_source,
-                in_use.speaker_source,
-                &mut not_known,
-            ),
+            speaker_source,
             speaker_processing_mode: pick(
                 &fields.speaker_processing_mode,
                 defaults.speaker_processing_mode,
@@ -757,14 +776,7 @@ impl RecognitionChoice {
                 in_use.recognition_language.clone(),
                 &mut not_known,
             ),
-            default_speaker_count: match &fields.default_speaker_count {
-                Field::Known(count) => count.map(SpeakerCountSetting::from),
-                Field::Absent => defaults.default_speaker_count,
-                Field::Unknown(_) => {
-                    not_known = true;
-                    in_use.default_speaker_count
-                }
-            },
+            default_speaker_count,
         };
         (choice, not_known)
     }
@@ -1763,6 +1775,25 @@ fn rewrite_recognition_fields(
         );
         changed = true;
     }
+    let over_nemotron_limit = speaker_count.is_some_and(|count| match count {
+        models::recognition::SpeakerCount::Exact { count } => count > 8,
+        models::recognition::SpeakerCount::Range { max, .. } => max > 8,
+    });
+    let speaker_source = map.get("speaker_source").and_then(Value::as_str);
+    if speaker_source == Some("sortformer")
+        || (speaker_source == Some("nemotron") && over_nemotron_limit)
+    {
+        let source = if over_nemotron_limit {
+            models::recognition::SpeakerSource::Pyannote
+        } else {
+            models::recognition::SpeakerSource::Nemotron
+        };
+        map.insert(
+            "speaker_source".into(),
+            serde_json::to_value(source).expect("a speaker source serializes"),
+        );
+        changed = true;
+    }
     changed
 }
 
@@ -2741,7 +2772,7 @@ mod tests {
                 RecognitionChoice {
                     asr_model: "parakeet-tdt-0.6b-v3-q80".into(),
                     live_transcript: false,
-                    speaker_source: models::recognition::SpeakerSource::Sortformer,
+                    speaker_source: models::recognition::SpeakerSource::Nemotron,
                     speaker_processing_mode: models::recognition::ProcessingMode::DuringRecording,
                     recognition_language: Some("de".into()),
                     default_speaker_count: Some(SpeakerCountSetting::Exact { count: 3 }),
@@ -2758,7 +2789,7 @@ mod tests {
             assert_eq!(fields.live_transcript, Field::Known(false));
             assert_eq!(
                 fields.speaker_source,
-                Field::Known(models::recognition::SpeakerSource::Sortformer)
+                Field::Known(models::recognition::SpeakerSource::Nemotron)
             );
             assert_eq!(
                 fields.speaker_processing_mode,
@@ -3882,7 +3913,7 @@ mod tests {
         after.chosen_recognition = RecognitionChoice {
             asr_model: "whisper-large-v3-turbo-q5km".into(),
             live_transcript: false,
-            speaker_source: SpeakerSource::Sortformer,
+            speaker_source: SpeakerSource::Pyannote,
             speaker_processing_mode: ProcessingMode::AfterStop,
             recognition_language: Some("de".into()),
             default_speaker_count: None,
@@ -5080,7 +5111,7 @@ mod recognition_tests {
             }));
             assert!(changed);
             assert_eq!(settings.live_transcript, live);
-            assert_eq!(settings.speaker_source, SpeakerSource::Pyannote);
+            assert_eq!(settings.speaker_source, SpeakerSource::Nemotron);
             assert_eq!(
                 settings.recognition_config().speaker_processing_mode,
                 ProcessingMode::AfterStop
@@ -5093,13 +5124,103 @@ mod recognition_tests {
         let settings = Settings {
             asr_model: "whisper-large-v3-turbo-q5km".into(),
             live_transcript: false,
-            speaker_source: SpeakerSource::Sortformer,
+            speaker_source: SpeakerSource::Nemotron,
             speaker_processing_mode: ProcessingMode::DuringRecording,
             ..Settings::default()
         };
         let spec = models::recognition::resolve(&settings.recognition_config()).unwrap();
         assert!(!spec.enabled_live_transcription);
         assert!(spec.enabled_live_speaker_analysis);
+    }
+
+    #[test]
+    fn absent_shared_speaker_source_defaults_to_nemotron_and_explicit_values_stay_known() {
+        let absent = shared_settings::file::SharedFields::from_raw(&serde_json::Map::new());
+        let (choice, not_known) =
+            RecognitionChoice::from_shared(&absent, &RecognitionChoice::default());
+        assert!(!not_known);
+        assert_eq!(choice.speaker_source, SpeakerSource::Nemotron);
+
+        for (source, expected) in [
+            ("pyannote", SpeakerSource::Pyannote),
+            ("off", SpeakerSource::Off),
+        ] {
+            let raw = serde_json::json!({"speaker_source": source});
+            let fields = shared_settings::file::SharedFields::from_raw(raw.as_object().unwrap());
+            let (choice, not_known) =
+                RecognitionChoice::from_shared(&fields, &RecognitionChoice::default());
+            assert!(!not_known, "{source}");
+            assert_eq!(choice.speaker_source, expected, "{source}");
+        }
+
+        let raw = serde_json::json!({
+            "speaker_source": "sortformer",
+            "default_speaker_count": {"kind": "range", "min": 2, "max": 9},
+        });
+        let fields = shared_settings::file::SharedFields::from_raw(raw.as_object().unwrap());
+        assert_eq!(fields.speaker_source, Field::Known(SpeakerSource::Nemotron));
+        let (choice, not_known) =
+            RecognitionChoice::from_shared(&fields, &RecognitionChoice::default());
+        assert!(!not_known);
+        assert_eq!(choice.speaker_source, SpeakerSource::Pyannote);
+        assert_eq!(
+            choice.default_speaker_count,
+            Some(SpeakerCountSetting::Range { min: 2, max: 9 })
+        );
+
+        let raw = serde_json::json!({
+            "default_speaker_count": {"kind": "exact", "count": 9},
+        });
+        let fields = shared_settings::file::SharedFields::from_raw(raw.as_object().unwrap());
+        let (choice, not_known) =
+            RecognitionChoice::from_shared(&fields, &RecognitionChoice::default());
+        assert!(!not_known);
+        assert_eq!(choice.speaker_source, SpeakerSource::Pyannote);
+
+        let raw = serde_json::json!({
+            "speaker_source": "hologram",
+            "default_speaker_count": {"kind": "exact", "count": 9},
+        });
+        let fields = shared_settings::file::SharedFields::from_raw(raw.as_object().unwrap());
+        let (choice, not_known) =
+            RecognitionChoice::from_shared(&fields, &RecognitionChoice::default());
+        assert!(not_known);
+        assert_eq!(choice.speaker_source, SpeakerSource::Nemotron);
+    }
+
+    #[test]
+    fn local_sortformer_migration_uses_nemotron_or_pyannote_by_speaker_count() {
+        for (count, expected) in [
+            (
+                Some(models::recognition::SpeakerCount::Exact { count: 8 }),
+                "nemotron",
+            ),
+            (
+                Some(models::recognition::SpeakerCount::Exact { count: 9 }),
+                "pyannote",
+            ),
+            (None, "nemotron"),
+        ] {
+            let mut raw = serde_json::json!({"speaker_source": "sortformer"})
+                .as_object()
+                .unwrap()
+                .clone();
+            assert!(rewrite_recognition_fields(&mut raw, count));
+            assert_eq!(raw["speaker_source"], expected);
+        }
+
+        let mut raw = serde_json::json!({
+            "speaker_source": "nemotron",
+            "default_speaker_count": {"kind": "exact", "count": 9},
+        })
+        .as_object()
+        .unwrap()
+        .clone();
+        assert!(rewrite_recognition_fields(
+            &mut raw,
+            Some(models::recognition::SpeakerCount::Exact { count: 9 })
+        ));
+        assert_eq!(raw["speaker_source"], "pyannote");
     }
 
     const ENGLISH_ONLY: &str = "parakeet-unified-en-0.6b-q80";
@@ -5402,10 +5523,24 @@ mod stale_recognition_tests {
             fields.asr_model,
             Field::Known("whisper-large-v3-turbo-q5km".into())
         );
-        assert_eq!(
-            fields.speaker_source,
-            Field::Known(SpeakerSource::Sortformer)
-        );
+        assert_eq!(fields.speaker_source, Field::Known(SpeakerSource::Nemotron));
+    }
+
+    #[test]
+    fn local_sortformer_settings_migrate_by_speaker_count() {
+        for (count, expected) in [
+            (Some(8), SpeakerSource::Nemotron),
+            (Some(9), SpeakerSource::Pyannote),
+            (None, SpeakerSource::Nemotron),
+        ] {
+            let mut fields = json!({"speaker_source": "sortformer"});
+            if let Some(count) = count {
+                fields["default_speaker_count"] = json!({"kind": "exact", "count": count});
+            }
+            let (settings, updated) = settings_from_value(&current(fields));
+            assert!(updated);
+            assert_eq!(settings.speaker_source, expected);
+        }
     }
 
     #[test]

@@ -7,7 +7,6 @@ publish.workspace = true
 
 [dependencies]
 models = { path = "../models" }
-nemo-runtime = { path = "../nemo-runtime" }
 power = { path = "../power" }
 asr = { path = "../asr" }
 audio = { path = "../audio" }

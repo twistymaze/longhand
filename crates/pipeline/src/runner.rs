@@ -133,11 +133,11 @@ pub trait EngineProvider: Send + Sync {
             "exact speaker artifacts are unavailable".into(),
         ))
     }
-    fn nemo_helper(&self) -> Result<PathBuf, String> {
-        Err("packaged NeMo helper is unavailable".into())
-    }
-    fn nemo_gpu(&self) -> i32 {
-        -1
+    fn diarizer_exact(
+        &self,
+        _spec: &models::recognition::ExecutionSpec,
+    ) -> Result<Box<dyn asr::Diarizer>, String> {
+        Err("exact transcribe-cpp diarizer is unavailable".into())
     }
 
     /// A cheap readiness check. Exact loaders still validate artifact bytes.
@@ -1270,16 +1270,17 @@ impl Runner {
             let model = again
                 .or(record.asr_model)
                 .unwrap_or_else(|| self.env.engines.default_model());
-            let ready = if let Some(value) = store
-                .result_state(&id, "pending-snapshot")
-                .ok()?
-                .or(record.recognition_snapshot)
-            {
-                match serde_json::from_value::<models::recognition::ExecutionSpec>(value) {
-                    Ok(spec) => self.env.engines.ready_exact(&spec),
-                    // Claim invalid snapshots so their precise failure is visible.
-                    Err(_) => true,
-                }
+            let pending = store.result_state(&id, "pending-snapshot").ok()?;
+            let is_pending = pending.is_some();
+            let stored_count = if is_pending {
+                None
+            } else {
+                crate::recognition::model_count(record.speaker_count)
+            };
+            let ready = if let Some(value) = pending.or(record.recognition_snapshot) {
+                // Claim invalid snapshots so their precise failure is visible.
+                crate::recognition::stored_spec(&value, stored_count)
+                    .map_or(true, |spec| self.env.engines.ready_exact(&spec))
             } else {
                 self.env.engines.ready(&model)
             };

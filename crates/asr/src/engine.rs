@@ -109,7 +109,7 @@ static BACKENDS: Once = Once::new();
 /// Route native diagnostics into `log` and register compute backends. A
 /// no-op in a static (Metal) build; loads the per-ISA modules in a
 /// `dynamic-backends` build. Must run before the first model load.
-fn init_backends() {
+pub(crate) fn init_backends() {
     BACKENDS.call_once(|| {
         transcribe_cpp::init_logging();
         match transcribe_cpp::init_backends_default() {

@@ -1,0 +1,13 @@
+diff --git a/src-tauri/src/managers/models.rs b/src-tauri/src/managers/models.rs
+index 78b7395..bbf78c1 100644
+--- a/src-tauri/src/managers/models.rs
++++ b/src-tauri/src/managers/models.rs
+@@ -368,7 +368,7 @@ impl ModelsManager {
+ 
+     fn upgrade_artifacts(&self, settings: &Settings) -> Vec<ArtifactSpec> {
+         let config = settings.recognition_config();
+-        if !self.is_present(&config.asr_model) {
++        if settings.chosen_recognition.same_use(&settings.in_use()) || !self.is_present(&config.asr_model) {
+             // On a new installation Settings starts the first download.
+             return Vec::new();
+         }

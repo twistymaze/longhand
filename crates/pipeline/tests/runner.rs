@@ -6887,15 +6887,15 @@ async fn a_note_count_above_the_speaker_limit_is_refused_with_the_count_and_the_
     let r = rig().await;
     let home = saved_note(&r, None).await;
     edit_session_md(&home, |doc| {
-        doc.speaker_count = Some(SpeakerCount::Exact(5))
+        doc.speaker_count = Some(SpeakerCount::Exact(9))
     });
-    set_count(&r, Some(SpeakerCount::Exact(5)));
+    set_count(&r, Some(SpeakerCount::Exact(9)));
     let config = RecognitionConfig {
-        speaker_source: SpeakerSource::Sortformer,
+        speaker_source: SpeakerSource::Nemotron,
         ..settings()
     };
     let expected = refusal(
-        "This note has 5 speakers. Sortformer supports up to 4. Choose another speaker \
+        "This note has 9 speakers. Nemotron 3 supports up to 8. Choose another speaker \
          source in Settings.",
         true,
     );

@@ -1950,7 +1950,9 @@ pub fn resume_offset(
 /// The model and the live mode that a session records when it starts
 /// (KTD2). The live mode is true only when the selected model streams and
 /// the Live transcript switch is on (R18).
-fn recognition_count(count: Option<SpeakerCount>) -> Option<models::recognition::SpeakerCount> {
+pub(super) fn recognition_count(
+    count: Option<SpeakerCount>,
+) -> Option<models::recognition::SpeakerCount> {
     count.map(|c| match c {
         SpeakerCount::Exact(count) => models::recognition::SpeakerCount::Exact { count },
         SpeakerCount::Range { min, max } => models::recognition::SpeakerCount::Range { min, max },
@@ -2884,8 +2886,9 @@ impl CaptureManager {
             // recognition results (KTD12).
             pipeline::follow::follow_folder(&mut store, id, false).map_err(other)?;
             if let Some(value) = store.recognition_snapshot(id)? {
-                let spec: models::recognition::ExecutionSpec = serde_json::from_value(value)
-                    .map_err(|e| CaptureError::Other(e.to_string()))?;
+                let count = store.session(id)?.and_then(|record| record.speaker_count);
+                let spec = pipeline::recognition::stored_spec(&value, recognition_count(count))
+                    .map_err(other)?;
                 let missing = app.state::<Arc<ModelsManager>>().missing_spec(&spec);
                 if !missing.is_empty() {
                     return Err(CaptureError::Other(format!(
@@ -3804,8 +3807,9 @@ impl CaptureManager {
         let (id, _) = self.open_session()?.ok_or(CaptureError::NotCapturing)?;
         let store = self.store();
         if let Some(value) = store.recognition_snapshot(&id)? {
-            let spec: models::recognition::ExecutionSpec =
-                serde_json::from_value(value).map_err(|e| CaptureError::Other(e.to_string()))?;
+            let current = store.session(&id)?.and_then(|record| record.speaker_count);
+            let spec = pipeline::recognition::stored_spec(&value, recognition_count(current))
+                .map_err(|e| CaptureError::Other(e.to_string()))?;
             spec.validate_count(recognition_count(count))
                 .map_err(|e| CaptureError::Other(e.to_string()))?;
         }
@@ -5137,7 +5141,7 @@ mod tests {
         settings.chosen_recognition = crate::managers::settings::RecognitionChoice {
             asr_model: "parakeet-tdt-0.6b-v3-q80".into(),
             live_transcript: false,
-            speaker_source: SpeakerSource::Sortformer,
+            speaker_source: SpeakerSource::Nemotron,
             speaker_processing_mode: ProcessingMode::AfterStop,
             recognition_language: None,
             default_speaker_count: None,
@@ -5151,7 +5155,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(spec.config, settings.recognition_config());
-        assert_eq!(spec.config.speaker_source, SpeakerSource::Pyannote);
+        assert_eq!(spec.config.speaker_source, SpeakerSource::Nemotron);
         assert_eq!(spec.config.language.as_deref(), Some("en"));
         assert!(spec.enabled_live_transcription);
     }
@@ -5203,7 +5207,7 @@ mod tests {
         settings.chosen_recognition = crate::managers::settings::RecognitionChoice {
             asr_model: "nemotron-speech-streaming-en-0.6b-q80".into(),
             live_transcript: true,
-            speaker_source: SpeakerSource::Sortformer,
+            speaker_source: SpeakerSource::Nemotron,
             speaker_processing_mode: ProcessingMode::DuringRecording,
             recognition_language: None,
             default_speaker_count: None,
@@ -5218,7 +5222,7 @@ mod tests {
             spec.config.asr_model,
             "nemotron-speech-streaming-en-0.6b-q80"
         );
-        assert_eq!(spec.config.speaker_source, SpeakerSource::Sortformer);
+        assert_eq!(spec.config.speaker_source, SpeakerSource::Nemotron);
         assert!(!spec.enabled_live_transcription);
         assert!(!spec.enabled_live_speaker_analysis);
 
