@@ -1,0 +1,9 @@
+family = "summary-lab-prices"
+rule = "Cache only provider costs. Calculate missing costs with the prices of the run that uses the summary."
+state = "enforced"
+enforced_by = "cargo test -p summary-lab --test run a_reused_summary"
+
+[[negative]]
+apply = "rules/negatives/summary-lab-prices.patch"
+run = "cargo test -p summary-lab --test run a_reused_summary"
+expect = "panicked at crates/summary-lab/tests/run.rs"

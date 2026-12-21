@@ -42,7 +42,7 @@ use summary_agent::shapes::{
 use summary_agent::steps::StepUsage;
 use summary_agent::{Agent, Limits, MemoryNoteSource, NoteSource, Outcome, RunResult, ToolSet};
 
-use crate::run_config::{ModelEntry, Prices, RunConfig, Shape, model_folder, result_chars};
+use crate::run_config::{ModelEntry, RunConfig, Shape, model_folder, result_chars};
 use crate::snapshot::{self, Selected, Skipped};
 use crate::{judge, report};
 
@@ -342,6 +342,11 @@ async fn model_pairs(
         shared.routing,
     );
     let endpoint = (lab.resolve)(&model.model)?;
+    let prices = config
+        .models
+        .iter()
+        .find(|entry| entry.model() == model.model)
+        .and_then(ModelEntry::prices);
     for (note, prompt, details) in notes {
         let dir = shared
             .folder
@@ -363,7 +368,7 @@ async fn model_pairs(
                 "baseline {sample}: {} with {}",
                 note.note.note_id, model.model
             ));
-            let file = baseline(
+            let mut file = baseline(
                 &lab.out,
                 snapshot_root,
                 note,
@@ -372,14 +377,20 @@ async fn model_pairs(
                 prompt,
                 routing,
                 &config.pipeline,
-                config
-                    .models
-                    .iter()
-                    .find(|entry| entry.model() == model.model)
-                    .and_then(ModelEntry::prices),
                 sample,
             )
             .await?;
+            // Keep provider usage in the reuse cache. Each run can have different prices.
+            if let (Some(prices), Some(steps)) = (prices, &mut file.steps) {
+                for step in steps.iter_mut().filter(|step| step.cost == 0.0) {
+                    step.cost = prices.cost(
+                        step.input_tokens,
+                        step.cached_tokens,
+                        step.cache_write_tokens,
+                        step.output_tokens,
+                    );
+                }
+            }
             shared.count(|s| {
                 if file.reused {
                     s.baselines_reused += 1;
@@ -757,7 +768,6 @@ async fn baseline(
     prompt: &Prompt,
     routing: OpenRouterRouting,
     options: &PipelineOptions,
-    prices: Option<Prices>,
     sample: usize,
 ) -> Result<BaselineFile, String> {
     let mut key = baseline_key(note, model, endpoint, prompt, routing, options);
@@ -819,16 +829,6 @@ async fn baseline(
             )
         {
             steps.push(title);
-        }
-        if let Some(prices) = prices {
-            for step in steps.iter_mut().filter(|step| step.cost == 0.0) {
-                step.cost = prices.cost(
-                    step.input_tokens,
-                    step.cached_tokens,
-                    step.cache_write_tokens,
-                    step.output_tokens,
-                );
-            }
         }
         Ok::<_, String>((
             produced.summary.body,

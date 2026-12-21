@@ -162,11 +162,14 @@ async fn setup() -> Setup {
         } else {
             "A short reply."
         };
-        let reply = json!({
+        let mut reply = json!({
             "provider": "HostA",
             "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120, "cost": 0.001}
         });
+        if model == "test/unpriced" {
+            reply["usage"].as_object_mut().unwrap().remove("cost");
+        }
         (200, reply.to_string())
     });
     let mock = serve(HashMap::from([(
@@ -815,6 +818,26 @@ fn pipeline_only(setup: &Setup, name: &str, baselines: usize) -> RunConfig {
     config.runs = 0;
     config.baselines = baselines;
     config
+}
+
+#[tokio::test]
+async fn a_reused_summary_uses_the_prices_of_the_new_run() {
+    let setup = setup().await;
+    for (name, price) in [("first", 1.0), ("second", 2.0)] {
+        let mut config = pipeline_only(&setup, name, 1);
+        config.notes.ids = vec!["note-budget-review".into()];
+        config.models = vec![
+            serde_json::from_value(json!({
+                "model": "test/unpriced", "context_tokens": 32000,
+                "prices": {"input": price, "output": price}
+            }))
+            .unwrap(),
+        ];
+        let result = start(&setup, &config, Mode::New).await.unwrap();
+        assert_eq!(result.baselines_reused, usize::from(name == "second"));
+        let report = report_of(&setup, name);
+        assert_eq!(report.steps[0].cost, 120.0 * price / 1_000_000.0);
+    }
 }
 
 #[tokio::test]
