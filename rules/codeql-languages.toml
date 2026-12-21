@@ -1,0 +1,10 @@
+family = "codeql-languages"
+rule = "When the first or last source file of a monitored language changes the language set, check the CodeQL default setup before merge."
+state = "enforced"
+enforced_by = "node --test scripts/codeql-languages.test.ts"
+lessons = ["docs/solutions/test-failures/codeql-empty-language-on-main.md"]
+
+[[negative]]
+apply = "rules/negatives/codeql-languages.patch"
+run = "node --test scripts/codeql-languages.test.ts"
+expect = "Check c-cpp in GitHub Settings"
