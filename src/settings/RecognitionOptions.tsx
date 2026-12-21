@@ -627,7 +627,7 @@ export function RecognitionOptions({
                     <p>
                       Live text with speaker labels:{" "}
                       {current.capabilities.live_attributed_text
-                        ? "Supported"
+                        ? "Preview during recording. Labels are finalized after Stop."
                         : "Not supported"}
                     </p>
                     <p>

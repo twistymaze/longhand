@@ -222,7 +222,7 @@ fn live_nemotron_uses_the_separate_transcribe_runtime() {
         let spec = resolve(&config).unwrap();
         assert_eq!(spec.artifacts[0].format, "transcribe-gguf");
         assert_eq!(spec.artifacts[1].format, "transcribe-gguf");
-        assert!(!spec.capabilities.live_attributed_text);
+        assert!(spec.capabilities.live_attributed_text);
         assert_eq!(
             spec.runtimes
                 .iter()

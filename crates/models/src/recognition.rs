@@ -250,7 +250,7 @@ pub fn resolve(config: &RecognitionConfig) -> Result<ExecutionSpec, ResolveError
         capabilities: Capabilities {
             live_transcription: asr.streaming,
             live_speaker_analysis,
-            live_attributed_text: false,
+            live_attributed_text: asr.streaming && live_speaker_analysis,
             maximum_speakers,
             locally_verified: false,
         },

@@ -131,7 +131,7 @@ function resolve(config: RecognitionConfig): ExecutionSpec {
     capabilities: {
       live_transcription: config.asr_model === stream,
       live_speaker_analysis: config.speaker_source === "nemotron",
-      live_attributed_text: false,
+      live_attributed_text: config.asr_model === stream && config.speaker_source === "nemotron",
       maximum_speakers: config.speaker_source === "nemotron" ? 8 : null,
       locally_verified: false,
     },
