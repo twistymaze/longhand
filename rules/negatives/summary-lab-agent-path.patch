@@ -1,0 +1,13 @@
+diff --git b/crates/summary-lab/src/versus.rs a/crates/summary-lab/src/versus.rs
+index c54aed9..7cab522 100644
+--- b/crates/summary-lab/src/versus.rs
++++ a/crates/summary-lab/src/versus.rs
+@@ -315,7 +315,7 @@ pub(crate) async fn compare_runs(spec: &Spec, lab: &Lab<'_>) -> Result<(String,
+         .collect::<Result<Vec<_>, String>>()?;
+     let requests = requests(spec, &lab.out)?;
+     let scores = folder.join(match spec.compare {
+-        Compare::Agents => "", // Keep existing agent scores at the original path.
++        Compare::Agents => "agents",
+         Compare::Baselines => "baselines",
+         Compare::Halves => "halves",
+     });

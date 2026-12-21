@@ -1,0 +1,11 @@
+diff --git a/crates/summary-lab/src/run.rs b/crates/summary-lab/src/run.rs
+--- a/crates/summary-lab/src/run.rs
++++ b/crates/summary-lab/src/run.rs
+@@ -390,6 +390,7 @@
+                         step.output_tokens,
+                     );
+                 }
++                write_json(&lab.out.join(BASELINES).join(format!("{}.json", file.key)), &file)?;
+             }
+             shared.count(|s| {
+                 if file.reused {

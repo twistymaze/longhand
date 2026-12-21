@@ -51,6 +51,7 @@ fn pass_of<'a>(
     manual_notes: &str,
 ) -> Pass<'a> {
     Pass {
+        shared_layout: false,
         model,
         note: MemoryNoteSource::new(
             "note-budget-review".into(),
@@ -252,7 +253,7 @@ async fn progress_gives_the_current_part_total_after_a_halving() {
 }
 
 #[tokio::test]
-async fn a_writer_at_the_tool_call_limit_runs_again_with_no_tools() {
+async fn a_writer_answers_excess_calls_in_a_batch_without_running_them() {
     let limits = Limits {
         tool_calls: 1,
         ..Limits::default()
@@ -276,7 +277,9 @@ async fn a_writer_at_the_tool_call_limit_runs_again_with_no_tools() {
     assert_eq!(result.summary.as_deref(), Some("The summary."));
     let turns = model.turns();
     assert_eq!(turns.len(), 3);
-    assert!(turns[2].tools.is_empty(), "the second try has no tools");
+    assert!(turns[2].tools.is_empty());
+    assert_eq!(result.totals.tool_calls, 1);
+    assert!(tool_results(&turns[2])[1].contains("Not run"));
 }
 
 #[tokio::test]
@@ -450,6 +453,10 @@ async fn findings_go_to_a_reviser_whose_edits_change_only_their_text() {
     ]);
     let draft = "# Summary\n\nBudget is flat. Sam owns it.\n\n- Next review in May.";
     let result = pass(&model, Limits::default()).review(draft, 8, 400).await;
+    assert_eq!(
+        (result.totals.findings, result.totals.applied_edits),
+        (1, 2)
+    );
     assert_eq!(result.outcome, Outcome::Summary);
     assert_eq!(
         result.summary.as_deref(),
@@ -753,4 +760,139 @@ async fn a_writer_reads_lines_of_a_note_that_no_storage_folder_has() {
         "{}",
         results[0]
     );
+}
+
+#[tokio::test]
+async fn merged_review_applies_only_unique_edits_without_a_reviser() {
+    use summary_agent::passes::Review;
+    for (answer, expected) in [
+        (
+            r#"{"edits":[{"find":"X","replace":"Z"},{"find":"Y","replace":"B"}]}"#,
+            "X X B",
+        ),
+        ("NONE", "X X Y"),
+    ] {
+        let model = Script::new(vec![Ok(reply(vec![text(answer)], 10, 4))]);
+        let result = pass(&model, Limits::default())
+            .review_with("X X Y", 8, 400, Review::Merged)
+            .await;
+        assert_eq!(result.summary.as_deref(), Some(expected));
+        assert_eq!(model.turns().len(), 1);
+        assert!(format!("{:?}", model.turns()[0].prompt).contains("draft"));
+    }
+}
+
+#[tokio::test]
+async fn partial_review_retains_findings_and_records_the_missing_lines() {
+    use summary_agent::passes::Review;
+    let limits = Limits {
+        context_tokens: 5040,
+        reply_tokens: Some(1000),
+        ..Limits::default()
+    };
+    for mode in [Review::Full, Review::Merged] {
+        let model = Script::new(vec![
+            Ok(reply(vec![text("change A")], 10, 2)),
+            Err(SummarizeError::Transport("refused".into())),
+            Ok(reply(vec![text("change B")], 10, 2)),
+            Ok(reply(
+                vec![text(r#"{"edits":[{"find":"Draft","replace":"Edited"}]}"#)],
+                10,
+                2,
+            )),
+        ]);
+        let r = pass(&model, limits)
+            .review_with("Draft", 8, 8 * 1100, mode)
+            .await;
+        assert_eq!(r.summary.as_deref(), Some("Edited"));
+        assert!(r.detail.unwrap().contains("4-6"));
+        let t = format!("{:?}", model.turns()[3].prompt);
+        assert!(t.contains("change A") && t.contains("change B"));
+    }
+}
+
+#[tokio::test]
+async fn missing_audit_ranges_with_no_findings_need_no_reviser() {
+    let limits = Limits {
+        context_tokens: 5040,
+        reply_tokens: Some(1000),
+        ..Limits::default()
+    };
+    for both in [false, true] {
+        let fail = || Err(SummarizeError::Transport("offline".into()));
+        let model = Script::new(vec![
+            fail(),
+            if both {
+                fail()
+            } else {
+                Ok(reply(vec![text("NONE")], 10, 2))
+            },
+        ]);
+        let result = pass(&model, limits).review("Draft.", 8, 5600).await;
+        assert_eq!(result.summary.as_deref(), Some("Draft."));
+        assert_eq!(model.turns().len(), 2);
+        let detail = result.detail.unwrap();
+        assert!(detail.contains("1-5"));
+        assert_eq!(detail.contains("6-8"), both);
+    }
+}
+
+#[tokio::test]
+async fn writer_closes_with_both_results_and_only_restarts_if_cut_off() {
+    for cut in [false, true] {
+        let mut replies = vec![
+            Ok(reply(vec![text("- [00:00:01] budget talk")], 10, 5)),
+            Ok(reply(vec![call("c1", "get_note", json!({}))], 10, 5)),
+            Ok(reply(vec![call("c2", "get_note", json!({}))], 10, 5)),
+        ];
+        if cut {
+            replies.push(Err(SummarizeError::ReplyCutOff));
+        }
+        replies.push(Ok(reply(vec![text("Answer")], 10, 5)));
+        let model = Script::new(replies);
+        let source = Fixed::notes("evidence");
+        let tools = ToolSet::new(vec![&source]).unwrap();
+        let r = pass(
+            &model,
+            Limits {
+                tool_calls: 2,
+                ..Limits::default()
+            },
+        )
+        .timeline(&tools, 8, 400)
+        .await
+        .result;
+        let turns = model.turns();
+        assert_eq!(r.summary.as_deref(), Some("Answer"));
+        assert_eq!(r.totals.tool_calls, 2);
+        assert_eq!(turns.len(), 4 + usize::from(cut));
+        assert!(turns[3].tools.is_empty());
+        assert_eq!(tool_results(&turns[3]).len(), 2);
+        assert!(format!("{:?}", turns[3].prompt).contains("summary now"));
+        if cut {
+            assert!(turns[4].tools.is_empty() && turns[4].history.is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn cancellation_during_an_audit_stops_before_revision() {
+    struct Stopped(Script);
+    impl Model for Stopped {
+        fn cancelled(&self) -> bool {
+            !self.0.turns().is_empty()
+        }
+        fn turn<'a>(
+            &'a self,
+            label: &'a Label,
+            turn: &'a AgentTurn,
+        ) -> BoxFuture<'a, Result<AgentReply, SummarizeError>> {
+            self.0.turn(label, turn)
+        }
+    }
+    let model = Stopped(Script::new(vec![Ok(reply(vec![text("change A")], 10, 2))]));
+    pass(&model, Limits::default())
+        .review("Draft", 8, 400)
+        .await;
+    assert_eq!(model.0.kinds(), vec![RequestKind::Audit]);
 }

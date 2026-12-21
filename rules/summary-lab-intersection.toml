@@ -1,0 +1,9 @@
+family = "summary-lab-intersection"
+rule = "Check verification completeness against the intersection of note filters."
+state = "enforced"
+enforced_by = "cargo test -p summary-lab --test run verify_compares"
+
+[[negative]]
+apply = "rules/negatives/summary-lab-intersection.patch"
+run = "cargo test -p summary-lab --test run verify_compares"
+expect = "incomplete notes"

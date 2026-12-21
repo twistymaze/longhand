@@ -11,7 +11,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use pipeline::summarize::{BUDGET, INPUT, PROMPT, SummaryEndpoint, TITLE_REQUEST, produce};
+use pipeline::summarize::{
+    BUDGET, INPUT, PROMPT, PipelineOptions, Produced, SummaryEndpoint, TITLE_REQUEST,
+    measure_title_request, pending_title_request, produce, produce_measured,
+};
 use pipeline::{Control, SharedStore, StageError, Unattended, checkpoint};
 use serde_json::{Value, json};
 use session_core::Stage;
@@ -75,6 +78,27 @@ async fn run(
     .unwrap()
 }
 
+/// `produce_measured` for [`NOTE`] with the default options.
+async fn measured(store: &SharedStore, folder: &Path, endpoint: SummaryEndpoint) -> Produced {
+    let (store, folder) = (Arc::clone(store), folder.to_path_buf());
+    tokio::task::spawn_blocking(move || {
+        produce_measured(
+            &store,
+            NOTE,
+            &folder,
+            endpoint,
+            summarize::prompts::topic_summary(),
+            &PipelineOptions::default(),
+            &Unattended,
+            std::time::Duration::ZERO,
+            &mut |_, _, _| {},
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap()
+}
+
 /// The step of the pipeline that a request is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Turn {
@@ -97,11 +121,11 @@ fn user_text(body: &str) -> String {
 
 fn turn_of(body: &str) -> Turn {
     let text = user_text(body);
-    if text.contains("<findings>") {
+    if text.contains("</findings>") {
         Turn::Revise
-    } else if text.contains("<draft>") {
+    } else if text.contains("</draft>") {
         Turn::Audit
-    } else if text.contains("<timeline>") {
+    } else if text.contains("</timeline>") {
         Turn::Writer
     } else {
         Turn::Timeline
@@ -133,6 +157,21 @@ fn normal(turn: Turn) -> &'static str {
 
 fn ok(text: &str) -> (u16, String) {
     (200, http::chat_reply(text, "stop"))
+}
+
+/// A reply with `text` that reports 120 input tokens, 100 of them from
+/// the cache, and 7 output tokens.
+fn counted(text: &str) -> (u16, String) {
+    let reply = json!({
+        "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
+        "usage": {
+            "prompt_tokens": 120,
+            "completion_tokens": 7,
+            "total_tokens": 127,
+            "prompt_tokens_details": {"cached_tokens": 100}
+        }
+    });
+    (200, reply.to_string())
 }
 
 fn server_error() -> (u16, String) {
@@ -197,14 +236,13 @@ async fn an_auditor_failure_keeps_the_draft_and_the_summary_completes() {
     );
 }
 
-/// Covers R3, KTD12: a reviser edit changes the saved summary, and the
+/// Covers R3, KTD12: an auditor edit changes the saved summary, and the
 /// title request is made from the revised summary, not from the draft.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_reviser_edit_gives_the_saved_summary_and_the_title_request() {
+async fn an_auditor_edit_gives_the_saved_summary_and_the_title_request() {
     let (store, folder) = note();
     let mock = serve(|body| match turn_of(body) {
-        Turn::Audit => ok("missed [00:00:09] Sam owns the release notes."),
-        Turn::Revise => {
+        Turn::Audit => {
             ok(r#"{"edits": [{"find": "The draft summary.", "replace": "The revised summary."}]}"#)
         }
         turn => ok(normal(turn)),
@@ -219,10 +257,7 @@ async fn a_reviser_edit_gives_the_saved_summary_and_the_title_request() {
     .await
     .unwrap();
     assert_eq!(summary.body, "The revised summary.");
-    assert_eq!(
-        turns(&mock),
-        [Turn::Timeline, Turn::Writer, Turn::Audit, Turn::Revise]
-    );
+    assert_eq!(turns(&mock), [Turn::Timeline, Turn::Writer, Turn::Audit]);
     let request = pipeline::summarize::pending_title_request(&store, NOTE)
         .unwrap()
         .expect("a title request");
@@ -340,9 +375,7 @@ async fn a_cancel_during_the_review_publishes_nothing() {
         let turn = turn_of(body);
         if turn == Turn::Audit {
             cancel.0.store(true, Ordering::SeqCst);
-            // A finding, so that a run that missed the cancel would send
-            // the reviser.
-            return ok("missed: the date of the launch.");
+            return ok(r#"{"edits":[{"find":"draft","replace":"corrected"}]}"#);
         }
         ok(normal(turn))
     })
@@ -554,4 +587,93 @@ async fn nothing_transcribed_sends_no_request() {
     .unwrap();
     assert_eq!(summary.body, "Nothing was transcribed in this note.");
     assert!(mock.seen.lock().unwrap().is_empty());
+}
+
+/// The default options give the request order of `produce`, and the run
+/// reports the usage of each step. A second run gets each reply from its
+/// checkpoint: it sends no request and says that its turns were replayed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_measured_run_reports_each_step_and_a_second_run_reports_replayed_turns() {
+    let (store, folder) = note();
+    let mock = serve(|body| match turn_of(body) {
+        Turn::Audit => counted("NONE"),
+        turn => counted(normal(turn)),
+    })
+    .await;
+    let first = measured(&store, folder.path(), endpoint(&mock.base)).await;
+    assert_eq!(first.summary.body, "The draft summary.");
+    let order = [Turn::Timeline, Turn::Writer, Turn::Audit];
+    assert_eq!(turns(&mock), order);
+    let steps: Vec<(&str, usize)> = first
+        .steps
+        .iter()
+        .map(|s| (s.step.as_str(), s.requests))
+        .collect();
+    assert_eq!(steps, [("timeline", 1), ("writer", 1), ("auditors", 1),]);
+    assert!(
+        first
+            .steps
+            .iter()
+            .all(|s| (s.input_tokens, s.cached_tokens, s.output_tokens) == (120, 100, 7))
+    );
+    assert_eq!(first.replayed, 0);
+
+    let second = measured(&store, folder.path(), endpoint(&mock.base)).await;
+    assert_eq!(second.summary.body, first.summary.body);
+    assert_eq!(turns(&mock), order);
+    assert_eq!(second.replayed, 3);
+}
+
+/// The title request of a run reports its usage as the step "title".
+#[tokio::test(flavor = "multi_thread")]
+async fn the_title_request_reports_its_usage_as_a_step() {
+    let (store, folder) = note();
+    let mock = serve(|body| counted(normal(turn_of(body)))).await;
+    measured(&store, folder.path(), endpoint(&mock.base)).await;
+    let request = pending_title_request(&store, NOTE).unwrap().unwrap();
+    let endpoint = endpoint(&mock.base);
+    let (title, step) = tokio::task::spawn_blocking(move || {
+        measure_title_request(
+            NOTE,
+            &endpoint,
+            &request,
+            &Unattended,
+            std::time::Duration::ZERO,
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(title.is_ok());
+    assert_eq!((step.step.as_str(), step.requests), ("title", 1));
+    assert_eq!(
+        (step.input_tokens, step.cached_tokens, step.output_tokens),
+        (120, 100, 7)
+    );
+    assert!(!step.usage_incomplete);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_title_request_still_counts() {
+    let (store, folder) = note();
+    let mock = serve(|body| counted(normal(turn_of(body)))).await;
+    measured(&store, folder.path(), endpoint(&mock.base)).await;
+    let request = pending_title_request(&store, NOTE).unwrap().unwrap();
+    let failing = serve(|_| server_error()).await;
+    let endpoint = endpoint(&failing.base);
+    let (title, step) = tokio::task::spawn_blocking(move || {
+        measure_title_request(
+            NOTE,
+            &endpoint,
+            &request,
+            &Unattended,
+            std::time::Duration::ZERO,
+        )
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    assert!(title.is_err());
+    assert_eq!((step.requests, step.failed_requests), (1, 1));
+    assert!(step.usage_incomplete);
 }

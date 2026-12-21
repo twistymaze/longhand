@@ -31,6 +31,15 @@
 //! network. `compare` prints one table from runs with the same notes,
 //! models and baselines.
 //!
+//! `versus` judges the summaries of runs in the same requests. With
+//! `--baselines`, the summaries are the baselines of each run, which
+//! compares the app's pipeline with two sets of pipeline options. With
+//! `--baselines --split`, they are the two halves of the baselines of one run.
+//!
+//! `notes` makes a note in a storage folder from each audio file, with the
+//! recognition of the app and no summary. The storage folder must be
+//! outside a Git repository.
+//!
 //! A model id that starts with `litellm:` goes to the LiteLLM server in
 //! `LITELLM_BASE_URL` with `LITELLM_API_KEY`. Every other model goes to
 //! OpenRouter with `OPENROUTER_API_KEY`. Each key can also come from a
@@ -47,19 +56,22 @@ use summary_lab::hosts::check;
 use summary_lab::report;
 use summary_lab::run::{DEFAULT_OUT, Lab, Mode, run};
 use summary_lab::run_config::{RunConfig, check_name};
-use summary_lab::versus::{Spec as VersusSpec, versus};
+use summary_lab::versus::{Compare, Spec as VersusSpec, versus};
 
 const USAGE: &str = "usage:
   summary-lab check-hosts [--model <id>]... [--models <file>] [--tries 3] [--zdr]
   summary-lab tool <name> <json> --root <storage folder> [--max-chars 20000]
   summary-lab run --config <file> [--resume | --dry-run] [--out .context/summary-lab]
+  summary-lab verify --config <file> [--resume | --dry-run] [--out .context/summary-lab]
   summary-lab report <run> [--out .context/summary-lab]
   summary-lab compare <run> <run>... [--out .context/summary-lab]
   summary-lab cross --name <name> --reference <run>/<model folder>... \\
       --candidate <run>[/<model folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
-  summary-lab versus --name <name> --run <reference run> --run <run>... [--model <folder>]... \\
-      [--judge <id>]... \\
-      [--seed 1] [--out .context/summary-lab]";
+  summary-lab versus --name <name> --run <reference run> --run <run>... [--baselines] \\
+      [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
+  summary-lab versus --name <name> --run <run> --baselines --split \\
+      [--model <folder>]... [--judge <id>]... [--seed 1] [--out .context/summary-lab]
+  summary-lab notes --audio <file>... --storage <folder> --models <folder> [--model-id <name>]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -67,11 +79,13 @@ async fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("check-hosts") => check_hosts(&args[1..]).await,
         Some("tool") => tool(&args[1..]),
-        Some("run") => run_command(&args[1..]).await,
+        Some("run") => run_command(&args[1..], false).await,
+        Some("verify") => run_command(&args[1..], true).await,
         Some("report") => report_command(&args[1..], false),
         Some("compare") => report_command(&args[1..], true),
         Some("cross") => cross_command(&args[1..]).await,
         Some("versus") => versus_command(&args[1..]).await,
+        Some("notes") => notes_command(&args[1..]).await,
         _ => Err(String::new()),
     };
     match result {
@@ -177,6 +191,37 @@ fn tool(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+async fn notes_command(args: &[String]) -> Result<(), String> {
+    let (mut audio, mut storage, mut models) = (Vec::new(), None, None);
+    let mut model_id = summary_lab::notes::DEFAULT_MODEL_ID.to_string();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let mut value = || {
+            args.next()
+                .cloned()
+                .ok_or(format!("{arg} needs a value\n{USAGE}"))
+        };
+        match arg.as_str() {
+            "--audio" => audio.push(PathBuf::from(value()?)),
+            "--storage" => storage = Some(PathBuf::from(value()?)),
+            "--models" => models = Some(PathBuf::from(value()?)),
+            "--model-id" => model_id = value()?,
+            other => return Err(format!("notes does not take {other}\n{USAGE}")),
+        }
+    }
+    let spec = summary_lab::notes::Spec {
+        audio,
+        storage: storage.ok_or(format!("notes needs --storage\n{USAGE}"))?,
+        models: models.ok_or(format!("notes needs --models\n{USAGE}"))?,
+        model_id,
+    };
+    summary_lab::notes::make(&spec, &mut |made| {
+        println!("{}", summary_lab::notes::line(made));
+    })
+    .await
+    .map(|_| ())
+}
+
 async fn cross_command(args: &[String]) -> Result<(), String> {
     let mut out = PathBuf::from(DEFAULT_OUT);
     let (mut name, mut references, mut candidates, mut judges, mut seed) =
@@ -236,6 +281,8 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
     let mut out = PathBuf::from(DEFAULT_OUT);
     let (mut name, mut runs, mut judges, mut models, mut seed) =
         (None, Vec::new(), Vec::new(), Vec::new(), 1);
+    let mut compare = Compare::Agents;
+    let mut split = false;
     let mut args = args.iter();
     while let Some(arg) = args.next() {
         let mut value = || {
@@ -244,6 +291,12 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
                 .ok_or(format!("{arg} needs a value\n{USAGE}"))
         };
         match arg.as_str() {
+            "--baselines" if compare == Compare::Agents => compare = Compare::Baselines,
+            "--split" => split = true,
+            "--halves" if compare == Compare::Agents => compare = Compare::Halves,
+            "--baselines" | "--halves" => {
+                return Err("use --baselines or --halves, not both".into());
+            }
             "--name" => name = Some(value()?),
             "--run" => runs.push(value()?),
             "--model" => models.push(value()?),
@@ -255,7 +308,16 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
     }
     let name = name.ok_or(format!("versus needs --name\n{USAGE}"))?;
     check_name(&name)?;
-    if runs.len() < 2 {
+    if split {
+        if compare != Compare::Baselines {
+            return Err("--split needs --baselines".into());
+        }
+        compare = Compare::Halves;
+    }
+    if compare == Compare::Halves && runs.len() != 1 {
+        return Err(format!("versus --halves needs one --run\n{USAGE}"));
+    }
+    if compare != Compare::Halves && runs.len() < 2 {
         return Err(format!("versus needs two or more --run\n{USAGE}"));
     }
     let spec = VersusSpec {
@@ -268,6 +330,7 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
         },
         seed,
         models,
+        compare,
     };
     let resolve = |model: &str| endpoint_for(model, lookup);
     let log = |line: &str| eprintln!("{line}");
@@ -280,7 +343,7 @@ async fn versus_command(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-async fn run_command(args: &[String]) -> Result<(), String> {
+async fn run_command(args: &[String], verify: bool) -> Result<(), String> {
     let mut config = None;
     let mut mode = Mode::New;
     let mut out = PathBuf::from(DEFAULT_OUT);
@@ -303,6 +366,9 @@ async fn run_command(args: &[String]) -> Result<(), String> {
         resolve: &resolve,
         log: &log,
     };
+    if verify {
+        return summary_lab::verify::verify(config, mode, &lab).await;
+    }
     let summary = run(&config, mode, &lab).await?;
     if mode == Mode::DryRun {
         return Ok(());

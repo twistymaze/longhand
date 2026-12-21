@@ -17,6 +17,7 @@ use summary_lab::judge::JudgeFile;
 use summary_lab::report::{self, Report};
 use summary_lab::run::{AgentFile, BaselineFile, Lab, Mode, RunSummary, read_manifest, run};
 use summary_lab::run_config::{ModelEntry, NotesFilter, RunConfig, Shape};
+use summary_lab::versus::Compare;
 
 const KEY: &str = "k-secret-test-key";
 const MODEL: &str = "test/model-a";
@@ -106,12 +107,18 @@ fn user_text(request: &Value) -> String {
 /// The pipeline step of `request`, or `None` for a request of the lab's
 /// agent or of a judge.
 fn pipeline_turn(request: &Value) -> Option<Turn> {
+    // The title request is the writer's request, the summary as an
+    // assistant message, and one more user message.
+    let messages = request["messages"].as_array()?;
+    if messages.len() > 2 && messages[messages.len() - 2]["role"] == "assistant" {
+        return None;
+    }
     let text = user_text(request);
-    if text.contains("<findings>") {
+    if text.contains("</findings>") {
         Some(Turn::Revise)
-    } else if text.contains("<draft>") {
+    } else if text.contains("</draft>") {
         Some(Turn::Audit)
-    } else if text.contains("<timeline>") {
+    } else if text.contains("</timeline>") {
         Some(Turn::Writer)
     } else if text.contains("First write a <people> block") {
         Some(Turn::Timeline)
@@ -155,11 +162,14 @@ async fn setup() -> Setup {
         } else {
             "A short reply."
         };
-        let reply = json!({
+        let mut reply = json!({
             "provider": "HostA",
             "choices": [{"message": {"role": "assistant", "content": text}, "finish_reason": "stop"}],
             "usage": {"prompt_tokens": 100, "completion_tokens": 20, "total_tokens": 120, "cost": 0.001}
         });
+        if model == "test/unpriced" {
+            reply["usage"].as_object_mut().unwrap().remove("cost");
+        }
         (200, reply.to_string())
     });
     let mock = serve(HashMap::from([(
@@ -434,6 +444,9 @@ async fn a_dry_run_writes_no_file_and_sends_no_request() {
     start(&setup, &config(&setup, "plan"), Mode::DryRun)
         .await
         .unwrap();
+    start(&setup, &pipeline_only(&setup, "plan-2", 4), Mode::DryRun)
+        .await
+        .unwrap();
     assert!(fs::read_dir(setup.out.path()).unwrap().next().is_none());
     assert!(setup.mock.seen.lock().unwrap().is_empty());
 }
@@ -596,6 +609,7 @@ async fn a_run_with_no_summary_is_not_judged_and_counts_as_no_summary() {
         context_tokens: Some(32_000),
         output_tokens: None,
         thinking: None,
+        prices: None,
     }];
     start(&setup, &config, Mode::New).await.unwrap();
     let report = report_of(&setup, "empty");
@@ -760,6 +774,7 @@ async fn versus_puts_each_run_in_one_request_and_reports_the_differences() {
         judges: vec!["judge/a".into()],
         seed: 7,
         models: Vec::new(),
+        compare: Compare::Agents,
     };
     let text = summary_lab::versus::versus(&spec, &lab).await.unwrap();
     // 3 samples with 1 judge for each note.
@@ -794,4 +809,264 @@ fn the_bootstrap_interval_holds_the_mean_and_repeats_for_a_seed() {
         Some((low, high))
     );
     assert_eq!(summary_lab::versus::bootstrap(&[1.0], 3), None);
+}
+
+/// A configuration with `baselines` baselines for each note and no agent
+/// run.
+fn pipeline_only(setup: &Setup, name: &str, baselines: usize) -> RunConfig {
+    let mut config = config(setup, name);
+    config.runs = 0;
+    config.baselines = baselines;
+    config
+}
+
+#[tokio::test]
+async fn a_reused_summary_uses_the_prices_of_the_new_run() {
+    let setup = setup().await;
+    for (name, price) in [("first", 1.0), ("second", 2.0)] {
+        let mut config = pipeline_only(&setup, name, 1);
+        config.notes.ids = vec!["note-budget-review".into()];
+        config.models = vec![
+            serde_json::from_value(json!({
+                "model": "test/unpriced", "context_tokens": 32000,
+                "prices": {"input": price, "output": price}
+            }))
+            .unwrap(),
+        ];
+        let result = start(&setup, &config, Mode::New).await.unwrap();
+        assert_eq!(result.baselines_reused, usize::from(name == "second"));
+        let report = report_of(&setup, name);
+        assert_eq!(report.steps[0].cost, 120.0 * price / 1_000_000.0);
+    }
+}
+
+#[tokio::test]
+async fn verify_compares_four_fresh_samples_and_resumes_without_new_requests() {
+    let setup = setup().await;
+    let mut config = config(&setup, "verify");
+    config.notes.ids.retain(|id| USED.contains(&id.as_str()));
+    config.judges = vec!["judge/a".into()];
+    let resolve = |model: &str| {
+        Ok(Endpoint {
+            provider: Provider::OpenRouter,
+            base_url: setup.mock.base.clone(),
+            model: model.to_string(),
+            credential: Some(KEY.to_string()),
+        })
+    };
+    let lab = Lab {
+        out: setup.out.path().to_path_buf(),
+        resolve: &resolve,
+        log: &|_| {},
+    };
+    let mut single = config.clone();
+    single.notes.ids.truncate(1);
+    let error = summary_lab::verify::verify(single, Mode::New, &lab)
+        .await
+        .unwrap_err();
+    assert!(error.contains("at least two usable notes"), "{error}");
+    assert!(setup.mock.seen.lock().unwrap().is_empty());
+    config.notes.list = Some(json!({"title": "review"}));
+    summary_lab::verify::verify(config.clone(), Mode::New, &lab)
+        .await
+        .unwrap();
+    let count = || setup.mock.seen.lock().unwrap().len();
+    let sent = count();
+    let timelines = setup
+        .mock
+        .seen
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|s| s.method == "POST")
+        .filter_map(|s| pipeline_turn(&s.json()))
+        .filter(|t| *t == Turn::Timeline)
+        .count();
+    assert_eq!(timelines, 8 * 2);
+    summary_lab::verify::verify(config, Mode::Resume, &lab)
+        .await
+        .unwrap();
+    assert_eq!(count(), sent);
+}
+
+/// `versus` on the runs `runs` with one scripted judge.
+async fn versus_of(setup: &Setup, runs: &[&str], compare: Compare) -> Result<String, String> {
+    let base = setup.mock.base.clone();
+    let resolve = move |model: &str| {
+        Ok(Endpoint {
+            provider: Provider::OpenRouter,
+            base_url: base.clone(),
+            model: model.to_string(),
+            credential: Some(KEY.to_string()),
+        })
+    };
+    let log = |_: &str| {};
+    let lab = Lab {
+        out: setup.out.path().to_path_buf(),
+        resolve: &resolve,
+        log: &log,
+    };
+    let spec = summary_lab::versus::Spec {
+        name: format!("vs-{}", runs.join("-")),
+        runs: runs.iter().map(|r| r.to_string()).collect(),
+        judges: vec!["judge/a".into()],
+        seed: 7,
+        models: Vec::new(),
+        compare,
+    };
+    summary_lab::versus::versus(&spec, &lab).await
+}
+
+#[tokio::test]
+async fn a_run_with_no_agent_runs_measures_the_steps_of_each_baseline() {
+    let setup = setup().await;
+    let summary = start(&setup, &pipeline_only(&setup, "steps", 2), Mode::New)
+        .await
+        .unwrap();
+    assert_eq!(
+        (summary.baselines_written, summary.agent_runs),
+        (2 * USED.len(), 0)
+    );
+    let file = baseline(&setup, "steps", "note-budget-review");
+    let steps: Vec<(String, usize)> = file
+        .steps
+        .unwrap()
+        .into_iter()
+        .map(|s| (s.step, s.requests))
+        .collect();
+    let expected = [
+        ("timeline", 1),
+        ("writer", 1),
+        ("auditors", 1),
+        ("title", 1),
+    ];
+    assert_eq!(
+        steps,
+        expected.map(|(step, requests)| (step.to_string(), requests))
+    );
+
+    let report = report_of(&setup, "steps");
+    assert_eq!(report.steps.len(), 4);
+    assert!(report.steps.iter().all(|s| s.baselines == 2 * USED.len()));
+    let cost: f64 = report.steps.iter().map(|s| s.cost_share).sum();
+    assert!((cost - 1.0).abs() < 1e-9, "{cost}");
+    // Each request of the scripted endpoint reports 100 input tokens. A
+    // note whose title the app does not propose has no title request.
+    assert!(report.steps[..3].iter().all(|s| s.input_tokens == 100.0));
+    assert!(report.steps[3].requests <= 1.0);
+    let run = &report.pipeline_runs[0];
+    assert_eq!((run.baselines, run.not_measured), (2, 0));
+    assert_eq!(
+        (run.writer_tools, run.findings, run.applied_edits),
+        (0.0, Some(0.0), Some(0.0))
+    );
+    assert_eq!(run.requests, 4.0);
+    let text = fs::read_to_string(setup.out.path().join("steps/report.md")).unwrap();
+    assert!(text.contains("## Pipeline steps") && text.contains("| auditors | 1.0 |"));
+}
+
+#[tokio::test]
+async fn a_baseline_file_with_no_steps_is_not_measured() {
+    let setup = setup().await;
+    start(&setup, &pipeline_only(&setup, "old", 1), Mode::New)
+        .await
+        .unwrap();
+    for note in fs::read_dir(setup.out.path().join("old/results")).unwrap() {
+        let path = note.unwrap().path().join("test_model-a/baseline.json");
+        let mut file: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        file.as_object_mut().unwrap().remove("steps");
+        fs::write(&path, file.to_string()).unwrap();
+    }
+    let report = report::build(&setup.out.path().join("old")).unwrap();
+    assert!(report.steps.is_empty());
+    assert!(
+        report
+            .pipeline_runs
+            .iter()
+            .all(|r| (r.baselines, r.not_measured) == (0, 1))
+    );
+    assert!(!report::markdown(&report).contains("## Pipeline steps"));
+}
+
+#[tokio::test]
+async fn versus_halves_puts_two_baselines_of_one_run_in_each_request() {
+    let setup = setup().await;
+    start(&setup, &pipeline_only(&setup, "four", 4), Mode::New)
+        .await
+        .unwrap();
+    let text = versus_of(&setup, &["four"], Compare::Halves).await.unwrap();
+    let dir = setup
+        .out
+        .path()
+        .join("vs-four/halves/note-budget-review/test_model-a");
+    // 2 pairs with 1 judge for each note.
+    assert_eq!(fs::read_dir(&dir).unwrap().count(), 2);
+    let judged: JudgeFile =
+        serde_json::from_str(&fs::read_to_string(dir.join("judge-judge_a-2.json")).unwrap())
+            .unwrap();
+    let mut sources: Vec<&str> = judged.order.iter().map(|c| c.source.as_str()).collect();
+    sources.sort();
+    assert_eq!(sources, ["run:four#first", "run:four#second"]);
+    for metric in ["Overall", "Coverage", "Faithfulness"] {
+        assert!(
+            text.contains(&format!(
+                "| judge/a | {metric} | 6 | 0.000 | 0.000 to 0.000 | 0.000 |"
+            )),
+            "{text}"
+        );
+    }
+    // Equal texts get equal scores: no difference, and a tie for each
+    // note.
+    let row = text
+        .lines()
+        .find(|l| l.starts_with("| run:four#second"))
+        .unwrap();
+    assert!(
+        row.contains("| 0.00 |") && row.contains("| 0/3/0 |"),
+        "{row}"
+    );
+
+    start(&setup, &pipeline_only(&setup, "two-only", 2), Mode::New)
+        .await
+        .unwrap();
+    let error = versus_of(&setup, &["two-only"], Compare::Halves)
+        .await
+        .unwrap_err();
+    assert!(error.contains("need 4 or more"), "{error}");
+}
+
+#[tokio::test]
+async fn versus_baselines_pairs_the_baselines_of_two_runs_and_refuses_other_notes() {
+    let setup = setup().await;
+    for name in ["today", "changed"] {
+        start(&setup, &pipeline_only(&setup, name, 2), Mode::New)
+            .await
+            .unwrap();
+    }
+    let text = versus_of(&setup, &["today", "changed"], Compare::Baselines)
+        .await
+        .unwrap();
+    let dir = setup
+        .out
+        .path()
+        .join("vs-today-changed/baselines/note-budget-review/test_model-a");
+    let judged: JudgeFile =
+        serde_json::from_str(&fs::read_to_string(dir.join("judge-judge_a-2.json")).unwrap())
+            .unwrap();
+    let mut sources: Vec<&str> = judged.order.iter().map(|c| c.source.as_str()).collect();
+    sources.sort();
+    assert_eq!(sources, ["run:changed", "run:today"]);
+    let row = text
+        .lines()
+        .find(|l| l.starts_with("| run:changed"))
+        .unwrap();
+    assert!(row.contains("| 0/3/0 |"), "{row}");
+
+    let mut fewer = pipeline_only(&setup, "fewer", 2);
+    fewer.notes.ids.retain(|id| id != USED[0]);
+    start(&setup, &fewer, Mode::New).await.unwrap();
+    let error = versus_of(&setup, &["today", "fewer"], Compare::Baselines)
+        .await
+        .unwrap_err();
+    assert!(error.contains("does not have the notes"), "{error}");
 }

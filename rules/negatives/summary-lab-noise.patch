@@ -1,0 +1,17 @@
+diff --git b/crates/summary-lab/src/verify.rs a/crates/summary-lab/src/verify.rs
+index dd0725c..845e811 100644
+--- b/crates/summary-lab/src/verify.rs
++++ a/crates/summary-lab/src/verify.rs
+@@ -49,12 +49,6 @@ pub async fn verify(mut config: RunConfig, mode: Mode, lab: &Lab<'_>) -> Result<
+         } else {
+             mode
+         };
+-        if start != Mode::Resume {
+-            let (selected, _) = crate::snapshot::select(&config.storage, &config.notes)?;
+-            if selected.len() < 2 {
+-                return Err("verify needs at least two usable notes to estimate noise".into());
+-            }
+-        }
+         if let Some(reason) = run(&config, start, lab).await?.stopped {
+             return Err(reason);
+         }

@@ -1955,11 +1955,11 @@ fn turn_of(body: &str) -> Turn {
         return Turn::Title;
     }
     let user = user_content(body);
-    if user.contains("<findings>") {
+    if user.contains("</findings>") {
         Turn::Revise
-    } else if user.contains("<draft>") {
+    } else if user.contains("</draft>") {
         Turn::Audit
-    } else if user.contains("<timeline>") || user.contains("<summary part=") {
+    } else if user.contains("</timeline>") || user.contains("<summary part=") {
         Turn::Writer
     } else {
         Turn::Timeline
@@ -3613,7 +3613,7 @@ async fn a_note_is_summarized_with_its_shown_type_its_tags_and_its_user_title() 
             "{system}"
         );
         assert!(
-            user.starts_with(
+            user.contains(
                 "<session_details>\nType: One on One\nTitle: Budget review\n\
                  Tag: Person::Nathan\nTag: Budget\n</session_details>\n"
             ),
@@ -3667,7 +3667,7 @@ async fn a_regeneration_sends_the_type_and_the_tags_that_the_note_has_now() {
     assert!(calls.len() > before);
     for (_, user) in &calls[before..] {
         assert!(
-            user.starts_with(
+            user.contains(
                 "<session_details>\nType: Pathfinder\nTag: Person::Nathan\n</session_details>\n"
             ),
             "{user}"

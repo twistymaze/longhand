@@ -5707,9 +5707,13 @@ dependencies = [
 name = "summary-lab"
 version = "0.1.0"
 dependencies = [
+ "asr",
+ "audio-import",
  "chrono",
+ "diarize",
  "futures-util",
  "hex",
+ "import-record",
  "library",
  "note-tools",
  "pipeline",

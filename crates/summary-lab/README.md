@@ -49,7 +49,44 @@ cargo run -p summary-lab -- compare <run name> <run name>
 # model and k. The report gives absolute scores, length, error counts and
 # the difference to the first run for each note, with a 90% interval.
 cargo run -p summary-lab -- versus --name <name> --run <reference run> --run <run>
+
+# Compare the app's pipeline of two runs: baseline k of each run, for each
+# note, model and k. Use it for a run whose `pipeline` options are different.
+cargo run -p summary-lab -- versus --name <name> --run <reference run> --run <run> --baselines
+
+# Measure how much the scores change from one run of the pipeline to the
+# next: baseline k of the first half and of the second half of one run
+# with 4 or more baselines.
+cargo run -p summary-lab -- versus --name <name> --run <run> --baselines --split
 ```
+
+## Check a change on development notes
+
+Copy `configs/development.json` to `.context/development.json` in the repository root. In the copy, set `storage` to the absolute path of the storage folder and `notes.ids` to the selected note IDs. Do not commit the copy. The example sends the notes to Haiku through LiteLLM and to both judges through OpenRouter. Check the prices before the run.
+
+```sh
+cargo run --release -p summary-lab -- verify --config .context/development.json
+```
+
+Select at least two usable notes for the noise estimate. `verify` runs the previous pipeline (separate revision, no cache markers, original prompts and tool limit) and the app defaults four times each per note. It compares the first two previous samples with the last two to measure noise, then compares each new sample with the corresponding previous sample. The check fails if a mean score falls by more than half the width of its 90% noise interval, or if a request fails or a score is missing.
+
+Use `--dry-run` to check the selection without sending requests. Keep the notes unchanged until both runs finish. Use `--resume` after an interruption, or change `name` for a fresh comparison. Keep the reports under `.context/summary-lab/verify-<name>/` private.
+
+## Notes from test audio
+
+The `notes` command makes notes that are not private, so that a lab run does not need the notes of a person:
+
+```bash
+cargo run --release -p summary-lab -- notes \
+    --audio <file> --audio <file> --storage <folder> --models <folder>
+```
+
+- An audio file is an `m4a`, `qta`, `mp3` or `wav` file, as in the app. Convert another file first, for example with `ffmpeg -i <file> <name>.wav`.
+- Each audio file goes through the import and the recognition of the app: decode, speaker turns, transcript and verification. The note has no summary. The command sends no request.
+- The models folder holds `asr.gguf`, `weights/segmentation.onnx` and `weights/embedding.onnx`. The model catalog (`crates/models`) gives the download address and the checksum of each file. The command uses `parakeet-unified-en-0.6b-q80` as the name of the recognition model; `--model-id` sets another name.
+- The title of a note is the file name of its audio file with no extension, as a proposed title. Thus the pipeline also sends the title request for the note, as for a note that the user gave no title. A file whose note is in the storage folder is skipped, so the notes of a storage folder stay the same from one lab run to the next. Delete the storage folder to make the notes again, for example after a change to recognition.
+- For each new note, the command prints the audio length, the transcript lines, the speakers and the part of the voiced audio that has transcript text. It prints no transcript text.
+- The storage folder must be outside a Git repository. The transcripts of the test audio in `twistymaze/longhand-test-audio` must not go into this repository. The working files are in a folder next to the storage folder, and the command removes it at the end.
 
 `--out <folder>` puts the run folders in another folder than `.context/summary-lab`.
 
@@ -82,15 +119,16 @@ A run reads a JSON file. Only `name`, `storage`, `notes` and `models` are necess
 | `storage` | Your storage folder | |
 | `notes.ids` | Note ids to use | |
 | `notes.list` | A `list_notes` input. With `ids`, a note must be in both | |
-| `models` | Model ids. An object can set `context_tokens`, for example the size that a local Ollama or LM Studio server gives a small model, and `output_tokens`, the most output tokens that the server sends in one reply, when the server enforces less than it reports | |
+| `models` | Model ids. An object can set `context_tokens`, for example the size that a local Ollama or LM Studio server gives a small model, and `output_tokens`, the most output tokens that the server sends in one reply, when the server enforces less than it reports. `prices` gives the prices in USD for 1,000,000 tokens (`input`, `output`, and optionally `cached_input` and `cache_write`): the lab uses them for the cost of a pipeline step when the server reports no cost in the reply, as with LiteLLM | |
 | `shape` | `auto`: `single` when the whole transcript fits in the room for the tool results of one turn, else `readers`, for each note and model. `single`: one agent with the note tools. `readers`: a lead agent also gives line ranges to reader agents, each in a new context, which get the lines and return notes. `steps`: one step for each transcript part, then a merge step. `timeline`: code-driven steps. Agents with no tools write the timeline of each transcript part in order, with the manual notes and the people list of the part before. Then one writer, or a writer for each group of parts and a merge step, writes the summary. The writers can call `get_note` to check a point | `auto` |
 | `review` | After the summary, auditors check it against the transcript, part by part, for missed, unsupported, misattributed, out-of-order and noise-as-fact errors. A reviser then gives edits, and the code applies them | false |
 | `existing_summary` | Keep each note's summary in the snapshot, so that the agent can read it, as when the app makes a summary again | false |
 | `baselines` | Baselines for each note and model. With more than one, the loss uses their mean | 1 |
+| `runs` | Agent runs for each note and model. 0 or `shape: "none"` makes only the baselines. Set `judges` to `[]` and judge them with `versus --baselines` or `versus --baselines --split` (`--halves` for short) | 3 |
+| `pipeline` | The options of the app's pipeline for the baselines. An option is part of the reuse key of a baseline | the pipeline of the app |
 | `strategy` | The reading instructions of the agent | the built-in strategy |
 | `history` | `"compact"`: when the context is nearly full, the model writes notes that replace the older messages. `"keep_all"`: a request that does not fit ends the run. `{"trim": n}`: keep only the last n tool results whole | `compact` |
 | `prompt` | A summary prompt id | the prompt of each note's type, as in the app |
-| `runs` | Agent runs for each note and model | 3 |
 | `limits` | `model_calls`, `tool_calls` and `malformed_steps` of each agent run. These stop a model that repeats itself; they do not limit cost. `reply_tokens` sets a fixed reply allowance | 100, 200, 3. The reply allowance is the model's output maximum, cut to the room that the request leaves, as in the app |
 | `reader_limits` | The same limits for each reader of the `readers` shape | the same defaults |
 | `max_chars` | The largest size of one `get_note` result | 25,000 tokens (about the cap of Claude Code's file read tool), at most a quarter of the model's context |
@@ -136,5 +174,8 @@ Baselines that the lab wrote before the app used the summary pipeline came from 
 - **Loss** is the baseline's overall score less the mean overall score of the agent runs, for each judge. A positive loss means the judge gave the agent summaries lower scores than the summary of the app's pipeline from the same model.
 - **No summary** is the part of the agent runs that ended with no summary. The outcomes give the reason: `tool_call_limit`, `context_exceeded`, `malformed_calls`, `no_tool_support`, `no_summary`, `cut_off` or `transport`.
 - A missing judge result shows as missing. It is never a score of 0.
+- **Noise** is half the width of the 90% bootstrap interval over the notes for each judge and score. Check the pair count before using it: four samples give two pairs per note.
+- **Findings** counts nonempty lines in auditor replies other than `NONE`, not verified errors. **Applied edits** counts only changes the reviser successfully made. A dash means the run did not record the count.
+- **Pipeline steps** gives the usage of each step of the app's pipeline in the baselines: the timeline parts, the group writers, the writer, the auditors, the reviser and the title request. The values are means for one summary. The time of a step is the time in which a request of the step was open, so auditors that run at the same time count once. The app shows the summary before it sends the title request: "Seconds to the summary" has no title time. A baseline from before the lab measured the steps, and a baseline that a run uses again from such a file, counts as not measured.
 - The report gives measurements only. It does not say whether a model is good enough.
 - The baseline does not have the "Recognition limitation" line that the app adds from recognition data.

@@ -25,7 +25,7 @@
 
 use std::cell::RefCell;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use library::scan::{READ_TIMEOUT, Read, read_timed};
 use serde::{Deserialize, Serialize};
@@ -40,6 +40,7 @@ use summarize::{
     THINKING_SETTING, context, prompts, tokens,
 };
 use summary_agent::passes::{Pass, Step};
+use summary_agent::steps::{StepUsage, step_usage};
 use summary_agent::{Limits, MemoryNoteSource, Outcome, ToolSet, ToolSource};
 
 use crate::join::TRANSCRIPT_FILE;
@@ -311,13 +312,56 @@ pub fn send_title_request(
     control: &dyn Control,
     queued: Duration,
 ) -> Result<Result<String, String>, StageError> {
+    let (title, _) = measure_title_request(note_id, endpoint, request, control, queued)?;
+    Ok(title)
+}
+
+/// [`send_title_request`], with the usage of the request as the step
+/// "title".
+pub fn measure_title_request(
+    note_id: &str,
+    endpoint: &SummaryEndpoint,
+    request: &TitleRequest,
+    control: &dyn Control,
+    queued: Duration,
+) -> Result<(Result<String, String>, StepUsage), StageError> {
+    measure_title_with_cache(
+        note_id,
+        endpoint,
+        request,
+        control,
+        queued,
+        PipelineOptions::default().cache_markers,
+    )
+}
+
+pub fn measure_title_with_cache(
+    note_id: &str,
+    endpoint: &SummaryEndpoint,
+    request: &TitleRequest,
+    control: &dyn Control,
+    queued: Duration,
+    cache: bool,
+) -> Result<(Result<String, String>, StepUsage), StageError> {
     // The title job holds a turn in the summary queue, and a title is
     // optional. The request is sent once, with no retry waits, so an
     // endpoint that cannot be reached does not stop the other jobs of the
     // summary queue.
+    let mut step = StepUsage {
+        step: "title".into(),
+        ..StepUsage::default()
+    };
     let client = match Client::new(client_endpoint(endpoint)) {
-        Ok(client) => with_routing(client.with_thinking(endpoint.thinking), endpoint),
-        Err(e) => return Ok(Err(e.to_string())),
+        Ok(client) => with_routing(
+            client
+                .with_thinking(endpoint.thinking)
+                .with_prompt_cache(cache, false)
+                .with_title_tools(summary_agent::writer_tools(tokens::result_chars(
+                    request.limit.unwrap_or(128000),
+                ))),
+            endpoint,
+        ),
+        Err(e) => return Ok((Err(e.to_string()), step)),
     };
     if client.crosses_network_unencrypted() {
         log::warn!(
@@ -339,13 +383,28 @@ pub fn send_title_request(
             )
         })
     });
+    let started = Instant::now();
     let reply = runtime.block_on(
         client.complete(&label, &request.messages, request.cap, num_ctx),
         control,
     )?;
-    Ok(reply
-        .map(|completion| clean_title(&completion.text))
-        .map_err(|e| e.to_string()))
+    step.requests = 1;
+    step.elapsed_ms = started.elapsed().as_millis() as u64;
+    let title = reply.map(|completion| {
+        let usage = completion.usage;
+        step.input_tokens = usage.input_tokens.unwrap_or(0);
+        step.output_tokens = usage.output_tokens.unwrap_or(0);
+        step.cached_tokens = usage.cached_input_tokens.unwrap_or(0);
+        step.cache_write_tokens = usage.cache_creation_input_tokens.unwrap_or(0);
+        step.cost = completion.cost.unwrap_or(0.0);
+        step.usage_incomplete = usage.input_tokens.is_none() || usage.output_tokens.is_none();
+        clean_title(&completion.text)
+    });
+    if title.is_err() {
+        step.failed_requests = 1;
+        step.usage_incomplete = true;
+    }
+    Ok((title.map_err(|e| e.to_string()), step))
 }
 
 /// The endpoint of the summarize client for `endpoint`.
@@ -609,6 +668,64 @@ pub fn produce(
     queued: Duration,
     progress: &mut dyn FnMut(SummaryStep, usize, usize),
 ) -> Result<Summary, StageError> {
+    let options = PipelineOptions::default();
+    produce_measured(
+        store, note_id, folder, endpoint, active, &options, control, queued, progress,
+    )
+    .map(|produced| produced.summary)
+}
+
+/// The options of a pipeline run. The default is the pipeline of the app.
+/// The lab sets an option to measure a change to the pipeline before the
+/// change becomes the default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PipelineOptions {
+    pub review: summary_agent::passes::Review,
+    pub writer_tool_limit: Option<usize>,
+    pub cache_markers: bool,
+    pub shared_layout: bool,
+}
+
+impl Default for PipelineOptions {
+    fn default() -> Self {
+        Self {
+            review: summary_agent::passes::Review::Merged,
+            writer_tool_limit: Some(8),
+            cache_markers: true,
+            shared_layout: true,
+        }
+    }
+}
+
+/// A summary with the usage of the run that made it.
+#[derive(Debug, Clone)]
+pub struct Produced {
+    pub findings: usize,
+    pub applied_edits: usize,
+    pub summary: Summary,
+    /// The usage of each step, in the order in which the steps start. The
+    /// title request is not a step of this run.
+    pub steps: Vec<StepUsage>,
+    /// The number of turns that got a saved reply and sent no request.
+    /// When it is not 0, the times of `steps` are less than those of a
+    /// full run.
+    pub replayed: usize,
+}
+
+/// [`produce`] with `options`, and with the usage of each step.
+#[allow(clippy::too_many_arguments)]
+pub fn produce_measured(
+    store: &SharedStore,
+    note_id: &str,
+    folder: &Path,
+    endpoint: SummaryEndpoint,
+    active: Prompt,
+    options: &PipelineOptions,
+    control: &dyn Control,
+    queued: Duration,
+    progress: &mut dyn FnMut(SummaryStep, usize, usize),
+) -> Result<Produced, StageError> {
     crate::follow::follow_folder(&mut lock(store), note_id, false)?;
     let transcript = read_transcript(folder)?;
     let said = lines_of(&transcript)
@@ -643,7 +760,8 @@ pub fn produce(
         .map_err(|e| StageError::Failed(e.to_string()))?
         .with_retry_waits(endpoint.retry_waits.clone())
         .with_thinking(endpoint.thinking);
-    let client = with_routing(client, &endpoint);
+    let client = with_routing(client, &endpoint)
+        .with_prompt_cache(options.cache_markers, options.shared_layout);
     if client.crosses_network_unencrypted() {
         log::warn!(
             "summarizing {note_id} over plain HTTP to {}: the transcript crosses the network unencrypted",
@@ -676,13 +794,21 @@ pub fn produce(
         },
         body,
     };
+    let produced = |body: String, turns: &[summary_agent::TurnRecord], replayed: usize| Produced {
+        findings: 0,
+        applied_edits: 0,
+        summary: meta(body),
+        steps: step_usage(turns),
+        replayed,
+    };
     if !said {
         // Nothing was said (AE16, R17): there is nothing to send, and no
         // title turn is due.
         if let Err(e) = delete_title_request(store, note_id) {
             log::warn!("could not delete the title request of {note_id}: {e}");
         }
-        return Ok(meta(String::from("Nothing was transcribed in this note.")));
+        let body = String::from("Nothing was transcribed in this note.");
+        return Ok(produced(body, &[], 0));
     }
 
     let budget = run_budget(
@@ -727,6 +853,7 @@ pub fn produce(
         (*steps.borrow_mut())(step, done, total);
     };
     let pass = Pass {
+        shared_layout: options.shared_layout,
         model: &turns,
         note: MemoryNoteSource::new(
             note_id.to_string(),
@@ -739,6 +866,9 @@ pub fn produce(
         background: prompt.background.clone(),
         text: prompt.text.clone(),
         limits: Limits {
+            tool_calls: options
+                .writer_tool_limit
+                .unwrap_or_else(|| Limits::default().tool_calls),
             context_tokens: u64::from(limit),
             output_max: budget.output_max,
             num_ctx: budget.num_ctx,
@@ -780,7 +910,10 @@ pub fn produce(
     };
 
     turns.clear_error();
-    let review = runtime.block_on(pass.review(&draft, lines, chars), control)?;
+    let review = runtime.block_on(
+        pass.review_with(&draft, lines, chars, options.review),
+        control,
+    )?;
     // A cancel during the review never publishes the draft (R7).
     if turns.cancelled() || control.is_cancelled() {
         return Err(StageError::Cancelled);
@@ -789,6 +922,8 @@ pub fn produce(
         log::info!("the review of the summary of {note_id}: {detail}");
     }
     let body = review.written().unwrap_or(draft);
+    let mut records = result.turns;
+    records.extend(review.turns);
 
     // A title problem never fails the summary (R14): an error is logged,
     // and the note keeps its title.
@@ -806,7 +941,11 @@ pub fn produce(
             log::warn!("could not delete the title request of {note_id}: {e}");
         }
     }
-    Ok(meta(body))
+    Ok(Produced {
+        findings: review.totals.findings,
+        applied_edits: review.totals.applied_edits,
+        ..produced(body, &records, turns.replayed())
+    })
 }
 
 /// The saved budget of the run, or a new one (KTD5, KTD6). A saved budget

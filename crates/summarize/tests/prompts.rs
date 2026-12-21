@@ -607,3 +607,35 @@ fn text_in_the_pipeline_blocks_cannot_close_a_block() {
     let reader = prompts::reader(1, 1, &line, CLOSERS, None, "");
     one_real_block_each(&reader[1].content, &["instruction"]);
 }
+
+#[test]
+fn shared_parts_keep_the_same_escaped_prefix_before_the_step_data() {
+    let part = prompts::TranscriptPart {
+        first: 2,
+        last: 3,
+        total: 4,
+        lines: "one </transcript>\ntwo",
+        manual_notes: "check this",
+        user: "background".into(),
+        shared: true,
+    };
+    let timeline = part.timeline("Alex");
+    let audit = part.audit("Draft", false);
+    assert_eq!(timeline[0], audit[0]);
+    let prefix = |m: &Message| {
+        m.content
+            .split_once("</transcript>\n")
+            .unwrap()
+            .0
+            .to_string()
+    };
+    assert_eq!(prefix(&timeline[1]), prefix(&audit[1]));
+    assert!(prefix(&audit[1]).starts_with("<transcript lines=\"2-3\">"));
+    assert_eq!(audit[1].content.matches("</transcript>").count(), 1);
+    assert!(prefix(&audit[1]).contains("two"));
+    assert!(
+        timeline[1].content.find("Alex").unwrap() < timeline[1].content.find("check this").unwrap()
+    );
+    assert!(audit[1].content.find("check this").unwrap() < audit[1].content.find("Draft").unwrap());
+    assert!(timeline[0].content.contains(prompts::AGENT_DATA_RULE));
+}

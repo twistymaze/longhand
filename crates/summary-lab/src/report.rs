@@ -9,8 +9,11 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::judge::JudgeFile;
+use summary_agent::steps::StepUsage;
+
 use crate::run::{
-    AgentFile, BaselineFile, MANIFEST, Manifest, RESULTS, read_json, read_manifest, write_json,
+    AgentFile, BaselineFile, MANIFEST, Manifest, RESULTS, baseline_file, read_json, read_manifest,
+    write_json,
 };
 use crate::run_config::{Shape, model_folder};
 
@@ -118,6 +121,172 @@ pub struct Report {
     pub baseline_note: String,
     pub models: Vec<ModelReport>,
     pub pairs: Vec<PairReport>,
+    /// The usage of each step of the app's pipeline, from the baselines
+    /// that measured it.
+    #[serde(default)]
+    pub steps: Vec<StepReport>,
+    /// The usage of the app's pipeline for each note and model.
+    #[serde(default)]
+    pub pipeline_runs: Vec<PipelineRun>,
+}
+
+/// The mean usage of one step of the app's pipeline for one model, over
+/// the measured baselines of all notes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StepReport {
+    pub model: String,
+    pub step: String,
+    /// The baselines that measured their steps.
+    pub baselines: usize,
+    pub requests: f64,
+    pub failed_requests: f64,
+    pub tool_calls: f64,
+    pub input_tokens: f64,
+    pub output_tokens: f64,
+    pub cached_tokens: f64,
+    pub cache_write_tokens: f64,
+    pub cost: f64,
+    pub seconds: f64,
+    /// The part of the time of all steps, from 0 to 1.
+    pub time_share: f64,
+    /// The part of the cost of all steps, from 0 to 1.
+    pub cost_share: f64,
+}
+
+/// The mean usage of the app's pipeline for one note and model, over the
+/// measured baselines.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PipelineRun {
+    #[serde(default)]
+    pub writer_tools: f64,
+    #[serde(default)]
+    pub findings: Option<f64>,
+    #[serde(default)]
+    pub applied_edits: Option<f64>,
+    pub note_id: String,
+    pub model: String,
+    pub baselines: usize,
+    /// The baselines from before the lab measured the steps.
+    pub not_measured: usize,
+    pub requests: f64,
+    pub input_tokens: f64,
+    pub output_tokens: f64,
+    pub cached_tokens: f64,
+    pub cost: f64,
+    /// The time of the steps, with the title request.
+    pub seconds: f64,
+    /// The time of the steps, with no title request: the time until the
+    /// app shows the summary.
+    pub summary_seconds: f64,
+}
+
+/// The step usage of the measured baselines of the run folder.
+fn pipeline_usage(
+    manifest: &Manifest,
+    folder: &Path,
+) -> Result<(Vec<StepReport>, Vec<PipelineRun>), String> {
+    let mut steps = Vec::new();
+    let mut runs = Vec::new();
+    for model in &manifest.models {
+        // The usage of each step, summed over the baselines of the model.
+        let mut sums: Vec<StepUsage> = Vec::new();
+        let mut measured = 0;
+        for note in &manifest.notes {
+            let dir = folder
+                .join(RESULTS)
+                .join(&note.note.note_id)
+                .join(&model.folder);
+            let mut total = StepUsage::default();
+            let mut writer_tools = 0;
+            let mut findings = Some(0);
+            let mut edits = Some(0);
+            let (mut count, mut not_measured, mut title_ms) = (0, 0, 0);
+            for sample in 1..=manifest.config.baselines {
+                let path = dir.join(baseline_file(sample));
+                if !path.exists() {
+                    continue;
+                }
+                let file: BaselineFile = read_json(&path)?;
+                let Some(usage) = file.steps else {
+                    not_measured += 1;
+                    continue;
+                };
+                count += 1;
+                findings = findings.zip(file.findings).map(|(sum, value)| sum + value);
+                edits = edits
+                    .zip(file.applied_edits)
+                    .map(|(sum, value)| sum + value);
+                for step in &usage {
+                    add(&mut total, step);
+                    if matches!(step.step.as_str(), "writer" | "group writers") {
+                        writer_tools += step.tool_calls;
+                    }
+                    if step.step == "title" {
+                        title_ms += step.elapsed_ms;
+                    }
+                    match sums.iter_mut().find(|s| s.step == step.step) {
+                        Some(sum) => add(sum, step),
+                        None => sums.push(step.clone()),
+                    }
+                }
+            }
+            measured += count;
+            let n = count.max(1) as f64;
+            runs.push(PipelineRun {
+                writer_tools: writer_tools as f64 / n,
+                findings: findings.filter(|_| count > 0).map(|v| v as f64 / n),
+                applied_edits: edits.filter(|_| count > 0).map(|v| v as f64 / n),
+                note_id: note.note.note_id.clone(),
+                model: model.model.clone(),
+                baselines: count,
+                not_measured,
+                requests: total.requests as f64 / n,
+                input_tokens: total.input_tokens as f64 / n,
+                output_tokens: total.output_tokens as f64 / n,
+                cached_tokens: total.cached_tokens as f64 / n,
+                cost: total.cost / n,
+                seconds: total.elapsed_ms as f64 / 1000.0 / n,
+                summary_seconds: (total.elapsed_ms - title_ms) as f64 / 1000.0 / n,
+            });
+        }
+        let n = measured.max(1) as f64;
+        let all_ms: u64 = sums.iter().map(|s| s.elapsed_ms).sum();
+        let all_cost: f64 = sums.iter().map(|s| s.cost).sum();
+        let share = |part: f64, all: f64| if all > 0.0 { part / all } else { 0.0 };
+        for sum in sums {
+            steps.push(StepReport {
+                model: model.model.clone(),
+                baselines: measured,
+                requests: sum.requests as f64 / n,
+                failed_requests: sum.failed_requests as f64 / n,
+                tool_calls: sum.tool_calls as f64 / n,
+                input_tokens: sum.input_tokens as f64 / n,
+                output_tokens: sum.output_tokens as f64 / n,
+                cached_tokens: sum.cached_tokens as f64 / n,
+                cache_write_tokens: sum.cache_write_tokens as f64 / n,
+                cost: sum.cost / n,
+                seconds: sum.elapsed_ms as f64 / 1000.0 / n,
+                time_share: share(sum.elapsed_ms as f64, all_ms as f64),
+                cost_share: share(sum.cost, all_cost),
+                step: sum.step,
+            });
+        }
+    }
+    Ok((steps, runs))
+}
+
+/// Add the usage of `step` to `sum`.
+fn add(sum: &mut StepUsage, step: &StepUsage) {
+    sum.requests += step.requests;
+    sum.failed_requests += step.failed_requests;
+    sum.tool_calls += step.tool_calls;
+    sum.input_tokens += step.input_tokens;
+    sum.output_tokens += step.output_tokens;
+    sum.cached_tokens += step.cached_tokens;
+    sum.cache_write_tokens += step.cache_write_tokens;
+    sum.cost += step.cost;
+    sum.elapsed_ms += step.elapsed_ms;
+    sum.usage_incomplete |= step.usage_incomplete;
 }
 
 /// Build the report of the run folder `folder` from its files.
@@ -141,6 +310,7 @@ pub fn build(folder: &Path) -> Result<Report, String> {
             model_report(&manifest, model, &mine)
         })
         .collect();
+    let (steps, pipeline_runs) = pipeline_usage(&manifest, folder)?;
     Ok(Report {
         run: manifest.config.name.clone(),
         shape: manifest.config.shape,
@@ -159,6 +329,8 @@ pub fn build(folder: &Path) -> Result<Report, String> {
         baseline_note: BASELINE_NOTE.into(),
         models,
         pairs,
+        steps,
+        pipeline_runs,
     })
 }
 
@@ -407,6 +579,74 @@ fn outcome_text(outcomes: &BTreeMap<String, usize>) -> String {
         .join(", ")
 }
 
+/// The step tables of the app's pipeline, when a baseline measured its
+/// steps.
+fn pipeline_markdown(md: &mut String, report: &Report) {
+    if report.steps.is_empty() {
+        if report.pipeline_runs.iter().any(|r| r.not_measured > 0) {
+            md.push_str("\nPipeline usage: not measured.\n");
+        }
+        return;
+    }
+    let _ = writeln!(
+        md,
+        "\n## Pipeline steps\n\nThe usage of the app's pipeline in the baselines, as a mean for one summary. The time of a step is the time in which a request of the step was open. Cached and cache write tokens are parts of the input tokens.\n"
+    );
+    let _ = writeln!(
+        md,
+        "| Model | Step | Requests | With an error | Tool calls | Input tokens | Cached | Cache write | Output tokens | Cost | Cost share | Seconds | Time share |"
+    );
+    let _ = writeln!(md, "|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    for s in &report.steps {
+        let _ = writeln!(
+            md,
+            "| {} | {} | {:.1} | {:.1} | {:.1} | {:.0} | {:.0} | {:.0} | {:.0} | {:.4} | {:.0}% | {:.1} | {:.0}% |",
+            s.model,
+            s.step,
+            s.requests,
+            s.failed_requests,
+            s.tool_calls,
+            s.input_tokens,
+            s.cached_tokens,
+            s.cache_write_tokens,
+            s.output_tokens,
+            s.cost,
+            s.cost_share * 100.0,
+            s.seconds,
+            s.time_share * 100.0,
+        );
+    }
+    let _ = writeln!(
+        md,
+        "\n| Note | Model | Measured baselines | Not measured | Requests | Input tokens | Cached | Output tokens | Cost | Seconds to the summary | Seconds with the title | Writer tool calls | Findings | Applied edits |"
+    );
+    let _ = writeln!(
+        md,
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"
+    );
+    let measured = |v: Option<f64>| v.map_or_else(|| "-".into(), |x| format!("{x:.1}"));
+    for r in &report.pipeline_runs {
+        let _ = writeln!(
+            md,
+            "| {} | {} | {} | {} | {:.1} | {:.0} | {:.0} | {:.0} | {:.4} | {:.1} | {:.1} | {:.1} | {} | {} |",
+            r.note_id,
+            r.model,
+            r.baselines,
+            r.not_measured,
+            r.requests,
+            r.input_tokens,
+            r.cached_tokens,
+            r.output_tokens,
+            r.cost,
+            r.summary_seconds,
+            r.seconds,
+            r.writer_tools,
+            measured(r.findings),
+            measured(r.applied_edits),
+        );
+    }
+}
+
 /// The Markdown text of a report.
 pub fn markdown(report: &Report) -> String {
     let mut md = String::new();
@@ -494,6 +734,7 @@ pub fn markdown(report: &Report) -> String {
         }
     }
 
+    pipeline_markdown(&mut md, report);
     let _ = writeln!(md, "\n## Notes\n");
     for p in &report.pairs {
         let _ = writeln!(md, "### {} with {}\n", p.note_id, p.model);

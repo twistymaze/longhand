@@ -1,0 +1,14 @@
+diff --git b/crates/summary-lab/src/verify.rs a/crates/summary-lab/src/verify.rs
+index 5149f4f..dd0725c 100644
+--- b/crates/summary-lab/src/verify.rs
++++ a/crates/summary-lab/src/verify.rs
+@@ -64,8 +64,7 @@ pub async fn verify(mut config: RunConfig, mode: Mode, lab: &Lab<'_>) -> Result<
+         let report = report::build(&folder)?;
+         notes = report.notes.len();
+         if notes < 2
+-            || (config.notes.list.is_none()
+-                && config.notes.ids.iter().any(|id| !report.notes.contains(id)))
++            || config.notes.ids.iter().any(|id| !report.notes.contains(id))
+             || (config.notes.list.is_some()
+                 && report.skipped != 0
+                 && (config.notes.ids.is_empty()

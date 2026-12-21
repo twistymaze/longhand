@@ -83,6 +83,43 @@ pub struct Transport {
     limits: Limits,
 }
 
+// Rig does not expose a per-block cache marker for chat endpoints.
+#[derive(Clone, Copy)]
+pub(crate) enum Prefix {
+    Writer,
+    Transcript,
+}
+tokio::task_local! {pub(crate) static PREFIX: Option<Prefix>;}
+
+fn mark_prefix(request: &mut Request<Bytes>, prefix: Prefix) -> Option<()> {
+    use serde_json::{Value, json};
+    let mut body: Value = serde_json::from_slice(request.body()).ok()?;
+    let user = body["messages"]
+        .as_array_mut()?
+        .iter_mut()
+        .find(|m| m["role"] == "user")?;
+    let content = &mut user["content"];
+    if let Some(text) = content.as_str() {
+        *content = json!([{"type":"text","text":text}]);
+    }
+    let blocks = content.as_array_mut()?;
+    if let Prefix::Transcript = prefix {
+        let text = blocks.first()?["text"].as_str()?;
+        let (before, after) = text.split_once("</transcript>\n")?;
+        let rest = json!({"type":"text","text":after});
+        blocks[0]["text"] = json!(format!("{before}</transcript>\n"));
+        blocks.insert(1, rest);
+    }
+    let stable = match prefix {
+        Prefix::Writer => blocks.last_mut()?,
+        Prefix::Transcript => blocks.first_mut()?,
+    };
+    stable["cache_control"] = json!({"type":"ephemeral"});
+    *request.body_mut() = Bytes::from(serde_json::to_vec(&body).ok()?);
+    request.headers_mut().remove("content-length");
+    Some(())
+}
+
 impl Transport {
     /// A transport with the deadlines and the size cap of a summary request.
     pub fn new() -> Result<Self, TransportError> {
@@ -106,8 +143,11 @@ impl Transport {
     async fn send_bytes(
         http: reqwest::Client,
         limits: Limits,
-        request: Request<Bytes>,
+        mut request: Request<Bytes>,
     ) -> Result<Response<LazyBody>, TransportError> {
+        if let Ok(Some(prefix)) = PREFIX.try_with(|p| *p) {
+            mark_prefix(&mut request, prefix);
+        }
         let request = reqwest::Request::try_from(request)
             .map_err(|e| TransportError::Request(without_url(e)))?;
         let response = timeout(limits.response, http.execute(request))

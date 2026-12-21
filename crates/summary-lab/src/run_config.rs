@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use pipeline::summarize::PipelineOptions;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use summarize::provider::ThinkingLevel;
@@ -14,6 +15,8 @@ use summary_agent::{HistoryPolicy, Limits};
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Shape {
+    /// Only run the app's pipeline.
+    None,
     /// `single` when the whole transcript fits in the room for the tool
     /// results of one turn, else `readers`
     /// ([`summary_agent::shapes::transcript_fits`]).
@@ -45,7 +48,7 @@ pub struct NotesFilter {
 }
 
 /// One model of a run.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ModelEntry {
     /// A model id with an automatic context budget.
@@ -64,7 +67,41 @@ pub enum ModelEntry {
         /// `medium` or `high`. Absent: the model's default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         thinking: Option<ThinkingLevel>,
+        /// The prices of the model, for the cost of a pipeline step when
+        /// the server reports no cost in the reply. A LiteLLM server
+        /// reports the cost only in a response header.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        prices: Option<Prices>,
     },
+}
+
+/// Prices in USD for 1,000,000 tokens.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Prices {
+    pub input: f64,
+    pub output: f64,
+    /// Input tokens that the server read from its cache. Absent: the
+    /// input price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cached_input: Option<f64>,
+    /// Input tokens that the server wrote to its cache. Absent: the input
+    /// price.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache_write: Option<f64>,
+}
+
+impl Prices {
+    /// The cost in USD of a usage. Cached and cache write tokens are
+    /// parts of the input tokens.
+    pub fn cost(&self, input: u64, cached: u64, cache_write: u64, output: u64) -> f64 {
+        let plain = input.saturating_sub(cached).saturating_sub(cache_write);
+        (plain as f64 * self.input
+            + cached as f64 * self.cached_input.unwrap_or(self.input)
+            + cache_write as f64 * self.cache_write.unwrap_or(self.input)
+            + output as f64 * self.output)
+            / 1e6
+    }
 }
 
 impl ModelEntry {
@@ -92,6 +129,13 @@ impl ModelEntry {
         match self {
             ModelEntry::Id(_) => None,
             ModelEntry::Full { thinking, .. } => *thinking,
+        }
+    }
+
+    pub fn prices(&self) -> Option<Prices> {
+        match self {
+            ModelEntry::Id(_) => None,
+            ModelEntry::Full { prices, .. } => *prices,
         }
     }
 }
@@ -150,9 +194,14 @@ pub struct RunConfig {
     /// for the note's type.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
-    /// The number of agent runs for each note and model.
+    /// The number of agent runs for each note and model. 0 makes only the
+    /// baselines, for a run that measures the app's pipeline.
     #[serde(default = "default_runs")]
     pub runs: usize,
+    /// The options of the app's pipeline for the baselines. Absent: the
+    /// pipeline of the app.
+    #[serde(default, skip_serializing_if = "is_default_pipeline")]
+    pub pipeline: PipelineOptions,
     /// The number of baselines for each note and model. More than one
     /// measures how much the baseline itself changes between samples.
     #[serde(default = "default_baselines")]
@@ -190,6 +239,10 @@ pub struct RunConfig {
     pub seed: Option<u64>,
 }
 
+fn is_default_pipeline(options: &PipelineOptions) -> bool {
+    *options == PipelineOptions::default()
+}
+
 fn default_runs() -> usize {
     3
 }
@@ -217,8 +270,11 @@ pub fn result_chars(max_chars: Option<usize>, context_tokens: u32) -> usize {
 impl RunConfig {
     /// Parse and check the text of a configuration file.
     pub fn parse(text: &str) -> Result<Self, String> {
-        let config: RunConfig =
+        let mut config: RunConfig =
             serde_json::from_str(text).map_err(|e| format!("the configuration: {e}"))?;
+        if config.shape == Shape::None {
+            config.runs = 0;
+        }
         config.check()?;
         Ok(config)
     }
@@ -244,9 +300,6 @@ impl RunConfig {
         }
         if self.baselines == 0 {
             return Err("baselines must be 1 or more".into());
-        }
-        if self.runs == 0 {
-            return Err("runs must be 1 or more".into());
         }
         if self.max_chars == Some(0) {
             return Err("max_chars must be 1 or more".into());

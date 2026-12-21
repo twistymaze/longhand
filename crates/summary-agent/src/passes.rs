@@ -25,8 +25,17 @@ use crate::{
 /// The smallest room in tokens for transcript lines in one audit.
 const AUDIT_ROOM_MIN: u64 = 1_000;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Review {
+    #[default]
+    Full,
+    Merged,
+}
+
 /// The data of the passes of one note.
 pub struct Pass<'a> {
+    pub shared_layout: bool,
     pub model: &'a dyn Model,
     /// The note: its transcript, manual notes and details. A writer can
     /// read it as a tool source.
@@ -231,15 +240,16 @@ impl Pass<'_> {
                 Ok(text) => text,
                 Err(error) => return ended(failed(done, error)),
             };
-            let messages = prompts::timeline_part(
+            let messages = prompts::TranscriptPart {
                 first,
                 last,
-                lines,
-                &text,
-                &self.note.manual_notes,
-                &people,
-                self.user(),
-            );
+                total: lines,
+                lines: &text,
+                manual_notes: &self.note.manual_notes,
+                user: self.user(),
+                shared: self.shared_layout,
+            }
+            .timeline(&people);
             let name = format!("timeline {}", parts.len() + 1);
             let result = self
                 .agent(&no_tools, messages, &name, RequestKind::Timeline)
@@ -350,9 +360,18 @@ impl Pass<'_> {
     /// characters, and correct it. The auditors are independent: up to
     /// [`Pass::at_once`] of them run at the same time, and their findings
     /// join in part order (KTD11). The result has the corrected summary,
-    /// or the draft when the auditors find no error. A failed auditor or
-    /// reviser keeps the draft, and the detail says why.
+    /// or the draft when the auditors find no error. The detail lists any ranges the auditors could not check.
     pub async fn review(&self, draft: &str, lines: usize, chars: usize) -> RunResult {
+        self.review_with(draft, lines, chars, Review::Full).await
+    }
+
+    pub async fn review_with(
+        &self,
+        draft: &str,
+        lines: usize,
+        chars: usize,
+        mode: Review,
+    ) -> RunResult {
         let no_tools = ToolSet::empty();
         let fixed = (draft.len() + self.note.manual_notes.len()) as f64 / BYTES_PER_TOKEN;
         let room = free_tokens(&self.limits).saturating_sub(fixed as u64);
@@ -367,6 +386,8 @@ impl Pass<'_> {
             .map(|first| (first, (first + part - 1).min(lines)))
             .collect();
         let total = ranges.len();
+        let merged = mode == Review::Merged && total == 1;
+        let mut skipped = Vec::new();
         self.report(Step::Review, 0, total);
         let no_tools = &no_tools;
         let mut found: Vec<Option<String>> = vec![None; total];
@@ -382,15 +403,16 @@ impl Pass<'_> {
                     Ok(text) => text,
                     Err(error) => return self.kept(draft, done, error),
                 };
-                let messages = prompts::audit(
+                let messages = prompts::TranscriptPart {
                     first,
                     last,
-                    lines,
-                    &text,
-                    draft,
-                    &self.note.manual_notes,
-                    self.user(),
-                );
+                    total: lines,
+                    lines: &text,
+                    manual_notes: &self.note.manual_notes,
+                    user: self.user(),
+                    shared: self.shared_layout,
+                }
+                .audit(draft, merged);
                 open.push(async move {
                     let name = format!("auditor {}", slot + 1);
                     let result = self
@@ -405,25 +427,37 @@ impl Pass<'_> {
             let reply = result.written();
             let failed = format!("{:?}", result.outcome);
             done = join(done, result);
+            if self.model.cancelled() {
+                return done;
+            }
             match reply {
                 Some(text) if !text.trim().trim_matches('.').eq_ignore_ascii_case("none") => {
+                    done.totals.findings +=
+                        text.lines().filter(|line| !line.trim().is_empty()).count();
                     found[slot] = Some(text.trim().to_string());
                 }
                 Some(_) => {}
                 None => {
-                    let detail = format!("auditor {} stopped: {failed}", slot + 1);
-                    return self.kept(draft, done, detail);
+                    let (first, last) = ranges[slot];
+                    skipped.push(format!(
+                        "auditor {} (lines {first}-{last}) stopped: {failed}",
+                        slot + 1
+                    ));
                 }
             }
             finished += 1;
             self.report(Step::Review, finished, total);
         }
         let findings: Vec<String> = found.into_iter().flatten().collect();
+        let missing = skipped.join("; ");
         if findings.is_empty() {
             done.outcome = Outcome::Summary;
             done.summary = Some(draft.to_string());
-            done.detail = None;
+            done.detail = (!missing.is_empty()).then_some(missing);
             return done;
+        }
+        if merged {
+            return self.edited(draft, done, &findings[0], &missing, true);
         }
         let messages = prompts::revise(
             draft,
@@ -437,18 +471,36 @@ impl Pass<'_> {
             .await;
         let reply = result.written();
         let failed = format!("the reviser stopped: {:?}", result.outcome);
-        let mut done = join(done, result);
+        let done = join(done, result);
         let Some(reply) = reply else {
-            return self.kept(draft, done, failed);
+            return self.kept(draft, done, with_missing(failed, &missing));
         };
-        match apply_edits(draft, &reply) {
+        self.edited(draft, done, &reply, &missing, false)
+    }
+
+    fn edited(
+        &self,
+        draft: &str,
+        mut done: RunResult,
+        reply: &str,
+        missing: &str,
+        merged: bool,
+    ) -> RunResult {
+        match apply_edits(draft, reply) {
             Ok((revised, applied, total)) => {
+                if merged {
+                    done.totals.findings = total;
+                }
+                done.totals.applied_edits = applied;
                 done.outcome = Outcome::Summary;
                 done.summary = Some(revised);
-                done.detail = Some(format!("review: {applied} of {total} edits applied"));
+                done.detail = Some(with_missing(
+                    format!("review: {applied} of {total} edits applied"),
+                    missing,
+                ));
                 done
             }
-            Err(error) => self.kept(draft, done, error),
+            Err(error) => self.kept(draft, done, with_missing(error, missing)),
         }
     }
 
@@ -458,6 +510,14 @@ impl Pass<'_> {
         done.summary = Some(draft.to_string());
         done.detail = Some(detail);
         done
+    }
+}
+
+fn with_missing(detail: String, missing: &str) -> String {
+    if missing.is_empty() {
+        detail
+    } else {
+        format!("{detail}; {missing}")
     }
 }
 

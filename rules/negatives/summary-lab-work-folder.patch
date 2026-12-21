@@ -1,0 +1,13 @@
+diff --git b/crates/summary-lab/src/notes.rs a/crates/summary-lab/src/notes.rs
+index cc3b386..1333e02 100644
+--- b/crates/summary-lab/src/notes.rs
++++ a/crates/summary-lab/src/notes.rs
+@@ -201,7 +201,7 @@ pub async fn make(spec: &Spec, said: &mut dyn FnMut(&Made)) -> Result<Vec<Made>,
+         .parent()
+         .unwrap_or(&storage)
+         .join(format!(".summary-lab-notes-{}", std::process::id()));
+-    std::fs::create_dir(&work).map_err(|e| format!("cannot create {}: {e}", work.display()))?;
++    std::fs::create_dir_all(&work).map_err(|e| e.to_string())?;
+     let result = make_in(spec, &storage, &work, &have, said).await;
+     let _ = std::fs::remove_dir_all(&work);
+     result
