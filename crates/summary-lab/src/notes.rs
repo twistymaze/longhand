@@ -114,6 +114,8 @@ pub fn check(spec: &Spec) -> Result<(), String> {
         if !audio.is_file() {
             return Err(format!("the audio file {} is missing", audio.display()));
         }
+        let source = audio.canonicalize().map_err(|e| e.to_string())?;
+        let audio = &source;
         if !audio_import::is_accepted(audio) {
             return Err(format!(
                 "the audio file {} is not one that Longhand imports ({}): convert it first",
@@ -262,7 +264,8 @@ async fn make_in(
 
     let mut made = Vec::new();
     for audio in &spec.audio {
-        let title = title_of(audio);
+        let source = audio.canonicalize().map_err(|e| e.to_string())?;
+        let title = title_of(&source);
         if let Some((_, note_id)) = have.iter().find(|(t, _)| *t == title) {
             let item = Made::Present {
                 title,
@@ -274,7 +277,7 @@ async fn make_in(
         }
         let started = std::time::Instant::now();
         let request = Request {
-            source: audio.canonicalize().map_err(|e| e.to_string())?,
+            source,
             origin: Origin::Manual,
             note_type: None,
             tags: Vec::new(),

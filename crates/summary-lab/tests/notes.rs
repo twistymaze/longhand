@@ -77,6 +77,18 @@ async fn a_missing_model_file_is_named_and_no_note_is_written() {
     assert_eq!(fs::read_dir(parent.path()).unwrap().count(), 0);
 }
 
+#[cfg(unix)]
+#[test]
+fn audio_aliases_have_the_title_of_the_imported_file() {
+    let models = models(&[ASR_FILE, SEGMENTATION_FILE, EMBEDDING_FILE]);
+    let parent = tempfile::tempdir().unwrap();
+    let mut spec = spec(parent.path().join("notes"), models.path().into());
+    let alias = parent.path().join("alias.wav");
+    std::os::unix::fs::symlink(SPEECH, &alias).unwrap();
+    spec.audio.push(alias);
+    assert!(notes::check(&spec).unwrap_err().contains("two audio files"));
+}
+
 #[test]
 fn a_missing_audio_file_and_a_title_used_twice_are_refused() {
     let models = models(&[ASR_FILE, SEGMENTATION_FILE, EMBEDDING_FILE]);

@@ -1,0 +1,9 @@
+family = "summary-lab-audio-title"
+rule = "Use the resolved audio name for import and duplicate detection."
+state = "enforced"
+enforced_by = "cargo test -p summary-lab --test notes audio_aliases"
+
+[[negative]]
+apply = "rules/negatives/summary-lab-audio-title.patch"
+run = "cargo test -p summary-lab --test notes audio_aliases"
+expect = "panicked at crates/summary-lab/tests/notes.rs"
