@@ -377,8 +377,35 @@ impl ModelsManager {
             .unwrap_or_default()
     }
 
-    pub fn download_replacements(self: &Arc<Self>, app: &AppHandle) {
-        let artifacts = self.upgrade_artifacts(&settings::get_settings(app));
+    fn queued_replacements(
+        store: &session_core::Store,
+    ) -> Result<Vec<ArtifactSpec>, session_core::StoreError> {
+        let mut artifacts = Vec::new();
+        for id in store.queue()? {
+            let Some(record) = store.session(&id)? else {
+                continue;
+            };
+            let pending = store.result_state(&id, "pending-snapshot")?;
+            let count = if pending.is_some() {
+                None
+            } else {
+                super::capture::recognition_count(record.speaker_count)
+            };
+            if let Some(value) = pending.or(record.recognition_snapshot)
+                && let Ok(Some(spec)) = pipeline::recognition::replacement_spec(&value, count)
+            {
+                artifacts.extend(spec.artifacts);
+            }
+        }
+        Ok(artifacts)
+    }
+
+    pub fn download_replacements(self: &Arc<Self>, app: &AppHandle, store: &pipeline::SharedStore) {
+        let mut artifacts = self.upgrade_artifacts(&settings::get_settings(app));
+        match Self::queued_replacements(&pipeline::lock(store)) {
+            Ok(queued) => artifacts.extend(queued),
+            Err(e) => log::error!("could not read queued models: {e}"),
+        }
         if !artifacts.is_empty()
             && let Err(e) = self.start_artifact_downloads(app, &artifacts)
         {
@@ -1008,6 +1035,29 @@ mod tests {
         assert_eq!(after.in_use(), settings.chosen_recognition);
         assert!(!after.recognition.differs);
         assert!(settings::shared_patch(&settings, &after).is_empty());
+    }
+
+    #[test]
+    fn upgrade_downloads_include_a_queued_retired_model() {
+        let mut store = session_core::Store::open_in_memory().unwrap();
+        let at = DateTime::parse_from_rfc3339("2026-10-10T07:00:00Z").unwrap();
+        store.create_session("queued", at, None).unwrap();
+        let config = using(model_choice(WHISPER)).recognition_config();
+        let mut value =
+            serde_json::to_value(models::recognition::resolve(&config).unwrap()).unwrap();
+        value["config"]["speaker_source"] = "sortformer".into();
+        store.set_recognition_snapshot("queued", &value).unwrap();
+        store
+            .apply(
+                "queued",
+                &session_core::Event::UserStop {
+                    at,
+                    retained_audio: true,
+                },
+            )
+            .unwrap();
+        let files = ModelsManager::queued_replacements(&store).unwrap();
+        assert!(ids(&files).contains(&NEMOTRON_DIARIZATION));
     }
 
     #[test]

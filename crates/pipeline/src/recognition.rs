@@ -5,8 +5,8 @@ mod saved_prefix;
 mod stages;
 pub(crate) use stages::execute_prepared;
 pub(crate) use stages::generation;
-pub use stages::stored_spec;
 pub use stages::{execute, execute_with_speakers, prepare_retry, saved_result, snapshot};
+pub use stages::{replacement_spec, stored_spec};
 
 use crate::StageError;
 use asr::{Finality, RecognitionSegment, SampleRange, SpeakerTurn, TimingPrecision};

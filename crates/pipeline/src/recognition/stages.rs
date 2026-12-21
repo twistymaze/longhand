@@ -52,6 +52,22 @@ fn normalize_snapshot(
     spec: ExecutionSpec,
     count: Option<SpeakerCount>,
 ) -> Result<ExecutionSpec, StageError> {
+    Ok(replacement(value, &spec, count)?.unwrap_or(spec))
+}
+
+/// Return only catalog files for a retired engine. Never download URLs from a note.
+pub fn replacement_spec(
+    value: &serde_json::Value,
+    count: Option<SpeakerCount>,
+) -> Result<Option<ExecutionSpec>, StageError> {
+    replacement(value, &serde_json::from_value(value.clone())?, count)
+}
+
+fn replacement(
+    value: &serde_json::Value,
+    spec: &ExecutionSpec,
+    count: Option<SpeakerCount>,
+) -> Result<Option<ExecutionSpec>, StageError> {
     if spec.schema_version != 1 {
         return Err(failed("unsupported recognition snapshot version"));
     }
@@ -69,7 +85,7 @@ fn normalize_snapshot(
             || artifact.id.contains("sortformer")
     });
     if !legacy_source && !legacy_runtime && !legacy_artifact {
-        return Ok(spec);
+        return Ok(None);
     }
 
     let mut config = spec.config.clone();
@@ -84,7 +100,9 @@ fn normalize_snapshot(
         config.speaker_source = SpeakerSource::Pyannote;
         config.speaker_processing_mode = models::recognition::ProcessingMode::AfterStop;
     }
-    models::recognition::resolve(&config).map_err(|error| failed(error.to_string()))
+    models::recognition::resolve(&config)
+        .map(Some)
+        .map_err(|error| failed(error.to_string()))
 }
 /// A processing attempt keeps its generation across checkpoints. A replacement
 /// that clears recognition checkpoints must create a fresh generation.
