@@ -140,6 +140,8 @@ pub enum RequestKind {
     Revise,
     /// A judge of the summary lab that scores a summary.
     Judge,
+    /// One update of the live outline of a note that records.
+    Outline,
 }
 
 impl RequestKind {
@@ -155,6 +157,7 @@ impl RequestKind {
             Self::Audit => "audit",
             Self::Revise => "revise",
             Self::Judge => "judge",
+            Self::Outline => "outline",
         }
     }
 }

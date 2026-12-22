@@ -117,7 +117,7 @@ const CANCEL_POLL: Duration = Duration::from_millis(250);
 
 /// `client` with the OpenRouter routing rules of `endpoint`, when it has
 /// any.
-fn with_routing(client: Client, endpoint: &SummaryEndpoint) -> Client {
+pub(crate) fn with_routing(client: Client, endpoint: &SummaryEndpoint) -> Client {
     match endpoint.openrouter {
         Some(routing) => client.with_openrouter(routing),
         None => client,
@@ -180,7 +180,7 @@ impl Source {
 /// prompt estimate and the reply allowance (KTD7). The size is a multiple of
 /// [`CONTEXT_STEP`], at least [`SMALLEST_CONTEXT`], and never more than
 /// `limit`, the context limit.
-fn context_size(need: usize, limit: u32) -> u32 {
+pub(crate) fn context_size(need: usize, limit: u32) -> u32 {
     let rounded = u32::try_from(need.div_ceil(CONTEXT_STEP) * CONTEXT_STEP).unwrap_or(u32::MAX);
     rounded.max(SMALLEST_CONTEXT).min(limit)
 }
@@ -408,7 +408,7 @@ pub fn measure_title_with_cache(
 }
 
 /// The endpoint of the summarize client for `endpoint`.
-fn client_endpoint(endpoint: &SummaryEndpoint) -> Endpoint {
+pub(crate) fn client_endpoint(endpoint: &SummaryEndpoint) -> Endpoint {
     Endpoint {
         provider: endpoint.provider,
         base_url: endpoint.base_url.clone(),

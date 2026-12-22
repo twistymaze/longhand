@@ -23,6 +23,7 @@ pub mod live;
 pub mod move_notes;
 pub mod old_audio;
 mod opus_ms;
+pub mod outline;
 pub mod progress;
 pub mod recognition;
 pub mod recover;
