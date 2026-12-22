@@ -2219,6 +2219,8 @@ export type OutlineView_Deserialize = {
 	end_missing: boolean,
 	/**  `None` when the note does not record. */
 	live?: OutlineLive_Deserialize | null,
+	/**  The outline as Markdown, in the form of `outline.md`, for Copy. */
+	markdown: string,
 };
 
 /**  The outline of a note as the surface shows it. */
@@ -2232,6 +2234,8 @@ export type OutlineView_Serialize = {
 	end_missing: boolean,
 	/**  `None` when the note does not record. */
 	live: OutlineLive_Serialize | null,
+	/**  The outline as Markdown, in the form of `outline.md`, for Copy. */
+	markdown: string,
 };
 
 /**

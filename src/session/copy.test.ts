@@ -29,6 +29,8 @@ describe("tabMarkdown", () => {
     expect(tabMarkdown("summary", { ...doc, summary: null }, "x")).toBeNull();
     expect(tabMarkdown("notes", doc, null)).toBeNull();
     expect(tabMarkdown("notes", doc, "  \n")).toBeNull();
+    expect(tabMarkdown("outline", doc, null, "## Hiring\n\n- Two engineers\n")).toBe("## Hiring\n\n- Two engineers\n");
+    expect(tabMarkdown("outline", doc, null, "")).toBeNull();
   });
 });
 

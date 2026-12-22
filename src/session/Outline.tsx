@@ -1,7 +1,7 @@
 // The outline of a note: topics, bullets, and the detail of each bullet
 // behind a disclosure triangle. The detail of the current bullet is open, and
-// closes when another bullet becomes current. A detail that the user opened
-// or closed stays that way (R6, R7 of the live outline plan).
+// closes when another bullet becomes current. Reopening the current bullet
+// restores this behavior. Closing a bullet applies only to that version.
 //
 // Nothing here moves or blinks: an update must not pull the user's attention
 // back to the screen (U7).
@@ -11,7 +11,15 @@ import type { OutlineBullet, OutlineTopic } from "../bindings";
 
 /// The choices of the user for each note, by bullet id. They are module
 /// state, so a tab change keeps them.
-const choices = new Map<string, Map<number, boolean>>();
+const choices = new Map<string, Map<number, "open" | number>>();
+
+// Keep a change detector, not the note text, after the tab closes.
+function version(bullet: OutlineBullet) {
+  const text = JSON.stringify([bullet.text, bullet.detail]);
+  let hash = 0;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash, 31) + text.charCodeAt(i) | 0;
+  return hash;
+}
 
 function Triangle({ open }: { open: boolean }) {
   return (
@@ -87,29 +95,55 @@ export function Outline({
   }, [toggles]);
   let chosen = choices.get(noteId);
   if (!chosen) choices.set(noteId, (chosen = new Map()));
-  const isOpen = (id: number) => chosen.get(id) ?? id === current;
+  const isOpen = (bullet: OutlineBullet) => {
+    const choice = chosen.get(bullet.id);
+    if (choice === "open") return true;
+    return bullet.id === current && (choice === undefined || choice !== version(bullet));
+  };
   return (
     <div className="space-y-4 leading-[1.5]">
-      {topics.map((topic) => (
-        <section key={topic.id}>
-          <h3 data-topic={topic.id} className="mb-1 font-semibold">
-            {topic.title}
-          </h3>
-          <ul className="space-y-1">
-            {topic.bullets.map((bullet) => (
-              <Bullet
-                key={bullet.id}
-                bullet={bullet}
-                open={isOpen(bullet.id)}
-                onToggle={() => {
-                  chosen.set(bullet.id, !isOpen(bullet.id));
-                  redraw((n) => n + 1);
-                }}
-              />
-            ))}
-          </ul>
-        </section>
-      ))}
+      {topics.map((topic) => {
+        const details = topic.bullets.filter((bullet) => bullet.detail.length > 0);
+        const allOpen = details.every(isOpen);
+        const action = allOpen ? "Collapse all details" : "Expand all details";
+        return (
+          <section key={topic.id}>
+            <h3 data-topic={topic.id} className="mb-1 font-semibold">
+              {details.length === 0 ? topic.title : (
+                <button
+                  type="button"
+                  title={action}
+                  aria-description={action}
+                  className="rounded text-left hover:text-accent focus-visible:outline-2 focus-visible:outline-accent"
+                  onClick={() => {
+                    for (const bullet of details) {
+                      chosen.set(bullet.id, allOpen ? version(bullet) : "open");
+                    }
+                    redraw((n) => n + 1);
+                  }}
+                >
+                  {topic.title}
+                </button>
+              )}
+            </h3>
+            <ul className="space-y-1">
+              {topic.bullets.map((bullet) => (
+                <Bullet
+                  key={bullet.id}
+                  bullet={bullet}
+                  open={isOpen(bullet)}
+                  onToggle={() => {
+                    if (isOpen(bullet)) chosen.set(bullet.id, version(bullet));
+                    else if (bullet.id === current) chosen.delete(bullet.id);
+                    else chosen.set(bullet.id, "open");
+                    redraw((n) => n + 1);
+                  }}
+                />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
     </div>
   );
 }

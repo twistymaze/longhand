@@ -895,7 +895,7 @@ export function SessionPage({
   };
 
   // The summary and the transcript exist only once the session is saved.
-  const copyable = tabMarkdown(tab, phase === "saved" ? doc : null, notes, outline.topics);
+  const copyable = tabMarkdown(tab, phase === "saved" ? doc : null, notes, outline.markdown);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   useEffect(() => setCopied(false), [tab]);

@@ -28,7 +28,7 @@ const view = (over: Partial<OutlineView> = {}, state: Partial<OutlineLive> = {})
   topics,
   current: 4,
   tidies: 0,
-  end_missing: false,
+  end_missing: false, markdown: "",
   live: { ...live, ...state },
   ...over,
 });
@@ -60,7 +60,33 @@ describe("the live outline", () => {
     expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Hiring", "Release"]);
   });
 
-  test("a detail that the user opened or closed stays that way (AE2)", async () => {
+  test("reopening the current bullet restores automatic collapse when the discussion moves on", async () => {
+    const { show } = renderPane(view());
+    const user = userEvent.setup();
+    await user.click(screen.getByText("It moves to May."));
+    expect(detail("It moves to May.")).toBe(false);
+    await user.click(screen.getByRole("button", { name: "It moves to May." }));
+    expect(detail("It moves to May.")).toBe(true);
+    show(view({ current: 2 }));
+    expect([detail("Two engineers by March."), detail("It moves to May.")]).toEqual([true, false]);
+  });
+
+  test("a closed current bullet reopens on new detail, not a refresh", async () => {
+    const { show } = renderPane(view());
+    const user = userEvent.setup();
+    await user.click(screen.getByText("It moves to May."));
+    const updated = structuredClone(topics);
+    show(view({ topics: updated }, { updated_at_ms: 1000 }));
+    expect(detail("It moves to May.")).toBe(false);
+    const changed = structuredClone(topics);
+    changed[1].bullets[0].detail.push("Testing resumes tomorrow.");
+    show(view({ topics: changed }));
+    expect(detail("It moves to May.")).toBe(true);
+    show(view({ topics: changed, current: 2 }));
+    expect(detail("It moves to May.")).toBe(false);
+  });
+
+  test("a detail that the user opened or closed stays that way until an edit (AE2)", async () => {
     const user = userEvent.setup();
     const { show } = renderPane(view());
     await user.click(screen.getByRole("button", { name: "Two engineers by March." }));
@@ -69,6 +95,21 @@ describe("the live outline", () => {
     show(view({ current: 5 }));
     show(view({ current: 4 }));
     expect([detail("Two engineers by March."), detail("It moves to May.")]).toEqual([true, false]);
+  });
+
+  test("the header expands mixed details, then closes only that topic", async () => {
+    const user = userEvent.setup();
+    const list = structuredClone(topics);
+    list[1].bullets.push({ id: 6, text: "Beta", detail: ["Next week."] });
+    renderPane(view({ topics: list }));
+    await user.click(screen.getByText("Two engineers by March."));
+    const header = screen.getByRole("button", { name: "Release" });
+    await user.click(header);
+    expect([detail("It moves to May."), detail("Beta")]).toEqual([true, true]);
+    await user.keyboard("{Enter}");
+    expect([detail("It moves to May."), detail("Beta")]).toEqual([false, false]);
+    expect(detail("Two engineers by March.")).toBe(true);
+    expect(screen.getByText("No blockers.")).toBeTruthy();
   });
 
   test("a bullet with no detail has no control", () => {

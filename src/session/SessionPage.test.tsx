@@ -16,7 +16,7 @@ import { type CommandHandler, mockTauri } from "../test/tauri";
 import { SessionPage } from "./SessionPage";
 import { type Sessions, useSessions } from "./useSessions";
 
-const noOutline = () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null });
+const noOutline = () => ({ topics: [], current: null, tidies: 0, end_missing: false, markdown: "", live: null });
 const readiness: Readiness = {
   microphone_authorized: true,
   system_audio: "allowed",
@@ -294,13 +294,18 @@ describe("SessionPage", () => {
     await userEvent.setup().click(await screen.findByRole("tab", { name: "Outline" }));
     expect(screen.getByRole("heading", { name: "Hiring" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Two engineers." }).getAttribute("aria-expanded")).toBe("false");
+    const header = screen.getByRole("button", { name: "Hiring" });
+    await userEvent.click(header);
+    expect(screen.getByRole("button", { name: "Two engineers.", expanded: true })).toBeTruthy();
+    await userEvent.click(header);
+    expect(screen.getByRole("button", { name: "Two engineers.", expanded: false })).toBeTruthy();
     expect(screen.queryByRole("switch")).toBeNull();
     expect(screen.getByText(/The end of the recording is not in the outline/)).toBeTruthy();
   });
 
   test("a note that is processed shows its outline in an Outline tab", async () => {
     const e = entry("p", { state: "processing", stage: "summarize" });
-    mockPage(e, {}, { note_outline: () => ({ ...outlineView(false), end_missing: false }) });
+    mockPage(e, {}, { note_outline: () => ({ ...outlineView(false), end_missing: false, markdown: "" }) });
     renderPage({ id: "p", sessions: sessionsOf([e]) });
     await userEvent.setup().click(await screen.findByRole("tab", { name: "Outline" }));
     expect(screen.getByRole("heading", { name: "Hiring" })).toBeTruthy();

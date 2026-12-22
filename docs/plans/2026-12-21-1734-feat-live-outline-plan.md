@@ -61,7 +61,7 @@ The final summary does not solve this. It is too long to read during a meeting, 
 **Open and closed detail**
 
 - R6. The detail of the current bullet, which is the bullet that the newest speech concerns, is open. It closes when another bullet becomes current. When the discussion returns to an earlier bullet, that bullet becomes current and opens again.
-- R7. When the user opens or closes the detail of a bullet, it stays that way until the user changes it. This has priority over R6, also when that bullet becomes current again.
+- R7. A bullet that the user opens stays open. If the user closes the current bullet, it stays closed until its text or detail changes. To open it again by hand restores R6. In both views, a click on a topic title opens all its details, or closes them if all are open. Bullet text stays visible.
 - R8. The outline scrolls in its own area and follows its end while the user is at the end. When the user scrolled up, an update does not move the text that the user reads, and a "Scroll to bottom" button shows. An update to an earlier topic does not scroll to it. An update uses no motion or sound to get attention.
 
 **Place on the screen**
@@ -131,7 +131,7 @@ This is the note page during a recording:
 ### Acceptance Examples
 
 - AE1. **Covers R3, R6.** Given an outline with Hiring plan first and Release date current, when the group returns to hiring, then Hiring plan stays first, its bullet is updated and open, and the Release date detail closes.
-- AE2. **Covers R6, R7.** Given a bullet that the user opened, when another bullet becomes current, then the bullet that the user opened stays open. Given a bullet that the user closed, when it becomes current again, then it stays closed.
+- AE2. **Covers R6, R7.** Open an older bullet and close the current one. A refresh keeps both choices. An edit to the current bullet opens it again. Close and reopen it, then change the current bullet: only the older choice stays open. A topic title toggles only its own details.
 - AE3. **Covers R12.** Given a collapsed outline, when the user opens it ten minutes later, then it includes the discussion of those ten minutes.
 - AE4. **Covers R14.** Given a note that is transcribed after Stop, when its type has the outline switch on, then no outline runs, and the control says that the outline needs a live transcript.
 - AE5. **Covers R16.** Given one failed update, when the next update succeeds, then the outline includes the speech of both and the user sees no message.

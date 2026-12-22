@@ -4,34 +4,21 @@
 // and lists, and a plain-text app pastes the markdown as the folder holds it.
 
 import MarkdownIt from "markdown-it";
-import type { OutlineTopic, SessionDocument_Serialize as SessionDocument } from "../bindings";
+import type { SessionDocument_Serialize as SessionDocument } from "../bindings";
 import { highlightPlugin, strikethroughPlugin } from "../editor/markdown/parser";
 import { type Block, type Inline, type ListBlock, parseMarkdown } from "./markdown";
 
 export type CopyTab = "summary" | "transcript" | "notes" | "outline";
-
-/// The outline as markdown, in the form of `outline.md`.
-function outlineMarkdown(topics: OutlineTopic[]): string {
-  const escapeMarkup = (text: string) => text.replace(/[\\*_`[\]<]/g, "\\$&").replace(/^([#+>|~-])/, "\\$1").replace(/^(\d+)([.)])/, "$1\\$2");
-  return topics
-    .map((topic) => {
-      const bullets = topic.bullets.map((b) => [`- ${escapeMarkup(b.text)}`, ...b.detail.map((p) => `\n  ${escapeMarkup(p)}`)].join("\n"));
-      return `## ${escapeMarkup(topic.title)}\n\n${bullets.join("\n")}\n`;
-    })
-    .join("\n");
-}
 
 /// The markdown of `tab`, or null when the tab has nothing to copy.
 export function tabMarkdown(
   tab: CopyTab,
   doc: SessionDocument | null,
   notes: string | null,
-  outline: OutlineTopic[] = [],
+  /// The Markdown of the outline, which the backend renders as `outline.md`.
+  outline = "",
 ): string | null {
-  const text =
-    tab === "outline"
-      ? outlineMarkdown(outline)
-      : { notes, transcript: doc?.transcript_markdown ?? null, summary: doc?.summary?.body ?? null }[tab];
+  const text = { notes, transcript: doc?.transcript_markdown ?? null, summary: doc?.summary?.body ?? null, outline }[tab];
   return text !== null && text.trim() !== "" ? text : null;
 }
 

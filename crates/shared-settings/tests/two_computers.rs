@@ -700,16 +700,32 @@ fn a_missing_prompt_is_due_for_a_clear_after_about_one_minute() {
     missing.update(&a.refresh(folder.path()), start);
     let soon = start + std::time::Duration::from_secs(59);
     missing.update(&a.refresh(folder.path()), soon);
-    assert!(missing.due(soon, MISSING_PROMPT_WAIT).is_empty());
+    assert!(
+        missing
+            .due(PromptKind::Summary, soon, MISSING_PROMPT_WAIT)
+            .is_empty()
+    );
     let later = start + MISSING_PROMPT_WAIT;
     assert_eq!(
-        missing.due(later, MISSING_PROMPT_WAIT),
+        missing.due(PromptKind::Summary, later, MISSING_PROMPT_WAIT),
         [made.id.clone()].into()
+    );
+    let mut both = a.refresh(folder.path());
+    both.outline.missing_prompts.insert(made.id.clone());
+    missing.update(&both, later);
+    assert!(
+        missing
+            .due(PromptKind::Outline, later, MISSING_PROMPT_WAIT)
+            .is_empty()
     );
     // The file comes back under another name: the record goes.
     fs::write(file.with_file_name("Recap 2.md"), &contents).unwrap();
     missing.update(&a.refresh(folder.path()), later);
-    assert!(missing.due(later, MISSING_PROMPT_WAIT).is_empty());
+    assert!(
+        missing
+            .due(PromptKind::Summary, later, MISSING_PROMPT_WAIT)
+            .is_empty()
+    );
 }
 
 #[test]

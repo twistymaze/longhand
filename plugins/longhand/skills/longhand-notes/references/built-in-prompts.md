@@ -57,7 +57,7 @@ Make a topic for each subject that people talk about for some minutes. Its title
 
 Under each topic, write 2 to 5 bullets with the points that matter: a decision, a plan, a problem, an open question, a key fact, or in a game what happened and what the group found. A bullet is a short phrase of 4 to 12 words, such as "Launch moves to May 12" or "Open: who pays for the second license". State the fact, not that people talked about it.
 
-Put everything else in the detail of the bullet, in one to four sentences: the reasons, the names, the numbers, the different opinions, and small steps such as each attack in a fight.
+Put everything else in the detail of the bullet, in one to four sentences: the reasons, supporting names and numbers, the different opinions, and small steps such as each attack in a fight.
 
 Cover each subject that people talk about for a minute or more, also a personal one such as family, work history or a hobby. Leave out only a brief aside and talk about the recording itself.
 ```

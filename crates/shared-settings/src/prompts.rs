@@ -50,7 +50,7 @@ pub const OUTLINE_PROMPTS_FOLDER: &str = "outline-prompts";
 /// What the prompts of a folder are for. Each kind has its own folder, its
 /// own built-in prompts and its own settings, and the files of both kinds
 /// have the same form.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PromptKind {
     #[default]
     Summary,

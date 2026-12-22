@@ -120,10 +120,16 @@ impl SharedView {
         }
     }
 
-    fn missing(&self) -> impl Iterator<Item = &String> {
+    fn missing(&self) -> impl Iterator<Item = (PromptKind, String)> {
         self.missing_prompts
             .iter()
-            .chain(&self.outline.missing_prompts)
+            .map(|id| (PromptKind::Summary, id.clone()))
+            .chain(
+                self.outline
+                    .missing_prompts
+                    .iter()
+                    .map(|id| (PromptKind::Outline, id.clone())),
+            )
     }
 
     /// Whether a save of the settings file can write now. The shared
@@ -250,7 +256,7 @@ pub const MISSING_PROMPT_WAIT: Duration = Duration::from_secs(60);
 /// this in memory only.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MissingSince {
-    since: BTreeMap<String, Instant>,
+    since: BTreeMap<(PromptKind, String), Instant>,
 }
 
 impl MissingSince {
@@ -260,18 +266,19 @@ impl MissingSince {
         if !view.writable() {
             return;
         }
-        self.since.retain(|id, _| view.missing().any(|m| m == id));
-        for id in view.missing() {
-            self.since.entry(id.clone()).or_insert(now);
+        let missing: BTreeSet<_> = view.missing().collect();
+        self.since.retain(|id, _| missing.contains(id));
+        for id in missing {
+            self.since.entry(id).or_insert(now);
         }
     }
 
     /// The prompts that are missing since `wait` or longer at `now`.
-    pub fn due(&self, now: Instant, wait: Duration) -> BTreeSet<String> {
+    pub fn due(&self, kind: PromptKind, now: Instant, wait: Duration) -> BTreeSet<String> {
         self.since
             .iter()
-            .filter(|(_, since)| now.saturating_duration_since(**since) >= wait)
-            .map(|(id, _)| id.clone())
+            .filter(|((k, _), since)| *k == kind && now.saturating_duration_since(**since) >= wait)
+            .map(|((_, id), _)| id.clone())
             .collect()
     }
 }

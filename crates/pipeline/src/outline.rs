@@ -82,6 +82,8 @@ pub enum ReplyError {
     Shape(String),
     #[error("the reply gives an outline with no topics")]
     Empty,
+    #[error("the tidy-up left out most of the outline")]
+    TooShort,
 }
 
 #[derive(Deserialize)]
@@ -163,6 +165,12 @@ impl Outline {
         self.topics.is_empty()
     }
 
+    fn words(&self) -> usize {
+        let text = self.topics.iter().flat_map(|t| &t.bullets);
+        text.map(|b| b.text.split_whitespace().count() + b.detail.split_whitespace().count())
+            .sum()
+    }
+
     fn new_id(&mut self) -> u32 {
         self.last_id += 1;
         self.last_id
@@ -205,17 +213,23 @@ impl Outline {
     /// The outline after the changes in `reply`. A model makes small
     /// mistakes in the shape: a bullet in the place of a topic, a bullet
     /// under another topic, an id that it made up. The merge takes the
-    /// meaning that it can, and ignores a change that it cannot place.
+    /// meaning that it can. Retry when no proposed edit fits the outline.
     pub fn merge(&self, reply: &str) -> Result<Self, ReplyError> {
         let mut next = self.clone();
-        for mut change in reply_of(reply)?.topics {
+        let changes = reply_of(reply)?.topics;
+        let mut accepted = changes.is_empty();
+        for mut change in changes {
             change.forget_ids_after(self.last_id);
-            next.apply_topic(change);
+            accepted |= next.apply_topic(change);
+        }
+        if !accepted {
+            return Err(ReplyError::Shape("no change fits the outline".into()));
         }
         Ok(next)
     }
 
-    fn apply_topic(&mut self, mut change: Change) {
+    fn apply_topic(&mut self, mut change: Change) -> bool {
+        let mut accepted = false;
         let title = one_line(change.title.as_deref());
         let known = change
             .id
@@ -233,7 +247,7 @@ impl Outline {
                 .or_else(|| self.topics.len().checked_sub(1));
             if let Some(topic) = topic {
                 if change.text.is_some() || change.detail.is_some() || change.current.is_some() {
-                    self.apply_bullet(
+                    accepted |= self.apply_bullet(
                         topic,
                         Change {
                             bullets: Vec::new(),
@@ -242,11 +256,11 @@ impl Outline {
                     );
                 } else {
                     for bullet in change.bullets {
-                        self.apply_bullet(topic, bullet);
+                        accepted |= self.apply_bullet(topic, bullet);
                     }
                 }
             }
-            return;
+            return accepted;
         }
         let known = known.or_else(|| {
             let title = title.as_ref()?.to_lowercase();
@@ -258,6 +272,7 @@ impl Outline {
             Some(at) => {
                 if let Some(title) = title {
                     self.topics[at].title = title;
+                    accepted = true;
                 }
                 at
             }
@@ -276,14 +291,15 @@ impl Outline {
             }
         };
         for bullet in change.bullets {
-            self.apply_bullet(at, bullet);
+            accepted |= self.apply_bullet(at, bullet);
         }
         if self.topics[at].bullets.is_empty() && known.is_none() {
             self.topics.remove(at);
         }
+        accepted
     }
 
-    fn apply_bullet(&mut self, topic: usize, change: Change) {
+    fn apply_bullet(&mut self, topic: usize, change: Change) -> bool {
         let text = one_line(change.text.as_deref());
         let detail = change.detail.as_deref().map(paragraphs);
         let same_text = || {
@@ -307,7 +323,7 @@ impl Outline {
             }
             None => {
                 let Some(text) = text else {
-                    return;
+                    return false;
                 };
                 let id = self.new_id();
                 self.topics[topic].bullets.push(Bullet {
@@ -321,6 +337,7 @@ impl Outline {
         if change.current == Some(true) {
             self.current = Some(id);
         }
+        true
     }
 
     /// The whole outline in `reply`, from a tidy-up. A bullet with the same
@@ -374,6 +391,12 @@ impl Outline {
         }
         if next.topics.is_empty() {
             return Err(ReplyError::Empty);
+        }
+        // A tidy-up keeps the facts. On real recordings, it kept a third of
+        // the words or more. A model that gives only part of the outline
+        // would delete the rest, and no update can bring it back.
+        if next.words() * 4 < self.words() {
+            return Err(ReplyError::TooShort);
         }
         next.current = marked.or(next.current);
         Ok(next)
@@ -588,9 +611,16 @@ pub fn fingerprint(home: &Path) -> Result<Option<String>, String> {
 
 /// Write `file` into the folder `home`, and return the fingerprint of what
 /// it wrote.
-pub fn write(home: &Path, file: &OutlineFile) -> std::io::Result<String> {
+pub fn write(home: &Path, file: &OutlineFile, expected: Option<&str>) -> std::io::Result<String> {
     let text = file.render();
-    home_write::write_atomic(home, OUTLINE_FILE, text.as_bytes())?;
+    home_write::write_checked(home, OUTLINE_FILE, text.as_bytes(), || {
+        if fingerprint(home).map_err(std::io::Error::other)?.as_deref() != expected {
+            return Err(std::io::Error::other(
+                "the outline changed during the write",
+            ));
+        }
+        Ok(())
+    })?;
     Ok(session_core::folder::fingerprint(text.as_bytes()))
 }
 
@@ -830,6 +860,30 @@ mod tests {
         {"text": "It moves to May.", "detail": "Testing is late.", "current": true}]}]}"#;
 
     #[test]
+    fn a_tidy_up_that_leaves_out_most_of_the_outline_is_refused() {
+        let reply = |n: usize| {
+            let bullets: Vec<_> = (0..n)
+                .map(|i| {
+                    format!(r#"{{"text": "Point {i} of the plan.", "detail": "Why it matters."}}"#)
+                })
+                .collect();
+            format!(
+                r#"{{"topics": [{{"title": "Plan", "bullets": [{}]}}]}}"#,
+                bullets.join(",")
+            )
+        };
+        let before = Outline::default().merge(&reply(8)).unwrap();
+        assert!(matches!(
+            before.replace(&reply(1)),
+            Err(ReplyError::TooShort)
+        ));
+        assert_eq!(
+            before.replace(&reply(3)).unwrap().topics[0].bullets.len(),
+            3
+        );
+    }
+
+    #[test]
     fn made_up_ids_never_overwrite_a_bullet() {
         let texts = |o: &Outline| -> Vec<String> {
             o.topics
@@ -926,6 +980,17 @@ mod tests {
             .unwrap();
         assert_eq!(again.topics[0].bullets.len(), 2);
         assert_eq!(again.topics[0].bullets[1].detail, "By Friday.");
+    }
+
+    #[test]
+    fn an_unplaceable_reply_does_not_consume_speech() {
+        let before = outline(&[HIRING]);
+        assert!(
+            before
+                .merge(r#"{"topics":[{"id":1,"bullets":[{"id":77,"detail":"New fact."}]}]}"#)
+                .is_err()
+        );
+        assert_eq!(before.merge(r#"{"topics":[]}"#).unwrap(), before);
     }
 
     #[test]
@@ -1032,7 +1097,8 @@ mod tests {
             end_missing: true,
             preamble: String::new(),
         };
-        let written = write(dir.path(), &file).unwrap();
+        let written = write(dir.path(), &file, None).unwrap();
+        assert!(write(dir.path(), &OutlineFile::default(), None).is_err());
         assert_eq!(fingerprint(dir.path()).unwrap(), Some(written));
         let read = read(dir.path()).unwrap().unwrap();
         assert_eq!(read.outline.topics, file.outline.topics);

@@ -1,0 +1,11 @@
+--- a/src/session/Outline.tsx
++++ b/src/session/Outline.tsx
+@@ -134,7 +134,7 @@
+                   open={isOpen(bullet)}
+                   onToggle={() => {
+                     if (isOpen(bullet)) chosen.set(bullet.id, version(bullet));
+-                    else if (bullet.id === current) chosen.delete(bullet.id);
++                    else if (bullet.id === current) chosen.set(bullet.id, "open");
+                     else chosen.set(bullet.id, "open");
+                     redraw((n) => n + 1);
+                   }}

@@ -1,0 +1,9 @@
+family = "outline-disclosure"
+rule = "Reopening the current bullet restores automatic collapse when the discussion moves on."
+state = "enforced"
+enforced_by = "npx vitest run src/session/OutlinePane.test.tsx"
+
+[[negative]]
+apply = "rules/negatives/outline-disclosure.patch"
+run = "npx vitest run src/session/OutlinePane.test.tsx"
+expect = "reopening the current bullet restores automatic collapse"

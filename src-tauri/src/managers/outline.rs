@@ -60,6 +60,8 @@ const LAST_WAITS: [Duration; 3] = [
 const UNAVAILABLE_WAIT: Duration = Duration::from_secs(30);
 /// The failed updates in a row before the surface shows a message (R16).
 const SHOWN_FAILURES: u32 = 3;
+/// The ticks in which the last speech can fail to read after Stop.
+const STOP_TRIES: u32 = 60;
 /// A summary can take much longer, but the updates of a note wait for each
 /// other. A slow local model must have the time for a tidy-up.
 const REQUEST_LIMIT: Duration = Duration::from_secs(5 * 60);
@@ -116,9 +118,37 @@ struct Saved {
     /// wrote. A file with another fingerprint is from another computer.
     #[serde(default)]
     file: Option<String>,
+    /// `outline.md` could not be read at the start of the recording, so the
+    /// outline waits for it, and no write replaces it.
+    #[serde(default)]
+    unread_file: bool,
+    /// `transcript.md` could not be read at the start of the recording, so
+    /// the outline waits for the earlier speech.
+    #[serde(default)]
+    unread_transcript: bool,
+    /// The note time of the first live speech of the recording.
+    #[serde(default)]
+    live_start_ms: Option<u64>,
+    /// The fingerprint of the file that a write started. A write can fail
+    /// after the file is in place, so that file is also from this computer.
+    #[serde(default)]
+    writing: Option<String>,
 }
 
 impl Saved {
+    /// The state from `outline.md` of an earlier recording (R29).
+    fn load(&mut self, (file, fingerprint): (pipeline::outline::OutlineFile, String)) {
+        self.file = Some(fingerprint);
+        self.outline = file.outline;
+        self.covers_ms = file.covers_ms;
+        self.tidied_ms = file.covers_ms;
+        self.heard_ms = self.heard_ms.max(file.covers_ms);
+        self.on = file.on;
+        self.user_set = file.user_set;
+        self.end_missing = file.end_missing;
+        self.preamble = file.preamble;
+    }
+
     /// The note recorded when the app quit: its position in the live rows is
     /// still right, and its last speech is in them.
     fn was_recording(&self) -> bool {
@@ -230,12 +260,18 @@ fn live_start_ms(live: &LiveTranscript) -> Option<u64> {
 /// With `cut`, the outline stopped at `from_ms` in the middle of the speech:
 /// the turn that started before it can continue after it, so it goes in
 /// again.
-fn transcript_text(home: &Path, from_ms: u64, to_ms: Option<u64>, cut: bool) -> (String, u64) {
+fn transcript_text(
+    home: &Path,
+    from_ms: u64,
+    to_ms: Option<u64>,
+    cut: bool,
+) -> Result<(String, u64), String> {
     use library::scan::{READ_TIMEOUT, Read, read_timed};
     use summarize::chunk::Line;
-    let Read::Bytes(bytes) = read_timed(home.join(pipeline::join::TRANSCRIPT_FILE), READ_TIMEOUT)
-    else {
-        return (String::new(), 0);
+    let bytes = match read_timed(home.join(pipeline::join::TRANSCRIPT_FILE), READ_TIMEOUT) {
+        Read::Bytes(bytes) => bytes,
+        Read::Missing => return Ok((String::new(), 0)),
+        Read::Failed(why) => return Err(why.to_string()),
     };
     let text = String::from_utf8_lossy(&bytes);
     let turns: Vec<_> = pipeline::summarize::lines_of(&text)
@@ -256,7 +292,7 @@ fn transcript_text(home: &Path, from_ms: u64, to_ms: Option<u64>, cut: bool) -> 
             lines.push(summarize::chunk::render_line(&line));
         }
     }
-    (lines.join("\n"), end)
+    Ok((lines.join("\n"), end))
 }
 
 enum Job {
@@ -311,8 +347,16 @@ struct Note {
     asked: bool,
     /// The last update that the user asked for failed.
     asked_failed: bool,
+    /// The update that runs started after the user asked.
+    answering: bool,
+    /// The note started to record again while its last request ran.
+    resumed: bool,
+    /// Reads of the last speech that failed after Stop.
+    stop_tries: u32,
     /// When the outline last got the speech so far, in Unix milliseconds.
     current_at_ms: Option<i64>,
+    /// What the surface last showed about the provider.
+    shown_setup: Option<(Option<String>, Option<EndpointView>)>,
 }
 
 impl Note {
@@ -332,12 +376,21 @@ impl Note {
             tidies: 0,
             asked: false,
             asked_failed: false,
+            answering: false,
+            resumed: false,
+            stop_tries: 0,
             current_at_ms: None,
+            shown_setup: None,
         }
     }
 
     /// Update as soon as possible, with no wait for the minute or for more
     /// speech.
+    /// The files of the note were read, so the outline can change.
+    fn ready(&self) -> bool {
+        !self.saved.unread_file && !self.saved.unread_transcript
+    }
+
     fn ask(&mut self) {
         self.asked = true;
         self.wait_until = None;
@@ -385,6 +438,7 @@ impl Note {
     fn due(&self, now: Instant) -> bool {
         if !self.saved.on
             || self.running
+            || !self.ready()
             || self.saved.waiting.trim().is_empty()
             || !self.may_try(now)
         {
@@ -410,6 +464,7 @@ impl Note {
         };
         wanted
             && self.saved.on
+            && self.ready()
             && !self.running
             && self.may_try(now)
             && !self.saved.outline.is_empty()
@@ -427,8 +482,10 @@ impl Note {
     /// the user turned off is dropped, and its speech waits (R12).
     fn finish_update(&mut self, result: Result<Updated, Failure>, now: Instant) {
         self.updated_at = Some(now);
-        let asked = std::mem::take(&mut self.asked);
-        self.asked_failed = asked && result.is_err();
+        if std::mem::take(&mut self.answering) {
+            self.asked = false;
+            self.asked_failed = result.is_err();
+        }
         if !self.saved.on {
             return;
         }
@@ -504,6 +561,18 @@ impl Note {
         self.saved.waiting.clear();
     }
 
+    /// The transcript was removed, so the speech goes too, and the end of
+    /// the recording is not in the outline.
+    fn drop_speech(&mut self) {
+        if self.saved.waiting.is_empty() && self.saved.earlier.is_empty() {
+            return;
+        }
+        self.give_up();
+        self.saved.earlier.clear();
+        self.saved.tidied_ms = self.saved.covers_ms;
+        self.wait_until = None;
+    }
+
     /// The last speech was read: no more comes from the live transcript.
     fn stop(&mut self) {
         self.recording = false;
@@ -529,6 +598,7 @@ impl Note {
     fn writes(&self, now: Instant) -> bool {
         !self.recording
             && !self.running
+            && !self.saved.unread_file
             && (self.saved.unwritten || self.complete())
             && self.write_at.is_none_or(|at| now >= at)
     }
@@ -557,6 +627,8 @@ pub struct OutlineView {
     pub end_missing: bool,
     /// `None` when the note does not record.
     pub live: Option<OutlineLive>,
+    /// The outline as Markdown, in the form of `outline.md`, for Copy.
+    pub markdown: String,
 }
 
 /// The controls and the state of the outline while the note records.
@@ -693,12 +765,22 @@ impl OutlineManager {
     /// True from Stop until the last speech was read. The processing stages
     /// wait for it.
     pub fn reads_last_speech(&self) -> bool {
-        self.notes().iter().any(|n| n.recording)
+        self.notes().iter().any(|n| n.recording || n.resumed)
     }
 
     fn tick(self: &Arc<Self>, now: Instant) {
         let open = self.capture.open_id();
-        if let Some(id) = &open
+        if let Some(id) = &open {
+            // The last request of the note runs: the new recording starts
+            // after it, and its speech waits in the live rows until then.
+            self.with(id, |n| n.resumed |= n.running && !n.recording);
+        }
+        let start = open.clone().or_else(|| {
+            let notes = self.notes();
+            let resumed = notes.iter().find(|n| n.resumed && !n.running);
+            resumed.map(|n| n.id.clone())
+        });
+        if let Some(id) = &start
             && !self
                 .notes()
                 .iter()
@@ -723,13 +805,19 @@ impl OutlineManager {
             .map(|n| (n.id.clone(), n.recording))
             .collect();
         for (id, recording) in ids {
+            if !recording && self.transcript_removed(&id) {
+                self.with(&id, Note::drop_speech);
+            }
             if recording && open.as_ref() != Some(&id) {
                 if self.live.busy() {
                     continue;
                 }
                 self.stop(&id, now);
-            } else if recording {
+            }
+            self.read_files(&id, now);
+            if recording && open.as_ref() == Some(&id) {
                 self.follow_type(&id);
+                self.show_setup_changes(&id);
                 if self.with(&id, |n| n.reads(now)) == Some(true) {
                     self.read(&id, now);
                     if self.with(&id, Note::answer_with_no_speech) == Some(true) {
@@ -751,6 +839,33 @@ impl OutlineManager {
 
     fn with<T>(&self, id: &str, f: impl FnOnce(&mut Note) -> T) -> Option<T> {
         self.notes().iter_mut().find(|n| n.id == id).map(f)
+    }
+
+    /// A change of the provider in Settings sends no event of the outline,
+    /// so the open note learns of it here.
+    fn show_setup_changes(&self, id: &str) {
+        let settings = settings::get_settings(&self.app);
+        let live_transcript = self
+            .record(id)
+            .is_some_and(|r| r.live_transcript == Some(true));
+        let setup = (
+            unavailable(live_transcript, settings.provider_configured()),
+            EndpointView::of(&settings),
+        );
+        let changed = self.with(id, |n| {
+            let changed = n.shown_setup.as_ref().is_some_and(|shown| *shown != setup);
+            n.shown_setup = Some(setup);
+            changed
+        });
+        if changed == Some(true) {
+            self.emit(id);
+        }
+    }
+
+    fn transcript_removed(&self, id: &str) -> bool {
+        let store = self.capture.shared_store();
+        let removed = pipeline::lock(&store).transcript_removed(id);
+        removed.unwrap_or(false)
     }
 
     fn record(&self, id: &str) -> Option<session_core::SessionRecord> {
@@ -800,33 +915,21 @@ impl OutlineManager {
         if saved == Saved::default() {
             let record = self.record(id);
             let home = home_of(record.as_ref());
-            let file = home.as_deref().and_then(|home| {
-                match pipeline::outline::read_with_fingerprint(home) {
-                    Ok(file) => file,
-                    Err(e) => {
-                        log::warn!("could not read the outline of {id}: {e}");
-                        None
-                    }
-                }
-            });
-            match file {
-                Some((file, fingerprint)) => {
-                    saved.file = Some(fingerprint);
-                    saved.outline = file.outline;
-                    saved.covers_ms = file.covers_ms;
-                    saved.tidied_ms = file.covers_ms;
-                    saved.on = file.on;
-                    saved.user_set = file.user_set;
-                    saved.end_missing = file.end_missing;
-                    saved.preamble = file.preamble;
-                }
-                None => {
-                    let note_type = record
-                        .as_ref()
-                        .and_then(|r| pipeline::type_move::shown_type(r).0);
-                    saved.on = settings::get_settings(&self.app)
-                        .outline
-                        .on_for_type(note_type.as_deref());
+            let note_type = record
+                .as_ref()
+                .and_then(|r| pipeline::type_move::shown_type(r).0);
+            saved.on = settings::get_settings(&self.app)
+                .outline
+                .on_for_type(note_type.as_deref());
+            match home
+                .as_deref()
+                .map(pipeline::outline::read_with_fingerprint)
+            {
+                Some(Ok(Some(file))) => saved.load(file),
+                Some(Ok(None)) | None => {}
+                Some(Err(e)) => {
+                    log::warn!("could not read the outline of {id}: {e}");
+                    saved.unread_file = true;
                 }
             }
         }
@@ -835,7 +938,9 @@ impl OutlineManager {
         // it goes in first when the user turns the outline on (R13, R29). A
         // save deletes the live rows of a recording, so the speech of a
         // saved recording is in `transcript.md`.
-        let cut = !saved.on || saved.end_missing;
+        // The speech that waited is in the turn that started before
+        // `covers_ms`, so that turn goes in again.
+        let cut = !saved.on || saved.end_missing || !saved.waiting.trim().is_empty();
         saved.end_missing = false;
         let live = match self.live.transcript(&store, id) {
             Ok(live) => live,
@@ -845,32 +950,125 @@ impl OutlineManager {
                 return saved;
             }
         };
-        let (earlier, earlier_end) = home_of(self.record(id).as_ref())
-            .map(|home| transcript_text(&home, saved.covers_ms, live_start_ms(&live), cut))
-            .unwrap_or_default();
         let (speech, cursor, heard) = new_speech(&live, Cursor::default(), saved.covers_ms);
-        saved.waiting = [earlier, speech]
-            .into_iter()
-            .filter(|text| !text.trim().is_empty())
-            .collect::<Vec<_>>()
-            .join("\n");
-        saved.heard_ms = saved.covers_ms.max(earlier_end).max(heard);
+        saved.waiting = speech;
+        saved.heard_ms = saved.covers_ms.max(heard);
         saved.cursor = Some(cursor);
+        saved.live_start_ms = live_start_ms(&live);
+        saved.unread_transcript = true;
+        if !saved.unread_file {
+            self.read_earlier(id, &mut saved, cut);
+        }
         saved
     }
 
-    fn read(&self, id: &str, now: Instant) {
+    /// Put the speech of the earlier recordings, from `transcript.md`,
+    /// before the speech that waits.
+    fn read_earlier(&self, id: &str, saved: &mut Saved, cut: bool) {
+        let Some(home) = home_of(self.record(id).as_ref()) else {
+            saved.unread_transcript = false;
+            return;
+        };
+        match transcript_text(&home, saved.covers_ms, saved.live_start_ms, cut) {
+            Ok((earlier, end)) => {
+                if !earlier.trim().is_empty() {
+                    saved.waiting = [earlier, std::mem::take(&mut saved.waiting)]
+                        .into_iter()
+                        .filter(|text| !text.trim().is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                }
+                saved.heard_ms = saved.heard_ms.max(end);
+                saved.unread_transcript = false;
+            }
+            Err(e) => log::warn!("could not read the transcript of {id} for its outline: {e}"),
+        }
+    }
+
+    /// Try again to read the files that could not be read at the start.
+    fn read_files(&self, id: &str, now: Instant) {
+        let Some(saved) = self.with(id, |n| {
+            let due = !n.ready() && !n.running && n.may_try(now);
+            if due {
+                n.wait_until = Some(now + UNAVAILABLE_WAIT);
+            }
+            due.then(|| n.saved.clone())
+        }) else {
+            return;
+        };
+        let Some(mut saved) = saved else {
+            return;
+        };
+        let saved = &mut saved;
+        if saved.unread_file {
+            let Some(home) = home_of(self.record(id).as_ref()) else {
+                return;
+            };
+            match pipeline::outline::read_with_fingerprint(&home) {
+                Ok(file) => {
+                    if let Some(file) = file {
+                        let (on, user_set) = (saved.on, saved.user_set);
+                        saved.load(file);
+                        // A choice on the switch during this recording stays.
+                        if user_set {
+                            (saved.on, saved.user_set) = (on, true);
+                        }
+                    }
+                    saved.unread_file = false;
+                }
+                Err(e) => {
+                    log::warn!("could not read the outline of {id}: {e}");
+                    return;
+                }
+            }
+        }
+        let cut = !saved.on || saved.end_missing;
+        saved.end_missing = false;
+        self.read_earlier(id, saved, cut);
+        // Only this thread changes the speech, and no request runs before
+        // the files are read. The switch can change meanwhile.
+        let saved = saved.clone();
+        self.with(id, |n| {
+            let (on, user_set) = (n.saved.on, n.saved.user_set);
+            n.saved = saved;
+            if user_set {
+                (n.saved.on, n.saved.user_set) = (on, true);
+            }
+            n.wait_until = None;
+        });
+        self.store_state(id);
+        self.emit(id);
+    }
+
+    fn read(&self, id: &str, now: Instant) -> bool {
         match self.live.transcript(&self.capture.shared_store(), id) {
             Ok(live) => {
                 self.with(id, |n| n.take(&live, now));
+                true
             }
-            Err(e) => log::warn!("could not read the live transcript of {id} for its outline: {e}"),
+            Err(e) => {
+                log::warn!("could not read the live transcript of {id} for its outline: {e}");
+                false
+            }
         }
     }
 
     fn stop(&self, id: &str, now: Instant) {
-        if self.with(id, |n| n.saved.on) == Some(true) {
-            self.read(id, now);
+        if self.with(id, |n| n.saved.on) == Some(true) && !self.read(id, now) {
+            // Processing waits while the note is `recording`, so it cannot
+            // delete the live rows before the outline has them. After
+            // a minute, the summary does not wait any more.
+            let tries = self.with(id, |n| {
+                n.stop_tries += 1;
+                n.stop_tries
+            });
+            if tries.unwrap_or(u32::MAX) < STOP_TRIES {
+                return;
+            }
+            self.with(id, |n| {
+                n.saved.end_missing = true;
+                n.saved.unwritten = true;
+            });
         }
         let available = self.available(id, &settings::get_settings(&self.app));
         self.with(id, |n| {
@@ -916,6 +1114,7 @@ impl OutlineManager {
     fn update(self: &Arc<Self>, id: &str) {
         let Some((outline, earlier, speech, minutes)) = self.with(id, |n| {
             n.running = true;
+            n.answering = n.asked;
             (
                 n.saved.outline.clone(),
                 n.saved.earlier.clone(),
@@ -1093,7 +1292,8 @@ impl OutlineManager {
                 return;
             }
         };
-        if current.is_some() && current != known {
+        let pending = self.with(id, |n| n.saved.writing.clone()).flatten();
+        if current.is_some() && current != known && current != pending {
             log::info!("the outline of {id} changed on another computer; it stays");
             self.forget(id);
             self.emit(id);
@@ -1103,12 +1303,18 @@ impl OutlineManager {
         let written = if empty && current.is_none() && !file.user_set {
             Ok(None)
         } else {
-            pipeline::outline::write(&home, &file).map(Some)
+            let text = file.render();
+            self.with(id, |n| {
+                n.saved.writing = Some(session_core::folder::fingerprint(text.as_bytes()));
+            });
+            self.store_state(id);
+            pipeline::outline::write(&home, &file, current.as_deref()).map(Some)
         };
         match written {
             Ok(fingerprint) => {
                 let complete = self.with(id, |n| {
                     n.saved.file = fingerprint;
+                    n.saved.writing = None;
                     n.saved.unwritten = false;
                     n.complete()
                 });
@@ -1209,11 +1415,12 @@ impl OutlineManager {
             current: n.saved.outline.current.filter(|_| n.recording),
             tidies: n.tidies,
             end_missing: n.saved.end_missing,
+            markdown: n.saved.outline.render(),
             live: n.recording.then(|| OutlineLive {
                 on: n.saved.on,
                 unavailable: unavailable(live_transcript, settings.provider_configured()),
                 endpoint: EndpointView::of(&settings),
-                catching_up: n.saved.on && n.saved.waiting.len() > BACKLOG_BYTES,
+                catching_up: n.saved.on && (!n.ready() || n.saved.waiting.len() > BACKLOG_BYTES),
                 error: n
                     .error
                     .clone()
@@ -1236,6 +1443,10 @@ impl OutlineManager {
                 .unwrap_or_default(),
             current: None,
             tidies: 0,
+            markdown: file
+                .as_ref()
+                .map(|f| f.outline.render())
+                .unwrap_or_default(),
             end_missing: file.is_some_and(|f| f.end_missing),
             live: None,
         })
@@ -1256,10 +1467,13 @@ fn minutes(heard_ms: u64) -> u32 {
 
 /// A request error as a [`Failure`]. A provider that cannot be reached is
 /// not a failure of the update.
+/// The text of the failure is for the log and the surface. A reply of the
+/// provider can quote the speech, so the text holds only the kind of error.
 fn failure(error: SummarizeError) -> Failure {
+    let text = summarize::client::error_text(&error);
     match error {
-        SummarizeError::Transport(_) => Failure::Unavailable(error.to_string()),
-        other => Failure::Failed(other.to_string()),
+        SummarizeError::Transport(_) => Failure::Unavailable(text),
+        _ => Failure::Failed(text),
     }
 }
 
@@ -1438,6 +1652,34 @@ mod tests {
     }
 
     #[test]
+    fn unread_files_hold_the_updates_and_the_write() {
+        let start = Instant::now();
+        let mut note = on();
+        note.saved.waiting = "word ".repeat(200);
+        note.saved.unread_file = true;
+        note.saved.unread_transcript = true;
+        assert!(!note.due(start));
+        note.stop();
+        note.saved.unwritten = true;
+        assert!(!note.writes(start));
+        note.saved.unread_file = false;
+        assert!(!note.due(start));
+        note.saved.unread_transcript = false;
+        assert!(note.due(start) && note.writes(start));
+    }
+
+    #[test]
+    fn a_click_during_an_update_waits_for_the_next_one() {
+        let start = Instant::now();
+        let mut note = on();
+        note.running = true;
+        note.ask();
+        note.finish_update(ok(0), start);
+        note.running = false;
+        assert!(note.asked);
+    }
+
+    #[test]
     fn an_update_that_the_user_asks_for_does_not_wait() {
         let start = Instant::now();
         let mut note = on();
@@ -1446,6 +1688,7 @@ mod tests {
         assert!(!note.reads(start) && !note.due(start));
         note.ask();
         assert!(note.reads(start) && note.due(start));
+        note.answering = true;
         note.finish_update(failed(), start);
         assert!(note.asked_failed && !note.asked && !note.due(start));
         // With no new speech, the outline has all of it already.
@@ -1518,14 +1761,14 @@ mod tests {
             "# Transcript\n\n- [00:00:05] Speaker 1: Old.\n- [00:01:00] Speaker 1: New.\n- [00:02:00] Speaker 1: Live.\n",
         )
         .unwrap();
-        let (text, end) = transcript_text(home.path(), 6_000, Some(120_000), false);
+        let (text, end) = transcript_text(home.path(), 6_000, Some(120_000), false).unwrap();
         assert!(text.contains("New.") && !text.contains("Old.") && !text.contains("Live."));
-        let (text, _) = transcript_text(home.path(), 6_000, Some(120_000), true);
+        let (text, _) = transcript_text(home.path(), 6_000, Some(120_000), true).unwrap();
         assert!(text.contains("New.") && text.contains("Old."));
         assert_eq!(end, 60_001);
         assert_eq!(
             transcript_text(home.path(), 120_001, None, false),
-            (String::new(), 0)
+            Ok((String::new(), 0))
         );
     }
 

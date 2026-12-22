@@ -1219,8 +1219,8 @@ impl Store {
         )?;
         tx.execute(
             "DELETE FROM result_state WHERE note_id = ?1
-             AND key IN ('pending-snapshot', 'replacement-base')",
-            [id],
+             AND key IN ('pending-snapshot', 'replacement-base', ?2)",
+            rusqlite::params![id, LIVE_OUTLINE_STATE],
         )?;
         tx.commit()?;
         Ok(())

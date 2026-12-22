@@ -687,8 +687,8 @@ impl SharedSettingsManager {
     /// logged: the change itself is saved, and the next change tries again.
     /// The caller holds the writer lock.
     fn repair(&self, root: &Path) {
-        let due = self.lock().missing.due(Instant::now(), self.wait);
         for kind in PromptKind::ALL {
+            let due = self.lock().missing.due(kind, Instant::now(), self.wait);
             Self::repair_kind(kind, root, &due);
         }
     }

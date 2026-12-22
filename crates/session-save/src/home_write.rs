@@ -72,7 +72,7 @@ pub fn replace_with(
     fill: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
     let temp = temp_name(name);
-    replace_via(dir, name, &temp, fill)
+    replace_via(dir, name, &temp, fill, || Ok(()))
 }
 
 /// [`replace_with`], then the folder sync.
@@ -91,7 +91,24 @@ fn fill_atomic(
     temp: &str,
     fill: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
 ) -> io::Result<()> {
-    replace_via(dir, name, temp, fill)?;
+    replace_via(dir, name, temp, fill, || Ok(()))?;
+    sync_dir(dir)
+}
+
+/// Check the destination after the temporary file is complete, just before rename.
+pub fn write_checked(
+    dir: &Path,
+    name: &str,
+    contents: &[u8],
+    check: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
+    replace_via(
+        dir,
+        name,
+        &temp_name(name),
+        |file| file.write_all(contents),
+        check,
+    )?;
     sync_dir(dir)
 }
 
@@ -100,6 +117,7 @@ fn replace_via(
     name: &str,
     temp: &str,
     fill: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
+    check: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     let temp_path = dir.join(temp);
     let mut options = OpenOptions::new();
@@ -112,7 +130,10 @@ fn replace_via(
     let mut file = options.open(&temp_path)?;
     let written = fill(&mut file).and_then(|()| file.sync_all());
     drop(file);
-    if let Err(e) = written.and_then(|()| std::fs::rename(&temp_path, dir.join(name))) {
+    if let Err(e) = written
+        .and_then(|()| check())
+        .and_then(|()| std::fs::rename(&temp_path, dir.join(name)))
+    {
         let _ = std::fs::remove_file(&temp_path);
         return Err(e);
     }
