@@ -146,6 +146,7 @@ function sessionsOf(entries: SessionEntry[]): Sessions {
 
 function mockPage(e: SessionEntry, over: Partial<SessionDetail> = {}, extra: Record<string, CommandHandler> = {}) {
   return mockTauri({
+    note_outline: () => ({ topics: [], current: null, live: null }),
     load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
     save_session_notes: () => ({ kind: "saved", fingerprint: "f1" }),
     session_detail: () => detail(e, over),
@@ -266,6 +267,32 @@ describe("SessionPage", () => {
   });
 
   const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
+
+  const outlineView = (recording: boolean) => ({
+    topics: [{ id: 1, title: "Hiring", bullets: [{ id: 2, text: "Two engineers.", detail: ["By March."] }] }],
+    current: recording ? 2 : null,
+    live: recording ? { on: true, unavailable: null, provider: null, catching_up: false, error: null } : null,
+  });
+
+  test("a recording shows the outline below My Notes, not on the Transcript tab and not as a tab", async () => {
+    const e = entry("rec", { state: "capturing", duration_ms: 0, found_speakers: null });
+    mockPage(e, {}, { note_outline: () => outlineView(true) });
+    renderPage({ id: "rec", capture: recordingCapture("rec"), sessions: sessionsOf([e]) });
+    expect(await screen.findByRole("region", { name: "Outline" })).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: "Outline" })).toBeNull();
+    await userEvent.setup().click(tab("Transcript"));
+    expect(screen.queryByRole("region", { name: "Outline" })).toBeNull();
+  });
+
+  test("a finished note with an outline has a read-only Outline tab with the detail closed", async () => {
+    const e = entry("a");
+    mockPage(e, {}, { note_outline: () => outlineView(false) });
+    renderPage({ id: "a", sessions: sessionsOf([e]) });
+    await userEvent.setup().click(await screen.findByRole("tab", { name: "Outline" }));
+    expect(screen.getByRole("heading", { name: "Hiring" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Two engineers." }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
 
   test("the tabs read Summary, My Notes, Transcript, because a returning reader wants the summary first", () => {
     const e = entry("s");
@@ -1132,6 +1159,7 @@ describe("SessionPage", () => {
   test("Copy writes the open tab's markdown and its HTML: the transcript file, or the notes", async () => {
     const e = entry("s", { title: "Budget review" });
     mockTauri({
+      note_outline: () => ({ topics: [], current: null, live: null }),
       load_session_notes: () => ({ markdown: "# Agenda\n\n- ask about headcount", fingerprint: "f0" }),
       save_session_notes: () => ({ kind: "saved", fingerprint: "f1" }),
       session_detail: () => detail(e),
@@ -1338,6 +1366,7 @@ describe("SessionPage", () => {
       let current = doc;
       vi.useFakeTimers();
       mockTauri({
+        note_outline: () => ({ topics: [], current: null, live: null }),
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         session_detail: () => detail(e, { endpoint, regenerating: running }),
         session_document: () => current,
@@ -1367,6 +1396,7 @@ describe("SessionPage", () => {
       let reads = 0;
       vi.useFakeTimers();
       mockTauri({
+        note_outline: () => ({ topics: [], current: null, live: null }),
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         // Each read after the first takes 1.3 seconds on the fake clock,
         // longer than the poll interval of 1 second.
@@ -1605,6 +1635,7 @@ describe("SessionPage", () => {
       const e = entry("s", { title: "Budget review" });
       let audio: SessionDetail["audio"] = "present";
       const tauri = mockTauri({
+        note_outline: () => ({ topics: [], current: null, live: null }),
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         session_detail: () =>
           detail(e, {
@@ -1739,6 +1770,7 @@ describe("SessionPage", () => {
       const e = entry("s", { title: "Budget review" });
       let removed = false;
       const tauri = mockTauri({
+        note_outline: () => ({ topics: [], current: null, live: null }),
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         session_detail: () =>
           detail(e, removed ? { audio: "removed", transcript: "removed" } : {}),
@@ -2542,7 +2574,7 @@ describe("SessionPage regenerate offer", () => {
     general,
     prompt_choice: id === "topic-summary" ? null : id,
     prompt_name: null,
-    summary_prompt_id: id,
+    summary_prompt_id: id, outline_on: false, outline_prompt_choice: null, outline_prompt_name: null,
   });
   const types = [
     typeEntry("General", "topic-summary", true),
@@ -2568,7 +2600,7 @@ describe("SessionPage regenerate offer", () => {
       session_detail: () => detail(note.current),
       session_document: () => ({ ...doc, summary }),
       note_types: () => ({ types, default_type: null }),
-      summary_prompts: () => prompts,
+      prompts: () => prompts,
       set_note_type: (args) => {
         note.current = { ...note.current, note_type: args.noteType as string | null };
         return { kind: "done" };
@@ -2588,7 +2620,7 @@ describe("SessionPage regenerate offer", () => {
   /// Waits until the page read the prompts after the type change, so that
   /// an offer would show by now.
   async function settle(tauri: ReturnType<typeof mockTauri>) {
-    await waitFor(() => expect(tauri.calls.some((c) => c.cmd === "summary_prompts")).toBe(true));
+    await waitFor(() => expect(tauri.calls.some((c) => c.cmd === "prompts")).toBe(true));
     await act(async () => {});
   }
 

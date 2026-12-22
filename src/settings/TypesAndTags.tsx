@@ -1,6 +1,7 @@
 // The Types and Tags pane (R12-R20, KTD7): the default type for new notes,
-// the note types with their summary prompts, and the tags with their
-// counts. The rows follow the macOS System Settings lists: each name is
+// the note types, and the tags with their counts. A click on a type opens a
+// page with its prompts and its live outline (R28 of the live outline plan).
+// The rows follow the macOS System Settings lists: each name is
 // plain text, and only the popups and the ⋯ buttons are controls. Rename…
 // and Delete… are in the ⋯ menu of a row. A rename applies on Return, and
 // Escape or a click elsewhere cancels it. A delete asks for one
@@ -13,14 +14,15 @@ import {
   commands,
   type NoteTypeEntry_Serialize as NoteTypeEntry,
   type NoteTypeList_Serialize as NoteTypeList,
+  type PromptKind,
   type Result,
-  type SummaryPromptEntry,
+  type PromptEntry,
   type TagEntry,
 } from "../bindings";
 import { GENERAL, sameType, tagKey } from "../lib/Labels";
 import { useReloadOn } from "../lib/useReloadOn";
 import { SessionMenu } from "../session/SessionMenu";
-import { Button, ErrorText, fieldClass, Group, NameField, Pane, Row, notes, useConfirm } from "./ui";
+import { Button, ErrorText, fieldClass, Group, NameField, OpenIcon, Pane, Row, Switch, notes, useConfirm } from "./ui";
 
 /// Runs a command. A command that does not run gives `fallback` as its
 /// error.
@@ -33,9 +35,6 @@ async function attempt<T>(op: () => Promise<Result<T, string>>, fallback: string
   }
 }
 
-/// The width of the prompt popup column. A row with no popup keeps the
-/// same width empty, so the columns of all rows align (R20).
-const promptColumn = "w-[14rem] min-w-0 shrink";
 /// The width of the ⋯ button column.
 const menuColumn = "w-7 shrink-0";
 
@@ -55,11 +54,21 @@ function ListRow({ nameId, children, detail }: { nameId: string; children: React
 
 /// The name of a row as plain text, or the name field while the row is in
 /// a rename.
-function RowName({ id, text, field }: { id: string; text: string; field: ReactNode }) {
+function RowName({ id, text, field, onOpen }: { id: string; text: string; field: ReactNode; onOpen?: () => void }) {
   return (
     <div className="flex min-w-[6rem] flex-1 items-center">
       {/* The field moves left by its padding and border, so its text stays where the name was. */}
-      {field ? <div className="-ml-[9px] max-w-[20rem] min-w-0 flex-1">{field}</div> : (
+      {field ? <div className="-ml-[9px] max-w-[20rem] min-w-0 flex-1">{field}</div> : onOpen ? (
+        <button
+          type="button"
+          data-type={text}
+          title={text}
+          onClick={onOpen}
+          className="min-h-[2.25rem] min-w-0 flex-1 truncate text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <span id={id}>{text}</span>
+        </button>
+      ) : (
         <span id={id} title={text} className="min-w-0 truncate">
           {text}
         </span>
@@ -96,15 +105,57 @@ type RowRef = { list: "types" | "tags"; name: string } | { list: "add" };
 /// default type popup. No prompt id and no type name is empty.
 const NONE = "";
 
+/// The popup of the prompt that a type uses: "Default", or one prompt.
+function PromptChoice({
+  label,
+  prompts,
+  choice,
+  name,
+  disabled,
+  onChoose,
+}: {
+  label: string;
+  prompts: PromptEntry[] | null;
+  choice: string | null;
+  /// The name of the chosen prompt, from the last copy read.
+  name: string | null;
+  disabled: boolean;
+  onChoose: (id: string | null) => void;
+}) {
+  return (
+    <select
+      aria-label={label}
+      className={`${fieldClass} w-[14rem]`}
+      value={choice ?? NONE}
+      disabled={disabled || prompts === null}
+      onChange={(e) => onChoose(e.target.value === NONE ? null : e.target.value)}
+    >
+      <option value={NONE}>Default</option>
+      {prompts?.map((p) => (
+        <option key={p.id} value={p.id}>
+          {p.name}
+        </option>
+      ))}
+      {/* R7: the file of the chosen prompt is missing, and the last copy read applies. */}
+      {prompts && choice !== null && !prompts.some((p) => p.id === choice) && <option value={choice}>{name}</option>}
+    </select>
+  );
+}
+
 export function TypesAndTags({
   readOnly = null,
+  onPage,
 }: {
   /// Why the shared settings are read-only now, or null (R19).
   readOnly?: string | null;
+  /// The lists or the page of a type took the place of the other.
+  onPage?: () => void;
 }) {
   const [types, setTypes] = useState<NoteTypeList | null>(null);
   const [tags, setTags] = useState<TagEntry[] | null>(null);
-  const [prompts, setPrompts] = useState<SummaryPromptEntry[] | null>(null);
+  const [prompts, setPrompts] = useState<Record<PromptKind, PromptEntry[]> | null>(null);
+  // The type whose page is open, or null for the lists.
+  const [opened, setOpened] = useState<string | null>(null);
   const [typeError, setTypeError] = useState<string | null>(null);
   const [tagError, setTagError] = useState<string | null>(null);
   // The result of the last merge, for each list.
@@ -134,10 +185,10 @@ export function TypesAndTags({
     const [t, g, p] = await Promise.all([
       attempt(() => commands.noteTypes(), "The types could not be read."),
       attempt(() => commands.listTags(), "The tags could not be read."),
-      commands.summaryPrompts().then(
-        (list) => list.prompts,
+      Promise.all([commands.prompts("summary"), commands.prompts("outline")]).then(
+        ([summary, outline]) => ({ summary: summary.prompts, outline: outline.prompts }),
         (e: unknown) => {
-          console.error("The summary prompts could not be read.", e);
+          console.error("The prompts could not be read.", e);
           return null;
         },
       ),
@@ -157,7 +208,7 @@ export function TypesAndTags({
     if (promptAt === promptRequest.current && p) setPrompts(p);
   }, []);
 
-  // A change on another computer, in the Summaries pane, on a note page or
+  // A change on another computer, in a prompts pane, on a note page or
   // in the library reads the lists again.
   useEffect(() => {
     void load();
@@ -277,8 +328,25 @@ export function TypesAndTags({
   };
 
   const setDefault = (name: string | null) => void runType(() => commands.setDefaultNoteType(name), (l) => l);
-  const setPrompt = (t: NoteTypeEntry, id: string | null) =>
-    void runType(() => commands.setNoteTypePrompt(t.name, id), (l) => l);
+  const setPrompt = (kind: PromptKind, t: NoteTypeEntry, id: string | null) =>
+    void runType(() => commands.setNoteTypePrompt(kind, t.name, id), (l) => l);
+  const setOutline = (t: NoteTypeEntry, on: boolean) =>
+    void runType(() => commands.setNoteTypeOutline(t.name, on), (l) => l);
+
+  const open = (name: string | null) => {
+    setTypeNotice(null);
+    setTypeError(null);
+    if (name === null) returnTo.current = opened;
+    setOpened(name);
+    onPage?.();
+  };
+  // The row of the type that closed takes the focus.
+  const returnTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (opened !== null || returnTo.current === null) return;
+    typeList.current?.querySelector<HTMLButtonElement>(`[data-type="${CSS.escape(returnTo.current)}"]`)?.focus();
+    returnTo.current = null;
+  }, [opened]);
 
   const locked = readOnly !== null;
   const valid = types?.types.filter((t) => !t.general && t.valid) ?? [];
@@ -290,6 +358,43 @@ export function TypesAndTags({
     { label: "Rename…", onSelect: onRename },
     { label: "Delete…", onSelect: onDelete },
   ];
+
+  // A type that is gone goes back to the lists.
+  const page = opened === null ? null : (types?.types.find((t) => t.valid && sameType(t.name, opened)) ?? null);
+  if (page) {
+    return (
+      <Pane title={page.name} back={{ label: "Types and Tags", onBack: () => open(null) }}>
+        <Group footer={locked ? `${readOnly} Types can’t be changed now.` : "“Default” uses the default prompt in Prompts."}>
+          <Row label="Summary prompt">
+            <PromptChoice
+              label="Summary prompt"
+              prompts={prompts?.summary ?? null}
+              choice={page.prompt_choice}
+              name={page.prompt_name}
+              disabled={locked}
+              onChoose={(id) => setPrompt("summary", page, id)}
+            />
+          </Row>
+        </Group>
+        <Group footer="While a note records, the outline shows the topics so far below My Notes. Each update sends the new text of the live transcript to your AI provider, about once a minute.">
+          <Row label="Live outline" detail="Starts with each new note of this type. You can also turn it on or off in the note.">
+            <Switch label="Live outline" checked={page.outline_on} disabled={locked} onChange={(on) => setOutline(page, on)} />
+          </Row>
+          <Row label="Outline prompt">
+            <PromptChoice
+              label="Outline prompt"
+              prompts={prompts?.outline ?? null}
+              choice={page.outline_prompt_choice}
+              name={page.outline_prompt_name}
+              disabled={locked}
+              onChoose={(id) => setPrompt("outline", page, id)}
+            />
+          </Row>
+        </Group>
+        {typeError && <ErrorText>{typeError}</ErrorText>}
+      </Pane>
+    );
+  }
 
   return (
     <Pane title="Types and Tags">
@@ -319,7 +424,7 @@ export function TypesAndTags({
         footer={
           locked
             ? `${readOnly} Types can’t be changed now.`
-            : "Each type is a folder in the storage folder. A type set to “Default” uses the default prompt in Summaries."
+            : "Each type is a folder in the storage folder. Open a type to choose its prompts and its live outline."
         }
       >
         {types && (
@@ -353,30 +458,10 @@ export function TypesAndTags({
                         />
                       )
                     }
+                    onOpen={t.valid ? () => open(t.name) : undefined}
                   />
+                  {t.outline_on && <span className="shrink-0 text-[0.85rem] text-label-secondary">Outline on</span>}
                   <Count n={t.notes} />
-                  {t.valid ? (
-                    <select
-                      aria-label={`Summary prompt for ${t.name}`}
-                      className={`${fieldClass} ${promptColumn}`}
-                      value={t.prompt_choice ?? NONE}
-                      disabled={locked || prompts === null}
-                      onChange={(e) => setPrompt(t, e.target.value === NONE ? null : e.target.value)}
-                    >
-                      <option value={NONE}>Default</option>
-                      {prompts?.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                      {/* R7: the file of the chosen prompt is missing, and summaries use the last copy read. */}
-                      {prompts && t.prompt_choice !== null && !prompts.some((p) => p.id === t.prompt_choice) && (
-                        <option value={t.prompt_choice}>{t.prompt_name}</option>
-                      )}
-                    </select>
-                  ) : (
-                    <span aria-hidden className={promptColumn} />
-                  )}
                   <div className={menuColumn}>
                     {!t.general && (
                       <SessionMenu
@@ -390,6 +475,7 @@ export function TypesAndTags({
                       />
                     )}
                   </div>
+                  {t.valid ? <OpenIcon /> : <span aria-hidden className="w-[7px] shrink-0" />}
                 </ListRow>
               );
             })}

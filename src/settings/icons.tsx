@@ -161,3 +161,26 @@ export const ChipIcon = ({ className }: IconProps) => (
     <path d="M6.25 1.75V4M9.75 1.75V4M6.25 12v2.25M9.75 12v2.25M1.75 6.25H4M1.75 9.75H4M12 6.25h2.25M12 9.75h2.25" />
   </Icon>
 );
+
+/// A page of text with a folded corner: the prompts.
+export const PromptsIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M9.5 1.75H4.25a1.5 1.5 0 0 0-1.5 1.5v9.5a1.5 1.5 0 0 0 1.5 1.5h7.5a1.5 1.5 0 0 0 1.5-1.5V5.5Z" />
+    <path d="M9.5 1.75V5.5h3.75M5.5 8.5h5M5.5 11h3" />
+  </Icon>
+);
+
+/// A person: the Background, which is about the user.
+export const PersonIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <circle cx="8" cy="5.25" r="2.75" />
+    <path d="M2.75 13.75a5.25 5.25 0 0 1 10.5 0" />
+  </Icon>
+);
+
+/// A list with an indented level: the live outline.
+export const OutlineIcon = ({ className }: IconProps) => (
+  <Icon className={className}>
+    <path d="M2.25 3.5h.01M5 3.5h8.75M4.75 8h.01M7.5 8h6.25M4.75 12.5h.01M7.5 12.5h6.25" strokeWidth={1.5} />
+  </Icon>
+);

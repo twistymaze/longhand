@@ -22,7 +22,7 @@ import {
   type RunningApp,
   type SessionDetail_Serialize as SessionDetail,
   type SessionDocument_Serialize as SessionDocument,
-  type SummaryPromptEntry,
+  type PromptEntry,
   type SummaryView_Serialize as SummaryView,
   type WaitingPart,
 } from "../bindings";
@@ -38,6 +38,8 @@ import { Button } from "../settings/ui";
 import { useDeleteSession } from "./DeleteSession";
 import { LevelBars } from "./LevelBars";
 import { NotesTab } from "./NotesTab";
+import { Outline } from "./Outline";
+import { OutlinePane } from "./OutlinePane";
 import { ProcessingStatus, RegenerateStatus } from "./ProcessingStatus";
 import { PauseButton, RecordingBar, StopButton } from "./RecordingBar";
 import { REMOVED_REASON, useRemoveAudio } from "./RemoveAudio";
@@ -48,11 +50,12 @@ import { SummaryTab } from "./SummaryTab";
 import { type Notice, TitleField, type TitleFieldHandle } from "./TitleField";
 import { TranscriptTab } from "./TranscriptTab";
 import { TypeAndTags } from "./TypeAndTags";
+import { useOutline } from "./useOutline";
 import { useTranscribeAgain } from "./TranscribeAgain";
 import { LiveTranscript, type LiveMode } from "./LiveTranscript";
 import type { Sessions } from "./useSessions";
 
-type Tab = "summary" | "transcript" | "notes";
+type Tab = "summary" | "transcript" | "notes" | "outline";
 
 type TabItem = Segment<Tab>;
 
@@ -67,6 +70,7 @@ const tabs: TabItem[] = [
   { value: "summary", label: "Summary" },
   { value: "notes", label: "My Notes" },
   { value: "transcript", label: "Transcript" },
+  { value: "outline", label: "Outline" },
 ];
 
 type Phase = "recording" | "processing" | "saved" | "missing";
@@ -179,7 +183,7 @@ export function appItems(
 function offerFor(
   summary: SummaryView | null | undefined,
   entry: { note_type: string | null } | undefined,
-  typePrompts: { types: NoteTypeEntry[]; prompts: SummaryPromptEntry[] } | null,
+  typePrompts: { types: NoteTypeEntry[]; prompts: PromptEntry[] } | null,
 ): { type: string; prompt: string | null } | null {
   const offerType =
     entry && typePrompts?.types.find((t) => (entry.note_type === null ? t.general : !t.general && sameType(t.name, entry.note_type)));
@@ -266,13 +270,16 @@ export function SessionPage({
   // A recording has no summary yet, so its page has no Summary tab. A
   // hidden tab is never the shown one, even in the render before the phase
   // effect below moves the page.
-  const visibleTabs = noAudio
-    ? tabs.filter((t) => t.value === "notes")
-    : phase === "recording"
-      ? tabs.filter((t) => t.value !== "summary")
-      : transcriptRemoved
-        ? tabs.filter((t) => t.value !== "transcript")
-        : tabs;
+  // While the note records, the outline is below My Notes.
+  const { view: outline, setOn: setOutlineOn } = useOutline(id, sessions.synced[id] ?? 0);
+  const hidden: Tab[] = noAudio
+    ? ["summary", "transcript", "outline"]
+    : [
+        ...(phase === "recording" ? (["summary", "outline"] as const) : []),
+        ...(transcriptRemoved ? (["transcript"] as const) : []),
+        ...(outline.topics.length === 0 ? (["outline"] as const) : []),
+      ];
+  const visibleTabs = tabs.filter((t) => !hidden.includes(t.value));
   const tab = visibleTabs.some((t) => t.value === chosen) ? chosen : "notes";
   const [doc, setDoc] = useState<SessionDocument | null>(null);
   const [staleDocument, setStaleDocument] = useState(false);
@@ -528,12 +535,12 @@ export function SessionPage({
   const [offerAsked, setOfferAsked] = useState(false);
   const offerRead = useRef({ asked: false, read: 0 });
   offerRead.current.asked = offerAsked;
-  const [typePrompts, setTypePrompts] = useState<{ types: NoteTypeEntry[]; prompts: SummaryPromptEntry[] } | null>(null);
+  const [typePrompts, setTypePrompts] = useState<{ types: NoteTypeEntry[]; prompts: PromptEntry[] } | null>(null);
   const loadTypePrompts = useCallback(async () => {
     if (!offerRead.current.asked) return;
     const read = ++offerRead.current.read;
     try {
-      const [types, prompts] = await Promise.all([commands.noteTypes(), commands.summaryPrompts()]);
+      const [types, prompts] = await Promise.all([commands.noteTypes(), commands.prompts("summary")]);
       if (read !== offerRead.current.read || types.status !== "ok") return;
       setTypePrompts({ types: types.data.types, prompts: prompts.prompts });
     } catch (e) {
@@ -834,9 +841,10 @@ export function SessionPage({
       />
     ) : null;
 
-  const content = (which: "summary" | "transcript") => {
+  const content = (which: "summary" | "transcript" | "outline") => {
     // A deleted note says so in the line under its title.
     if (deleted) return null;
+    if (which === "outline") return <Outline noteId={id} topics={outline.topics} />;
     if (phase === "missing") return <AfterStop>This note is no longer in the list.</AfterStop>;
     if (phase === "recording") {
       // The pause is checked first: a paused note also counts as recording.
@@ -887,7 +895,7 @@ export function SessionPage({
   };
 
   // The summary and the transcript exist only once the session is saved.
-  const copyable = tabMarkdown(tab, phase === "saved" ? doc : null, notes);
+  const copyable = tabMarkdown(tab, phase === "saved" ? doc : null, notes, outline.topics);
   const copyTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(copyTimer.current), []);
   useEffect(() => setCopied(false), [tab]);
@@ -921,7 +929,7 @@ export function SessionPage({
     }
   }
 
-  const copyLabel = { notes: "Copy My Notes", transcript: "Copy the transcript", summary: "Copy the summary" }[tab];
+  const copyLabel = { notes: "Copy My Notes", transcript: "Copy the transcript", summary: "Copy the summary", outline: "Copy the outline" }[tab];
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-window">
@@ -1122,6 +1130,9 @@ export function SessionPage({
           />
         </div>
       </main>
+      {phase === "recording" && tab === "notes" && !deleted && (
+        <OutlinePane key={id} noteId={id} view={outline} onSwitch={setOutlineOn} />
+      )}
       {open && (
         <RecordingBar
           capture={capture}

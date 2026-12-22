@@ -573,13 +573,14 @@ describe("Recording pane", () => {
     expect(await screen.findByText("no output device")).toBeTruthy();
   });
 
-  test("the pane is after Storage in the sidebar and opens with the arrow keys", async () => {
+  test("the pane is after AI Provider in the sidebar and opens with the arrow keys", async () => {
     const { user } = await open();
     const tabs = screen.getAllByRole("tab").map((t) => t.getAttribute("data-pane"));
-    expect(tabs.slice(0, 3)).toEqual(["status", "destination", "recording"]);
+    expect(tabs.slice(0, 4)).toEqual(["status", "destination", "provider", "recording"]);
 
     await user.click(screen.getByRole("tab", { name: /Storage/ }));
     screen.getByRole("tab", { name: /Storage/ }).focus();
+    await user.keyboard("{ArrowDown}");
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("tab", { name: /Recording/ }).getAttribute("aria-selected")).toBe("true");
     expect(await screen.findByRole("radiogroup", { name: "Microphone" })).toBeTruthy();

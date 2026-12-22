@@ -22,8 +22,10 @@ const settings = {
 const tones = (r: Readiness) => Object.fromEntries(paneOrder.map((id) => [id, paneTone(id, r, settings)]));
 
 describe("the sidebar", () => {
-  test("lists the panes in the order General, Storage, Recording, Transcription, AI Provider, Summaries, Types and Tags, About", () => {
-    expect(paneOrder).toEqual(["status", "destination", "recording", "recognition", "provider", "summarization", "types", "about"]);
+  test("lists the panes in the order of the sidebar, with the three prompt panes last (R25, R26)", () => {
+    expect(paneOrder).toEqual([
+      "status", "destination", "provider", "recording", "recognition", "types", "background", "summarization", "outlines", "about",
+    ]);
   });
 
   test("all ready: no pane has a mark", () => {

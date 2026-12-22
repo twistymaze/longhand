@@ -1,0 +1,128 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { OutlineLive_Serialize as OutlineLive, OutlineTopic, OutlineView_Serialize as OutlineView } from "../bindings";
+import { OutlinePane } from "./OutlinePane";
+
+const topics: OutlineTopic[] = [
+  { id: 1, title: "Hiring", bullets: [{ id: 2, text: "Two engineers by March.", detail: ["The budget covers one.", "Finance decides."] }] },
+  {
+    id: 3,
+    title: "Release",
+    bullets: [
+      { id: 4, text: "It moves to May.", detail: ["Testing is late."] },
+      { id: 5, text: "No blockers.", detail: [] },
+    ],
+  },
+];
+const live: OutlineLive = { on: true, unavailable: null, provider: "anthropic", catching_up: false, error: null };
+const view = (over: Partial<OutlineView> = {}, state: Partial<OutlineLive> = {}): OutlineView => ({
+  topics,
+  current: 4,
+  live: { ...live, ...state },
+  ...over,
+});
+
+/// Each test has a note of its own: the open and closed details stay while
+/// the app runs.
+let note = 0;
+function renderPane(first: OutlineView, onSwitch = vi.fn(async (_: boolean): Promise<string | null> => null)) {
+  const id = `note-${++note}`;
+  const page = (v: OutlineView) => <OutlinePane noteId={id} view={v} onSwitch={onSwitch} />;
+  const r = render(page(first));
+  return { onSwitch, unmount: r.unmount, show: (v: OutlineView) => r.rerender(page(v)) };
+}
+
+const detail = (bullet: string) => screen.getByRole("button", { name: bullet }).getAttribute("aria-expanded") === "true";
+const bar = () => screen.getByRole("button", { name: "Outline" });
+const toggle = () => screen.getByRole("switch", { name: "Live outline" });
+
+beforeEach(() => localStorage.clear());
+
+describe("the live outline", () => {
+  test("only the detail of the current bullet is open, and it follows the current bullet (AE1)", () => {
+    const { show } = renderPane(view());
+    expect([detail("Two engineers by March."), detail("It moves to May.")]).toEqual([false, true]);
+    expect(screen.getByText("Testing is late.")).toBeTruthy();
+    show(view({ current: 2 }));
+    expect([detail("Two engineers by March."), detail("It moves to May.")]).toEqual([true, false]);
+    expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual(["Hiring", "Release"]);
+  });
+
+  test("a detail that the user opened or closed stays that way (AE2)", async () => {
+    const user = userEvent.setup();
+    const { show } = renderPane(view());
+    await user.click(screen.getByRole("button", { name: "Two engineers by March." }));
+    await user.click(screen.getByText("It moves to May."));
+    expect([detail("Two engineers by March."), detail("It moves to May.")]).toEqual([true, false]);
+    show(view({ current: 5 }));
+    show(view({ current: 4 }));
+    expect([detail("Two engineers by March."), detail("It moves to May.")]).toEqual([true, false]);
+  });
+
+  test("a bullet with no detail has no control", () => {
+    renderPane(view());
+    expect(screen.getByText("No blockers.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "No blockers." })).toBeNull();
+  });
+
+  test("the pane collapses to its bar, and the next note opens the same way", async () => {
+    const user = userEvent.setup();
+    const { unmount, onSwitch } = renderPane(view());
+    await user.click(bar());
+    expect(screen.queryByText("Hiring")).toBeNull();
+    // Collapsed is not off.
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    expect(onSwitch).not.toHaveBeenCalled();
+    unmount();
+    renderPane(view());
+    expect(screen.queryByText("Hiring")).toBeNull();
+    await user.click(bar());
+    expect(screen.getByText("Hiring")).toBeTruthy();
+  });
+
+  test("the arrow keys move the splitter, and the next note has the same height", () => {
+    const { unmount } = renderPane(view());
+    const height = () => Number(screen.getByRole("separator").getAttribute("aria-valuenow"));
+    const before = height();
+    fireEvent.keyDown(screen.getByRole("separator"), { key: "ArrowUp" });
+    expect(height()).toBeGreaterThan(before);
+    const chosen = height();
+    unmount();
+    renderPane(view());
+    expect(height()).toBe(chosen);
+    for (let i = 0; i < 50; i++) fireEvent.keyDown(screen.getByRole("separator"), { key: "ArrowDown" });
+    expect(height()).toBe(110);
+  });
+
+  test("off keeps the outline that exists, and shows only the bar when there is none", async () => {
+    const user = userEvent.setup();
+    const { show, onSwitch } = renderPane(view());
+    await user.click(toggle());
+    expect(onSwitch).toHaveBeenCalledWith(false);
+    show(view({}, { on: false }));
+    expect(screen.getByText("Hiring")).toBeTruthy();
+    show(view({ topics: [], current: null }, { on: false }));
+    expect(screen.queryByRole("separator")).toBeNull();
+    expect((bar() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("an outline that cannot run says why, and its switch is off and disabled (AE4)", () => {
+    const why = "The outline needs a live transcript.";
+    renderPane(view({ topics: [], current: null }, { unavailable: why }));
+    expect(screen.getByText(why)).toBeTruthy();
+    expect(toggle().getAttribute("aria-checked")).toBe("false");
+    expect((toggle() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test("the bar names the provider, and shows an error only when the updates continue to fail", () => {
+    const { show } = renderPane(view({ topics: [], current: null }));
+    expect(screen.getByText("Text goes to Anthropic")).toBeTruthy();
+    expect(screen.getByText(/shows here after a minute or two/)).toBeTruthy();
+    show(view({ topics: [], current: null }, { catching_up: true }));
+    expect(screen.getByText("Reading what was said so far…")).toBeTruthy();
+    show(view({}, { error: "The model did not reply." }));
+    expect(screen.getByText("The outline can’t update. The model did not reply.")).toBeTruthy();
+    expect(screen.getByText("Hiring")).toBeTruthy();
+  });
+});

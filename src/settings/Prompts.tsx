@@ -1,6 +1,7 @@
-// The summary prompts in the Summaries pane (R1–R4, KTD11): the list of
-// prompts with the default prompt, and an editor for the selected prompt
-// under it. Each change is one backend command (KTD7). The editor saves the
+// The Summaries and Outlines panes (R1–R4, KTD11): the list of the prompts
+// of one kind with the default prompt. A click on a prompt opens its editor in
+// place of the list, with a Back button (R27 of the live outline plan). Each
+// change is one backend command (KTD7). The editor saves the
 // prompt text and the title text as the user types: one second after the
 // last change, and at once on blur or a change of prompt or pane. The two
 // texts are separate fields: each has its own draft, base, save error and
@@ -15,8 +16,9 @@ import {
   type RestoredPrompt_Serialize as RestoredPrompt,
   type Result,
   type Settings_Serialize as Settings,
-  type SummaryPromptEntry,
-  type SummaryPromptList,
+  type PromptEntry,
+  type PromptKind,
+  type PromptList,
 } from "../bindings";
 import { defaultCloseSaveLimit, registerCloseSave } from "./closeSaves";
 import { MarkdownField } from "./MarkdownField";
@@ -28,12 +30,38 @@ import {
   DeletedPromptNotice,
   ErrorText,
   Group,
+  OpenIcon,
+  Pane,
   Row,
   useConfirm,
 } from "./ui";
 
 /// The time from the last change to the save, in milliseconds.
 const saveDelay = 1000;
+
+/// The text that differs between the two kinds of prompt.
+const wording: Record<
+  PromptKind,
+  { title: string; label: string; footer: string; detail: string; users: string; notUsed: string }
+> = {
+  summary: {
+    title: "Summaries",
+    label: "Summary prompts",
+    footer: "The default prompt writes the summary of each type set to “Default”. Summaries you already have don’t change.",
+    detail: "How to write the summary.",
+    users: "Summaries",
+    notUsed: "Summaries use the default prompt instead.",
+  },
+  outline: {
+    title: "Outlines",
+    label: "Outline prompts",
+    footer:
+      "The default prompt writes the live outline of each type set to “Default”. To turn the outline on for a type, open the type in Types and Tags.",
+    detail: "What to put in the outline, and how to write it. An outline always has topics, bullets and detail.",
+    users: "Outlines",
+    notUsed: "Outlines use the default prompt instead.",
+  },
+};
 
 function CheckIcon() {
   return (
@@ -56,7 +84,7 @@ const format = (n: number) => n.toLocaleString("en-US");
 
 /// The text of a prompt that is over a limit (R21): the current and the
 /// maximum character count of the text that is over, or null.
-function overLimitText(prompt: SummaryPromptEntry, limits: Record<Field, number>): string | null {
+function overLimitText(prompt: PromptEntry, limits: Record<Field, number>): string | null {
   if (!prompt.over_limit) return null;
   if (prompt.too_large) return "File too large";
   const text = [...prompt.text].length;
@@ -67,31 +95,28 @@ function overLimitText(prompt: SummaryPromptEntry, limits: Record<Field, number>
 
 function PromptRow({
   prompt,
-  selected,
   active,
   disabled,
   overLimit,
-  onSelect,
+  onOpen,
   onUse,
 }: {
-  prompt: SummaryPromptEntry;
-  selected: boolean;
+  prompt: PromptEntry;
   active: boolean;
   disabled: boolean;
   /// The counts of a prompt that is over a limit, or null.
   overLimit: string | null;
-  onSelect: () => void;
+  onOpen: () => void;
   onUse: () => void;
 }) {
   return (
-    <div className={`settings-row px-4 ${selected ? "bg-sidebar-selected" : ""}`}>
+    <div role="listitem" className="settings-row px-4">
       <div className="flex min-h-[2.75rem] items-center gap-4">
         <button
           type="button"
-          role="radio"
-          aria-checked={selected}
-          onClick={onSelect}
-          className="flex min-w-0 flex-1 items-baseline gap-2 self-stretch py-2 text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent"
+          data-prompt={prompt.id}
+          onClick={onOpen}
+          className="flex min-w-0 flex-1 items-center gap-2 self-stretch py-2 text-left outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent"
         >
           <span className="truncate font-medium">{prompt.name}</span>
           {prompt.built_in && <span className="shrink-0 text-[0.85rem] text-label-secondary">Built-in</span>}
@@ -109,6 +134,7 @@ function PromptRow({
             Make default<span className="sr-only"> {prompt.name}</span>
           </Button>
         )}
+        <OpenIcon />
       </div>
     </div>
   );
@@ -126,7 +152,7 @@ const keyOf = (id: string, field: Field) => `${field}\n${id}`;
 const keysOf = (id: string) => [keyOf(id, "text"), keyOf(id, "title")];
 
 /// The saved value of `field` of prompt `p`.
-const savedOf = (p: SummaryPromptEntry, field: Field) => (field === "text" ? p.text : (p.title_text ?? ""));
+const savedOf = (p: PromptEntry, field: Field) => (field === "text" ? p.text : (p.title_text ?? ""));
 
 type Edit = { id: string; field: Field; text: string };
 
@@ -153,12 +179,15 @@ function without<T>(map: Record<string, T>, id: string): Record<string, T> {
 /// A copy of `map` with no entry for any of `ids`.
 const withoutAll = <T,>(map: Record<string, T>, ids: string[]) => ids.reduce((acc, id) => without(acc, id), map);
 
-export function SummaryPrompts({
+export function Prompts({
+  kind,
   onSettings,
   readOnly = null,
   settingsReadOnly = readOnly,
   closeSaveLimit = defaultCloseSaveLimit,
+  onPage,
 }: {
+  kind: PromptKind;
   onSettings: (s: Settings) => void;
   /// Why the prompt files are read-only now, or null (R16).
   readOnly?: string | null;
@@ -167,8 +196,11 @@ export function SummaryPrompts({
   settingsReadOnly?: string | null;
   /// Tests set a shorter limit.
   closeSaveLimit?: number;
+  /// The list or an editor took the place of the other.
+  onPage?: () => void;
 }) {
-  const [list, setList] = useState<SummaryPromptList | null>(null);
+  const words = wording[kind];
+  const [list, setList] = useState<PromptList | null>(null);
   // The note types, for the count in the delete confirmation. Null when
   // the list could not be read.
   const [types, setTypes] = useState<NoteTypeEntry[] | null>(null);
@@ -223,8 +255,8 @@ export function SummaryPrompts({
   const load = useCallback(async () => {
     const read = ++lastRead.current;
     try {
-      const next = await commands.summaryPrompts();
-      if (read !== lastRead.current) return;
+      const next = await commands.prompts(kind);
+      if (read !== lastRead.current) return next;
       setList(next);
       try {
         const result = await commands.noteTypes();
@@ -232,10 +264,12 @@ export function SummaryPrompts({
       } catch {
         setTypes(null);
       }
+      return next;
     } catch (e) {
-      setListError(typeof e === "string" ? e : "The summary prompts could not be read.");
+      setListError(typeof e === "string" ? e : "The prompts could not be read.");
+      return null;
     }
-  }, []);
+  }, [kind]);
   // A change from another computer, or from the note page, reads the
   // prompts again (R20).
   useEffect(() => {
@@ -276,12 +310,12 @@ export function SummaryPrompts({
         };
         const own = ownOf(key);
         own.sent(sent.text);
-        const save = sent.field === "text" ? commands.setSummaryPromptText : commands.setSummaryPromptTitleText;
+        const save = sent.field === "text" ? commands.setPromptText : commands.setPromptTitleText;
         saving.current = saving.current
           .then(async () => {
             let result: Awaited<ReturnType<typeof save>>;
             try {
-              result = await save(sent.id, sent.text);
+              result = await save(kind, sent.id, sent.text);
             } finally {
               own.settled();
             }
@@ -309,7 +343,7 @@ export function SummaryPrompts({
         id === undefined ? failed.current.size === 0 : !keysOf(id).some((k) => failed.current.has(k)),
       );
     },
-    [cancel, load],
+    [cancel, load, kind],
   );
 
   // A pane change unmounts the pane, and the save of the pending text then
@@ -326,7 +360,7 @@ export function SummaryPrompts({
 
   // A field whose unsaved text started from a saved text that another
   // computer then changed. The editor keeps the unsaved text.
-  const changedElsewhere = (p: SummaryPromptEntry, field: Field) => {
+  const changedElsewhere = (p: PromptEntry, field: Field) => {
     const key = keyOf(p.id, field);
     const saved = savedOf(p, field);
     return (
@@ -366,7 +400,7 @@ export function SummaryPrompts({
   // The saved text of each field at the last check.
   const shownSaved = useRef(new Map<string, string>());
   // The list at the last check.
-  const shownList = useRef<SummaryPromptList | null>(null);
+  const shownList = useRef<PromptList | null>(null);
   useEffect(() => {
     // A prompt with unsaved text that is not in the new list was deleted on
     // another computer. Its text stays in a deleted prompt entry, so that it
@@ -420,9 +454,8 @@ export function SummaryPrompts({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list]);
 
-  // A selection that is gone (a deleted prompt) goes back to the default prompt.
-  const selected =
-    list?.prompts.find((p) => p.id === selectedId) ?? list?.prompts.find((p) => p.id === list.active) ?? null;
+  // The prompt that is open. A prompt that is gone goes back to the list.
+  const selected = list?.prompts.find((p) => p.id === selectedId) ?? null;
   // The list and the selection of the last render, for commits that end
   // after it or run at an unmount.
   const listRef = useRef(list);
@@ -430,7 +463,7 @@ export function SummaryPrompts({
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selected?.id ?? null;
   const limits: Record<Field, number> = { text: list?.text_limit ?? 0, title: list?.title_text_limit ?? 0 };
-  const draftOf = (p: SummaryPromptEntry, field: Field) => {
+  const draftOf = (p: PromptEntry, field: Field) => {
     const key = keyOf(p.id, field);
     return key in drafts ? drafts[key] : savedOf(p, field);
   };
@@ -443,7 +476,7 @@ export function SummaryPrompts({
   const run = async (
     op: () => Promise<Result<Settings, string>>,
     setError: (e: string | null) => void,
-    after?: (s: Settings) => void,
+    after?: (list: PromptList | null) => void,
   ): Promise<boolean> => {
     const result = await op();
     if (result.status === "error") {
@@ -452,29 +485,31 @@ export function SummaryPrompts({
     }
     setError(null);
     onSettings(result.data);
-    await load();
-    after?.(result.data);
+    const next = await load();
+    after?.(next);
     return true;
   };
 
   const show = (id: string | null) => {
     setEditorError(null);
+    setListError(null);
     setSelectedId(id);
+    onPage?.();
   };
 
-  // A new prompt is the one that the list did not have before. The settings
-  // list the prompts by name, so a new prompt is not always the last one.
-  const showNewest = (s: Settings) => {
+  // A new prompt is the one that the list did not have before. The list is
+  // in name order, so a new prompt is not always the last one.
+  const showNewest = (next: PromptList | null) => {
     const before = new Set(list?.prompts.map((p) => p.id));
-    const newest = s.summary_prompts.find((p) => !before.has(p.id));
+    const newest = next?.prompts.find((p) => !before.has(p.id));
     if (newest) show(newest.id);
   };
 
-  // Text that is not valid is not saved, and a change of prompt drops it.
+  // Text that is not valid is not saved, and Back drops it.
   // Valid text stays until its save is complete. If the save fails, the text
   // and the error stay with their prompt and field.
-  const select = (id: string) => {
-    if (!selected || id === selected.id) return;
+  const back = () => {
+    if (!selected) return;
     const from = selected.id;
     const dropped = (["text", "title"] as const)
       .map((f) => [f, keyOf(from, f)] as const)
@@ -483,57 +518,20 @@ export function SummaryPrompts({
     for (const key of dropped) failed.current.delete(key);
     if (dropped.length > 0) setDrafts((m) => withoutAll(m, dropped));
     void flush();
-    show(id);
+    focusRow.current = from;
+    show(null);
   };
+  // The row of the prompt that closed takes the focus.
+  const rows = useRef<HTMLDivElement>(null);
+  const focusRow = useRef<string | null>(null);
+  useEffect(() => {
+    if (selectedId !== null || focusRow.current === null) return;
+    rows.current?.querySelector<HTMLButtonElement>(`[data-prompt="${CSS.escape(focusRow.current)}"]`)?.focus();
+    focusRow.current = null;
+  }, [selectedId]);
 
-  // New and Duplicate stop if the save of the selected prompt fails.
-  const create = async () => {
-    if (selected && !(await flush(selected.id))) return;
-    await run(() => commands.createSummaryPrompt(), setListError, showNewest);
-  };
+  const create = () => run(() => commands.createPrompt(kind), setListError, showNewest);
 
-  if (!list || !selected) {
-    return listError ? (
-      <Group header="Prompts">
-        <ErrorText>{listError}</ErrorText>
-      </Group>
-    ) : null;
-  }
-
-  const id = selected.id;
-  // A file over the size limit has no text in the list (R21).
-  const tooLarge = selected.too_large;
-  const empty = !selected.built_in && !tooLarge && draftOf(selected, "text").trim() === "";
-  // The copy gets the texts that the editor shows.
-  const duplicate = async () => {
-    if (!(await flush(id))) return;
-    await run(() => commands.duplicateSummaryPrompt(id), setEditorError, showNewest);
-  };
-  // A save of the same prompt that already started completes first.
-  const remove = async () => {
-    // The types that choose this prompt. A type set to "Default" is not
-    // counted, even when the prompt is the default prompt (R8).
-    const users = types?.filter((t) => t.prompt_choice === id).length ?? 0;
-    const message =
-      users > 0
-        ? `${users === 1 ? "1 type uses" : `${users} types use`} this prompt. ${users === 1 ? "It changes" : "They change"} to Default. This can’t be undone.`
-        : "This can’t be undone.";
-    const yes = await ask({ title: `Delete “${name}”?`, message, action: "Delete" });
-    if (!yes) return;
-    if (pending.current?.id === id) cancel();
-    await saving.current;
-    // The list without the prompt is not a delete on another computer.
-    ownDeletes.current.add(id);
-    const done = await run(() => commands.deleteSummaryPrompt(id), setEditorError, () => {
-      const keys = keysOf(id);
-      for (const key of keys) failed.current.delete(key);
-      setDrafts((m) => withoutAll(m, keys));
-      setSaveErrors((m) => withoutAll(m, keys));
-      setNameDrafts((m) => without(m, id));
-      show(null);
-    });
-    if (!done) ownDeletes.current.delete(id);
-  };
   const updateDeleted = (gid: string, change: Partial<DeletedPrompt> | null) =>
     setDeleted((d) =>
       change === null ? d.filter((e) => e.id !== gid) : d.map((e) => (e.id === gid ? { ...e, ...change } : e)),
@@ -548,7 +546,8 @@ export function SummaryPrompts({
     const titleOk = valid("title", entry.title);
     let result: Result<RestoredPrompt, string>;
     try {
-      result = await commands.restoreSummaryPrompt(
+      result = await commands.restorePrompt(
+        kind,
         entry.name,
         textOk ? entry.text : entry.savedText,
         titleOk ? entry.title : entry.savedTitle,
@@ -581,6 +580,107 @@ export function SummaryPrompts({
       action: "Discard",
     });
     if (yes) updateDeleted(entry.id, null);
+  };
+  const locked = readOnly !== null;
+  const defaultLocked = settingsReadOnly !== null;
+  const deletedNotices = deleted.map((entry) => (
+    <Fragment key={entry.id}>
+      <DeletedPromptNotice
+        name={entry.name}
+        busy={entry.busy}
+        saveDisabled={entry.busy || locked}
+        onDiscard={() => void discard(entry)}
+        onSave={() => void restore(entry)}
+      />
+      {entry.error && <ErrorText>{entry.error}</ErrorText>}
+    </Fragment>
+  ));
+
+  if (!list) {
+    return (
+      <Pane title={words.title}>
+        {listError && (
+          <Group>
+            <ErrorText>{listError}</ErrorText>
+          </Group>
+        )}
+      </Pane>
+    );
+  }
+
+  if (!selected) {
+    return (
+      <Pane title={words.title}>
+        {deleted.length > 0 && <Group>{deletedNotices}</Group>}
+        <Group
+          footer={
+            locked
+              ? `${readOnly} Prompts can’t be changed now.`
+              : defaultLocked
+                ? `${settingsReadOnly} The default prompt can’t be changed now.`
+                : words.footer
+          }
+        >
+          <div ref={rows} role="list" aria-label={words.label}>
+            {list.prompts.map((p) => (
+              <PromptRow
+                key={p.id}
+                prompt={p}
+                active={p.id === list.active}
+                disabled={defaultLocked}
+                overLimit={overLimitText(p, limits)}
+                onOpen={() => show(p.id)}
+                onUse={() => void run(() => commands.activatePrompt(kind, p.id), setListError)}
+              />
+            ))}
+          </div>
+          <div className="px-4">
+            <div className="border-t border-separator py-2.5">
+              <Button disabled={locked} onClick={() => void create()}>
+                New Prompt
+              </Button>
+            </div>
+          </div>
+          {listError && <ErrorText>{listError}</ErrorText>}
+        </Group>
+        {dialog}
+      </Pane>
+    );
+  }
+
+  const id = selected.id;
+  // A file over the size limit has no text in the list (R21).
+  const tooLarge = selected.too_large;
+  const empty = !selected.built_in && !tooLarge && draftOf(selected, "text").trim() === "";
+  // The copy gets the texts that the editor shows.
+  const duplicate = async () => {
+    if (!(await flush(id))) return;
+    await run(() => commands.duplicatePrompt(kind, id), setEditorError, showNewest);
+  };
+  // A save of the same prompt that already started completes first.
+  const remove = async () => {
+    // The types that choose this prompt. A type set to "Default" is not
+    // counted, even when the prompt is the default prompt (R8).
+    const users = types?.filter((t) => (kind === "summary" ? t.prompt_choice : t.outline_prompt_choice) === id).length ?? 0;
+    const message =
+      users > 0
+        ? `${users === 1 ? "1 type uses" : `${users} types use`} this prompt. ${users === 1 ? "It changes" : "They change"} to Default. This can’t be undone.`
+        : "This can’t be undone.";
+    const yes = await ask({ title: `Delete “${name}”?`, message, action: "Delete" });
+    if (!yes) return;
+    if (pending.current?.id === id) cancel();
+    await saving.current;
+    // The list without the prompt is not a delete on another computer.
+    ownDeletes.current.add(id);
+    const done = await run(() => commands.deletePrompt(kind, id), setEditorError, () => {
+      const keys = keysOf(id);
+      for (const key of keys) failed.current.delete(key);
+      setDrafts((m) => withoutAll(m, keys));
+      setSaveErrors((m) => withoutAll(m, keys));
+      setNameDrafts((m) => without(m, id));
+      show(null);
+    });
+    if (!done) ownDeletes.current.delete(id);
   };
   // The key of the text that waits for the timer, or null.
   const waitingKey = () => (pending.current ? keyOf(pending.current.id, pending.current.field) : null);
@@ -621,8 +721,6 @@ export function SummaryPrompts({
       void flush();
     }
   };
-  const locked = readOnly !== null;
-  const defaultLocked = settingsReadOnly !== null;
   const fieldProps = (field: Field) => ({
     field,
     inputId: `prompt-${field}-${id}`,
@@ -642,54 +740,9 @@ export function SummaryPrompts({
   });
 
   return (
-    <>
-      <Group
-        header="Prompts"
-        footer={
-          locked
-            ? `${readOnly} Prompts can’t be changed now.`
-            : defaultLocked
-              ? `${settingsReadOnly} The default prompt can’t be changed now.`
-              : "The default prompt writes the summary of each type set to “Default”. Summaries you already have don’t change."
-        }
-      >
-        <div role="radiogroup" aria-label="Summary prompts">
-          {list.prompts.map((p) => (
-            <PromptRow
-              key={p.id}
-              prompt={p}
-              selected={p.id === id}
-              active={p.id === list.active}
-              disabled={defaultLocked}
-              overLimit={overLimitText(p, limits)}
-              onSelect={() => select(p.id)}
-              onUse={() => void run(() => commands.activateSummaryPrompt(p.id), setListError)}
-            />
-          ))}
-        </div>
-        <div className="settings-row px-4">
-          <div className="py-2.5">
-            <Button disabled={locked} onClick={() => void create()}>
-              New Prompt
-            </Button>
-          </div>
-        </div>
-        {listError && <ErrorText>{listError}</ErrorText>}
-      </Group>
-
-      <Group>
-        {deleted.map((entry) => (
-          <Fragment key={entry.id}>
-            <DeletedPromptNotice
-              name={entry.name}
-              busy={entry.busy}
-              saveDisabled={entry.busy || locked}
-              onDiscard={() => void discard(entry)}
-              onSave={() => void restore(entry)}
-            />
-            {entry.error && <ErrorText>{entry.error}</ErrorText>}
-          </Fragment>
-        ))}
+    <Pane title={name} back={{ label: words.title, onBack: back }}>
+      {deleted.length > 0 && <Group>{deletedNotices}</Group>}
+      <Group footer={locked ? `${readOnly} Prompts can’t be changed now.` : undefined}>
         <Row label="Name">
           <CommitField
             key={id}
@@ -702,7 +755,7 @@ export function SummaryPrompts({
               // deleted prompt entry keeps the name.
               if (!listRef.current?.prompts.some((p) => p.id === id)) return false;
               const done = await run(
-                () => commands.renameSummaryPrompt(id, v),
+                () => commands.renamePrompt(kind, id, v),
                 // The error of a rename that ends after a change of prompt
                 // does not show under the other prompt.
                 (e) => {
@@ -716,20 +769,23 @@ export function SummaryPrompts({
         </Row>
         {tooLarge && (
           <ErrorText>
-            The file of this prompt is too large to show. Summaries use the default prompt instead. Make the file
-            shorter, or delete the prompt.
+            The file of this prompt is too large to show. {words.notUsed} Make the file shorter, or delete the prompt.
           </ErrorText>
         )}
-        <PromptField {...fieldProps("text")} label="Prompt text" detail="How to write the summary." rows={14} />
+        <PromptField {...fieldProps("text")} label="Prompt text" detail={words.detail} rows={14} />
         {empty && <ErrorText>A prompt can’t be empty.</ErrorText>}
-        {!tooLarge && <OverLimitText field="text" text={draftOf(selected, "text")} limit={limits.text} />}
-        <PromptField
-          {...fieldProps("title")}
-          label="Title instructions"
-          detail="How to write the note title. This can be empty."
-          rows={5}
-        />
-        {!tooLarge && <OverLimitText field="title" text={draftOf(selected, "title")} limit={limits.title} />}
+        {!tooLarge && <OverLimitText field="text" text={draftOf(selected, "text")} limit={limits.text} users={words.users} />}
+        {kind === "summary" && (
+          <>
+            <PromptField
+              {...fieldProps("title")}
+              label="Title instructions"
+              detail="How to write the note title. This can be empty."
+              rows={5}
+            />
+            {!tooLarge && <OverLimitText field="title" text={draftOf(selected, "title")} limit={limits.title} users={words.users} />}
+          </>
+        )}
         <div className="settings-row px-4">
           <div className="flex min-h-[3.25rem] items-center gap-2 py-2.5">
             {selected.built_in ? (
@@ -752,18 +808,18 @@ export function SummaryPrompts({
         {editorError && <ErrorText>{editorError}</ErrorText>}
       </Group>
       {dialog}
-    </>
+    </Pane>
   );
 }
 
 /// What to do with a text over its limit (R21). A save is possible only at or
-/// under the limit, and summaries use the whole text until then.
-function OverLimitText({ field, text, limit }: { field: Field; text: string; limit: number }) {
+/// under the limit, and the whole text applies until then.
+function OverLimitText({ field, text, limit, users }: { field: Field; text: string; limit: number; users: string }) {
   if ([...text].length <= limit) return null;
   const what = field === "text" ? "The prompt text is" : "The title instructions are";
   return (
     <ErrorText>
-      {`${what} over the limit. Summaries use the whole text. To save a change, use ${format(limit)} characters or fewer.`}
+      {`${what} over the limit. ${users} use the whole text. To save a change, use ${format(limit)} characters or fewer.`}
     </ErrorText>
   );
 }
