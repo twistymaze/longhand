@@ -36,7 +36,8 @@ use session_save::naming::folder_name;
 use session_save::note_files::{new_session_md, write_record};
 use shared_settings::file::{SharedValue, default_settings, save_settings, settings_path};
 use shared_settings::prompts::{
-    prompts_folder, render_prompt_file, render_prompt_file_with_title, safe_file_name, scan_prompts,
+    PromptKind, prompts_folder, render_prompt_file, render_prompt_file_with_title, safe_file_name,
+    scan_prompts,
 };
 
 /// The environment variable that makes the drift test write the folder.
@@ -441,7 +442,7 @@ fn generate(root: &Path) {
 
     // The prompts: two with an id, a sync conflict copy of one of them,
     // one with no id, and one over the text limit.
-    let prompts = prompts_folder(root);
+    let prompts = prompts_folder(PromptKind::Summary, root);
     fs::create_dir_all(&prompts).unwrap();
     let write_prompt = |name: &str, text: String| {
         write_atomic(&prompts, &safe_file_name(name), text.as_bytes()).unwrap();
@@ -763,7 +764,7 @@ fn the_checked_in_busy_marker_is_not_fresh() {
 #[test]
 fn the_prompts_of_the_test_folder_have_each_kind() {
     let copy = copy_with_fresh_marker();
-    let scan = scan_prompts(copy.path()).unwrap();
+    let scan = scan_prompts(PromptKind::Summary, copy.path()).unwrap();
     let by_file: BTreeMap<&str, &shared_settings::prompts::PromptFile> = scan
         .prompts
         .iter()

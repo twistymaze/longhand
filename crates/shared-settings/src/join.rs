@@ -29,7 +29,7 @@ use crate::background::write_new_background;
 use crate::cache::{Cache, read_cache};
 use crate::file::{FileRead, apply_patch, default_settings, read_settings, write_new_settings};
 use crate::prompts::{
-    built_in_names, free_prompt_name, is_built_in, joined_id, same_name, scan_prompts,
+    PromptKind, built_in_names, free_prompt_name, is_built_in, joined_id, same_name, scan_prompts,
     write_new_prompt,
 };
 use crate::view::{SharedView, load, load_after_join, store};
@@ -123,9 +123,10 @@ pub fn join_folder(root: &Path, cache_dir: &Path, kind: JoinKind) -> io::Result<
 
 /// The custom prompts of `cache`, the active prompt and the prompts of
 /// the note types included when the list does not have them.
-fn prompts_of(cache: &Cache) -> Vec<Prompt> {
-    let mut prompts = cache.prompts.clone();
-    for prompt in cache.active_prompt.iter().chain(&cache.type_prompts) {
+fn prompts_of(kind: PromptKind, cache: &Cache) -> Vec<Prompt> {
+    let (all, active, of_types) = cache.prompts_of(kind);
+    let mut prompts = all.clone();
+    for prompt in active.iter().chain(of_types) {
         if !prompts.iter().any(|p| p.id == prompt.id) {
             prompts.push(prompt.clone());
         }
@@ -138,9 +139,11 @@ fn prompts_of(cache: &Cache) -> Vec<Prompt> {
 /// or the Background. The first error comes back after them, so that the
 /// old cache stays and the next join tries again.
 fn merge_cache(root: &Path, cache: &Cache, written: &mut Written) -> io::Result<()> {
-    let prompts = merge_prompts(root, &prompts_of(cache), &mut written.prompt_files);
+    let files = &mut written.prompt_files;
+    let prompts =
+        PromptKind::ALL.map(|kind| merge_prompts(kind, root, &prompts_of(kind, cache), files));
     let background = write_new_background(root, &cache.background);
-    prompts?;
+    prompts.into_iter().collect::<io::Result<()>>()?;
     written.background_file = background?;
     Ok(())
 }
@@ -152,8 +155,13 @@ fn merge_cache(root: &Path, cache: &Cache, written: &mut Written) -> io::Result<
 /// a free name. Adds the file names that it wrote to `written`. A write
 /// error does not stop the next prompts; the first error comes back at
 /// the end.
-fn merge_prompts(root: &Path, prompts: &[Prompt], written: &mut Vec<String>) -> io::Result<()> {
-    let scan = scan_prompts(root).map_err(|cause| io::Error::other(cause.to_string()))?;
+fn merge_prompts(
+    kind: PromptKind,
+    root: &Path,
+    prompts: &[Prompt],
+    written: &mut Vec<String>,
+) -> io::Result<()> {
+    let scan = scan_prompts(kind, root).map_err(|cause| io::Error::other(cause.to_string()))?;
     // The id, the names and the texts of each prompt in the folder.
     let mut folder: Vec<(String, Vec<String>, (String, String))> = scan
         .prompts
@@ -168,7 +176,7 @@ fn merge_prompts(root: &Path, prompts: &[Prompt], written: &mut Vec<String>) -> 
         .collect();
     let mut failed = None;
     for prompt in prompts {
-        if is_built_in(&prompt.id) || prompt.text.trim().is_empty() {
+        if is_built_in(kind, &prompt.id) || prompt.text.trim().is_empty() {
             continue;
         }
         let id_taken = folder.iter().any(|(id, _, _)| *id == prompt.id);
@@ -187,7 +195,7 @@ fn merge_prompts(root: &Path, prompts: &[Prompt], written: &mut Vec<String>) -> 
         if present {
             continue;
         }
-        let taken: Vec<String> = built_in_names()
+        let taken: Vec<String> = built_in_names(kind)
             .chain(
                 folder
                     .iter()
@@ -195,7 +203,7 @@ fn merge_prompts(root: &Path, prompts: &[Prompt], written: &mut Vec<String>) -> 
             )
             .collect();
         let name = free_prompt_name(prompt.name.trim(), taken.iter().map(String::as_str));
-        match write_new_prompt(root, &id, &name, &prompt.text, &prompt.title_text) {
+        match write_new_prompt(kind, root, &id, &name, &prompt.text, &prompt.title_text) {
             Ok(file_name) => {
                 folder.push((id, vec![name], texts));
                 written.push(file_name);

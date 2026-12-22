@@ -17,12 +17,12 @@ use serde_json::{Map, Value};
 use summarize::prompts::Prompt;
 
 use crate::background::{BackgroundRead, BackgroundUnavailable, read_background};
-use crate::cache::{Cache, read_cache, write_cache};
+use crate::cache::{Cache, CachedPrompts, read_cache, write_cache};
 use crate::file::{
     AudioRemoval, Field, FileRead, ParseError, SettingsFile, SharedFields, Unavailable,
     default_settings, read_settings,
 };
-use crate::prompts::{PromptScan, scan_prompts};
+use crate::prompts::{PromptKind, PromptScan, scan_prompts};
 
 /// Whether this computer can change the shared settings now.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,6 +63,17 @@ impl ActivePrompt {
     }
 }
 
+/// The outline prompts that this computer uses now. The fields have the same
+/// rules as the fields of [`SharedView`] for the summary prompts.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PromptSet {
+    pub prompts: Vec<Prompt>,
+    pub active: ActivePrompt,
+    pub type_prompts: BTreeMap<String, ActivePrompt>,
+    pub missing_prompts: BTreeSet<String>,
+    pub too_large_prompts: BTreeSet<String>,
+}
+
 /// The shared settings that this computer uses now.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SharedView {
@@ -97,9 +108,32 @@ pub struct SharedView {
     /// The ids of the prompts whose files are over the size limit of the
     /// scan. Such a prompt shows with no text (R21).
     pub too_large_prompts: BTreeSet<String>,
+    pub outline: PromptSet,
 }
 
 impl SharedView {
+    /// The default prompt of `kind`.
+    pub fn active_prompt(&self, kind: PromptKind) -> &ActivePrompt {
+        match kind {
+            PromptKind::Summary => &self.active,
+            PromptKind::Outline => &self.outline.active,
+        }
+    }
+
+    /// The prompts of `kind` that the note types choose, by id.
+    pub fn chosen_prompts(&self, kind: PromptKind) -> &BTreeMap<String, ActivePrompt> {
+        match kind {
+            PromptKind::Summary => &self.type_prompts,
+            PromptKind::Outline => &self.outline.type_prompts,
+        }
+    }
+
+    fn missing(&self) -> impl Iterator<Item = &String> {
+        self.missing_prompts
+            .iter()
+            .chain(&self.outline.missing_prompts)
+    }
+
     /// Whether a save of the settings file can write now. The shared
     /// settings are read-only in every other case (R16).
     pub fn writable(&self) -> bool {
@@ -234,8 +268,8 @@ impl MissingSince {
         if !view.writable() {
             return;
         }
-        self.since.retain(|id, _| view.missing_prompts.contains(id));
-        for id in &view.missing_prompts {
+        self.since.retain(|id, _| view.missing().any(|m| m == id));
+        for id in view.missing() {
             self.since.entry(id.clone()).or_insert(now);
         }
     }
@@ -292,20 +326,16 @@ pub(crate) fn load_after_join(root: &Path, cache: Option<&Cache>) -> Loaded {
             return from_cache(cache, Availability::NotAvailable(cause));
         }
     };
-    let scan = match scan_prompts(root) {
-        Ok(scan) => scan,
-        Err(cause) => return from_cache(cache, Availability::NotAvailable(cause)),
+    let load_kind = |kind| load_prompts(kind, root, &file.fields, cache);
+    let ((summary, summary_cache), (outline, outline_cache)) = match (
+        load_kind(PromptKind::Summary),
+        load_kind(PromptKind::Outline),
+    ) {
+        (Ok(summary), Ok(outline)) => (summary, outline),
+        (Err(cause), _) | (_, Err(cause)) => {
+            return from_cache(cache, Availability::NotAvailable(cause));
+        }
     };
-    let active = active_prompt(&file.fields.active_summary_prompt, Some(&scan), cache);
-    let type_prompts = type_prompts(&file.fields.note_type_prompts, Some(&scan), cache);
-    let prompts: Vec<Prompt> = scan.prompts.iter().map(Prompt::from).collect();
-    let too_large_prompts: BTreeSet<String> = scan
-        .prompts
-        .iter()
-        .filter(|p| p.too_large)
-        .map(|p| p.id.clone())
-        .collect();
-    let missing = missing_prompts(&file.fields, &scan, cache);
     // A missing file in a folder with a settings file is an empty
     // Background. A file that cannot be used keeps the cached text.
     let (background, background_unavailable) = match read_background(root) {
@@ -313,62 +343,45 @@ pub(crate) fn load_after_join(root: &Path, cache: Option<&Cache>) -> Loaded {
         BackgroundRead::Missing => (String::new(), None),
         BackgroundRead::NotAvailable(cause) => (cached_background(cache), Some(cause)),
     };
-    // The cache keeps the last copy of a missing prompt that the settings
-    // name, so this computer knows later that it read the prompt (KTD8). A
-    // prompt with no text in the scan is not a copy.
-    let kept = |id: &str| {
-        missing
-            .contains(id)
-            .then(|| cached_prompt(cache, id))
-            .flatten()
-    };
-    let active_copy = match &file.fields.active_summary_prompt {
-        Field::Known(id) => custom_prompt(&active).or_else(|| kept(id)),
-        _ => custom_prompt(&active),
-    };
-    let mut type_copies: Vec<Prompt> = type_prompts.values().filter_map(custom_prompt).collect();
-    for id in file.fields.type_prompt_map().values() {
-        if !type_copies.iter().any(|p| p.id == *id)
-            && let Some(copy) = kept(id)
-        {
-            type_copies.push(copy);
-        }
-    }
     let new_cache = Cache {
         source: root.to_path_buf(),
         settings: file.raw.clone(),
-        prompts: prompts
-            .iter()
-            .filter(|p| !too_large_prompts.contains(&p.id))
-            .cloned()
-            .collect(),
-        active_prompt: active_copy,
-        type_prompts: type_copies,
+        prompts: summary_cache.prompts,
+        active_prompt: summary_cache.active_prompt,
+        type_prompts: summary_cache.type_prompts,
         background: background.clone(),
+        outline: outline_cache,
     };
     let availability = match parse_error {
         None => Availability::Available,
         Some(error) => Availability::NotAvailable(Unavailable::DoesNotParse(error)),
     };
     let from_folder = availability == Availability::Available;
+    // Only a view of a settings file that parsed names the missing prompts:
+    // the repair writes the settings file (R20).
+    let named = |missing| {
+        if from_folder {
+            missing
+        } else {
+            BTreeSet::new()
+        }
+    };
     let view = SharedView {
         availability,
         raw: file.raw,
         fields: file.fields,
-        prompts,
-        active,
-        type_prompts,
+        prompts: summary.prompts,
+        active: summary.active,
+        type_prompts: summary.type_prompts,
         background,
         background_unavailable,
         files_writable: true,
-        // Only a view of a settings file that parsed names the missing
-        // prompts: the repair writes the settings file (R20).
-        missing_prompts: if from_folder {
-            missing
-        } else {
-            BTreeSet::new()
+        missing_prompts: named(summary.missing_prompts),
+        too_large_prompts: summary.too_large_prompts,
+        outline: PromptSet {
+            missing_prompts: named(outline.missing_prompts),
+            ..outline
         },
-        too_large_prompts,
     };
     // While the settings file does not parse, the cache stays as it is.
     let changed = from_folder && cache != Some(&new_cache);
@@ -378,22 +391,82 @@ pub(crate) fn load_after_join(root: &Path, cache: Option<&Cache>) -> Loaded {
     }
 }
 
+/// The prompts of `kind` in the storage folder `root`, and the copy of them
+/// for the new cache.
+fn load_prompts(
+    kind: PromptKind,
+    root: &Path,
+    fields: &SharedFields,
+    cache: Option<&Cache>,
+) -> Result<(PromptSet, CachedPrompts), Unavailable> {
+    let scan = scan_prompts(kind, root)?;
+    let active = active_prompt(kind, fields.active_prompt(kind), Some(&scan), cache);
+    let type_prompts = type_prompts(kind, fields.type_prompts(kind), Some(&scan), cache);
+    let prompts: Vec<Prompt> = scan.prompts.iter().map(Prompt::from).collect();
+    let too_large_prompts: BTreeSet<String> = scan
+        .prompts
+        .iter()
+        .filter(|p| p.too_large)
+        .map(|p| p.id.clone())
+        .collect();
+    let missing = missing_prompts(kind, fields, &scan, cache);
+    // The cache keeps the last copy of a missing prompt that the settings
+    // name, so this computer knows later that it read the prompt (KTD8). A
+    // prompt with no text in the scan is not a copy.
+    let kept = |id: &str| {
+        missing
+            .contains(id)
+            .then(|| cached_prompt(kind, cache, id))
+            .flatten()
+    };
+    let active_copy = match fields.active_prompt(kind) {
+        Field::Known(id) => custom_prompt(&active).or_else(|| kept(id)),
+        _ => custom_prompt(&active),
+    };
+    let mut type_copies: Vec<Prompt> = type_prompts.values().filter_map(custom_prompt).collect();
+    for id in fields.type_prompt_map(kind).values() {
+        if !type_copies.iter().any(|p| p.id == *id)
+            && let Some(copy) = kept(id)
+        {
+            type_copies.push(copy);
+        }
+    }
+    let copy = CachedPrompts {
+        prompts: prompts
+            .iter()
+            .filter(|p| !too_large_prompts.contains(&p.id))
+            .cloned()
+            .collect(),
+        active_prompt: active_copy,
+        type_prompts: type_copies,
+    };
+    let set = PromptSet {
+        prompts,
+        active,
+        type_prompts,
+        missing_prompts: missing,
+        too_large_prompts,
+    };
+    Ok((set, copy))
+}
+
 /// The custom prompts that the settings `fields` name and the folder of
 /// `scan` does not have, of which `cache` has a copy: this computer read
 /// them before (R20, KTD8). A prompt that this computer never read is not
 /// here, so this computer never clears the settings that name it.
 fn missing_prompts(
+    kind: PromptKind,
     fields: &SharedFields,
     scan: &PromptScan,
     cache: Option<&Cache>,
 ) -> BTreeSet<String> {
     fields
-        .active_summary_prompt
+        .active_prompt(kind)
         .known()
         .into_iter()
-        .chain(fields.type_prompt_map().values())
-        .filter(|id| summarize::prompts::built_in(id).is_none())
-        .filter(|id| scan.is_missing(id) && cached_prompt(cache, id).is_some())
+        .chain(fields.type_prompt_map(kind).values())
+        .filter(|id| kind.built_in(id).is_none())
+        .filter(|id| scan.is_missing(id) && cached_prompt(kind, cache, id).is_some())
         .cloned()
         .collect()
 }
@@ -441,22 +514,30 @@ pub fn store(cache_dir: &Path, cache: Option<&Cache>) {
 fn from_cache(cache: Option<&Cache>, availability: Availability) -> Loaded {
     let raw = cache.map_or_else(default_settings, |c| c.settings.clone());
     let fields = SharedFields::from_raw(&raw);
-    let prompts = cache.map(|c| c.prompts.clone()).unwrap_or_default();
-    let active = active_prompt(&fields.active_summary_prompt, None, cache);
-    let type_prompts = type_prompts(&fields.note_type_prompts, None, cache);
+    let set = |kind| PromptSet {
+        prompts: cache
+            .map(|c| c.prompts_of(kind).0.clone())
+            .unwrap_or_default(),
+        active: active_prompt(kind, fields.active_prompt(kind), None, cache),
+        type_prompts: type_prompts(kind, fields.type_prompts(kind), None, cache),
+        missing_prompts: BTreeSet::new(),
+        too_large_prompts: BTreeSet::new(),
+    };
+    let (summary, outline) = (set(PromptKind::Summary), set(PromptKind::Outline));
     Loaded {
         view: SharedView {
             availability,
             raw,
             fields,
-            prompts,
-            active,
-            type_prompts,
+            prompts: summary.prompts,
+            active: summary.active,
+            type_prompts: summary.type_prompts,
             background: cached_background(cache),
             background_unavailable: None,
             files_writable: false,
-            missing_prompts: BTreeSet::new(),
-            too_large_prompts: BTreeSet::new(),
+            missing_prompts: summary.missing_prompts,
+            too_large_prompts: summary.too_large_prompts,
+            outline,
         },
         cache: None,
     }
@@ -469,27 +550,27 @@ fn cached_background(cache: Option<&Cache>) -> String {
 }
 
 /// The last copy of the prompt `id` in the cache.
-fn cached_prompt(cache: Option<&Cache>, id: &str) -> Option<Prompt> {
-    let cache = cache?;
-    cache
-        .active_prompt
+fn cached_prompt(kind: PromptKind, cache: Option<&Cache>, id: &str) -> Option<Prompt> {
+    let (all, active, of_types) = cache?.prompts_of(kind);
+    active
         .iter()
-        .chain(&cache.type_prompts)
-        .chain(&cache.prompts)
+        .chain(of_types)
+        .chain(all)
         .find(|p| p.id == id)
         .cloned()
 }
 
 /// The active prompt that the active field names. An absent field is the
-/// Topic summary. A value that is not an id is missing.
+/// fallback of the kind. A value that is not an id is missing.
 fn active_prompt(
+    kind: PromptKind,
     field: &Field<String>,
     scan: Option<&PromptScan>,
     cache: Option<&Cache>,
 ) -> ActivePrompt {
     match field {
-        Field::Absent => ActivePrompt::BuiltIn(summarize::prompts::topic_summary()),
-        Field::Known(id) => resolve(id, scan, cache),
+        Field::Absent => ActivePrompt::BuiltIn(kind.fallback()),
+        Field::Known(id) => resolve(kind, id, scan, cache),
         Field::Unknown(value) => ActivePrompt::Missing(value.to_string()),
     }
 }
@@ -502,8 +583,13 @@ fn active_prompt(
 /// (R20). A file over the size limit with no conflict copy gives missing
 /// too, so the default prompt applies (R21). `scan` is `None` when the
 /// view comes from the cache.
-fn resolve(id: &str, scan: Option<&PromptScan>, cache: Option<&Cache>) -> ActivePrompt {
-    if let Some(prompt) = summarize::prompts::built_in(id) {
+fn resolve(
+    kind: PromptKind,
+    id: &str,
+    scan: Option<&PromptScan>,
+    cache: Option<&Cache>,
+) -> ActivePrompt {
+    if let Some(prompt) = kind.built_in(id) {
         return ActivePrompt::BuiltIn(prompt);
     }
     if scan.is_some_and(|scan| scan.is_missing(id)) {
@@ -526,7 +612,7 @@ fn resolve(id: &str, scan: Option<&PromptScan>, cache: Option<&Cache>) -> Active
             from_cache: false,
         };
     }
-    if let Some(prompt) = cached_prompt(cache, id) {
+    if let Some(prompt) = cached_prompt(kind, cache, id) {
         return ActivePrompt::Custom {
             prompt,
             from_cache: true,
@@ -545,6 +631,7 @@ fn resolve(id: &str, scan: Option<&PromptScan>, cache: Option<&Cache>) -> Active
 /// prompt exists (R7, KTD2). A missing prompt is not in the map, so its
 /// types use the default prompt.
 fn type_prompts(
+    kind: PromptKind,
     field: &Field<BTreeMap<String, String>>,
     scan: Option<&PromptScan>,
     cache: Option<&Cache>,
@@ -554,7 +641,7 @@ fn type_prompts(
     };
     map.values()
         .filter_map(|id| {
-            let prompt = resolve(id, scan, cache);
+            let prompt = resolve(kind, id, scan, cache);
             prompt.prompt().is_some().then(|| (id.clone(), prompt))
         })
         .collect()

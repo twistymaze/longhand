@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::inside::{OUTSIDE_FILE, check_write_folder, inside_file};
+use crate::prompts::PromptKind;
 
 /// The hidden folder in the storage folder that holds Longhand's own
 /// files. It is the same folder as `library::scan::LONGHAND_FOLDER`.
@@ -46,6 +47,9 @@ pub const KEY_TRANSCRIPT_REMOVAL: &str = "transcript_removal";
 pub const KEY_NOTE_TYPES: &str = "note_types";
 pub const KEY_DEFAULT_NOTE_TYPE: &str = "default_note_type";
 pub const KEY_NOTE_TYPE_PROMPTS: &str = "note_type_prompts";
+pub const KEY_ACTIVE_OUTLINE_PROMPT: &str = "active_outline_prompt";
+pub const KEY_NOTE_TYPE_OUTLINE_PROMPTS: &str = "note_type_outline_prompts";
+pub const KEY_NOTE_TYPE_OUTLINES: &str = "note_type_outlines";
 pub const KEY_SHOW_RECORDING_WIDGET: &str = "show_recording_widget";
 pub const KEY_NEW_NOTE_RECORDS: &str = "new_note_records";
 pub const KEY_SILENCE_CHECK_MINUTES: &str = "silence_check_minutes";
@@ -352,6 +356,14 @@ pub struct SharedFields {
     /// map is one value: the last change wins. Find the choice of a type
     /// with [`crate::note_types::prompt_choice`].
     pub note_type_prompts: Field<BTreeMap<String, String>>,
+    /// The id of the default outline prompt.
+    pub active_outline_prompt: Field<String>,
+    /// The outline prompt choice of each note type, in the form of
+    /// `note_type_prompts`.
+    pub note_type_outline_prompts: Field<BTreeMap<String, String>>,
+    /// Whether the live outline is on when a note of the type starts. A type
+    /// with no entry has it off (R23 of the live outline plan).
+    pub note_type_outlines: Field<BTreeMap<String, bool>>,
     /// Whether a new note shows the recording widget. An absent field is
     /// on.
     pub show_recording_widget: Field<bool>,
@@ -400,6 +412,9 @@ impl SharedFields {
             note_types: parse(raw, KEY_NOTE_TYPES, |_| true),
             default_note_type: parse(raw, KEY_DEFAULT_NOTE_TYPE, |_| true),
             note_type_prompts: parse(raw, KEY_NOTE_TYPE_PROMPTS, |_| true),
+            active_outline_prompt: parse(raw, KEY_ACTIVE_OUTLINE_PROMPT, |_| true),
+            note_type_outline_prompts: parse(raw, KEY_NOTE_TYPE_OUTLINE_PROMPTS, |_| true),
+            note_type_outlines: parse(raw, KEY_NOTE_TYPE_OUTLINES, |_| true),
             show_recording_widget: parse(raw, KEY_SHOW_RECORDING_WIDGET, |_| true),
             new_note_records: parse(raw, KEY_NEW_NOTE_RECORDS, |_| true),
             silence_check_minutes: parse(raw, KEY_SILENCE_CHECK_MINUTES, |time: &CheckTime| {
@@ -423,8 +438,28 @@ impl SharedFields {
 
     /// The type prompt choices (KTD1). A map of a form that this build does
     /// not know gives no choices.
-    pub fn type_prompt_map(&self) -> BTreeMap<String, String> {
-        self.note_type_prompts.known().cloned().unwrap_or_default()
+    pub fn type_prompt_map(&self, kind: PromptKind) -> BTreeMap<String, String> {
+        self.type_prompts(kind).known().cloned().unwrap_or_default()
+    }
+
+    pub fn type_prompts(&self, kind: PromptKind) -> &Field<BTreeMap<String, String>> {
+        match kind {
+            PromptKind::Summary => &self.note_type_prompts,
+            PromptKind::Outline => &self.note_type_outline_prompts,
+        }
+    }
+
+    pub fn active_prompt(&self, kind: PromptKind) -> &Field<String> {
+        match kind {
+            PromptKind::Summary => &self.active_summary_prompt,
+            PromptKind::Outline => &self.active_outline_prompt,
+        }
+    }
+
+    /// The outline switch of each note type. A map of a form that this
+    /// build does not know has every outline off.
+    pub fn type_outline_map(&self) -> BTreeMap<String, bool> {
+        self.note_type_outlines.known().cloned().unwrap_or_default()
     }
 
     /// The file comes from a newer build, so it can hold settings that
@@ -471,6 +506,15 @@ impl SharedFields {
             (KEY_NOTE_TYPES, unknown(&self.note_types)),
             (KEY_DEFAULT_NOTE_TYPE, unknown(&self.default_note_type)),
             (KEY_NOTE_TYPE_PROMPTS, unknown(&self.note_type_prompts)),
+            (
+                KEY_ACTIVE_OUTLINE_PROMPT,
+                unknown(&self.active_outline_prompt),
+            ),
+            (
+                KEY_NOTE_TYPE_OUTLINE_PROMPTS,
+                unknown(&self.note_type_outline_prompts),
+            ),
+            (KEY_NOTE_TYPE_OUTLINES, unknown(&self.note_type_outlines)),
             (
                 KEY_SHOW_RECORDING_WIDGET,
                 unknown(&self.show_recording_widget),
@@ -543,6 +587,9 @@ pub enum SharedValue {
     NoteTypes(Vec<String>),
     DefaultNoteType(Option<String>),
     NoteTypePrompts(BTreeMap<String, String>),
+    ActiveOutlinePrompt(String),
+    NoteTypeOutlinePrompts(BTreeMap<String, String>),
+    NoteTypeOutlines(BTreeMap<String, bool>),
     ShowRecordingWidget(bool),
     NewNoteRecords(bool),
     SilenceCheckMinutes(CheckTime),
@@ -552,6 +599,22 @@ pub enum SharedValue {
 }
 
 impl SharedValue {
+    /// The default prompt of `kind`.
+    pub fn active_prompt(kind: PromptKind, id: String) -> Self {
+        match kind {
+            PromptKind::Summary => SharedValue::ActiveSummaryPrompt(id),
+            PromptKind::Outline => SharedValue::ActiveOutlinePrompt(id),
+        }
+    }
+
+    /// The prompt choices of the note types for `kind`.
+    pub fn type_prompts(kind: PromptKind, map: BTreeMap<String, String>) -> Self {
+        match kind {
+            PromptKind::Summary => SharedValue::NoteTypePrompts(map),
+            PromptKind::Outline => SharedValue::NoteTypeOutlinePrompts(map),
+        }
+    }
+
     /// The key of this setting in the file.
     pub fn key(&self) -> &'static str {
         match self {
@@ -568,6 +631,9 @@ impl SharedValue {
             SharedValue::NoteTypes(_) => KEY_NOTE_TYPES,
             SharedValue::DefaultNoteType(_) => KEY_DEFAULT_NOTE_TYPE,
             SharedValue::NoteTypePrompts(_) => KEY_NOTE_TYPE_PROMPTS,
+            SharedValue::ActiveOutlinePrompt(_) => KEY_ACTIVE_OUTLINE_PROMPT,
+            SharedValue::NoteTypeOutlinePrompts(_) => KEY_NOTE_TYPE_OUTLINE_PROMPTS,
+            SharedValue::NoteTypeOutlines(_) => KEY_NOTE_TYPE_OUTLINES,
             SharedValue::ShowRecordingWidget(_) => KEY_SHOW_RECORDING_WIDGET,
             SharedValue::NewNoteRecords(_) => KEY_NEW_NOTE_RECORDS,
             SharedValue::SilenceCheckMinutes(_) => KEY_SILENCE_CHECK_MINUTES,
@@ -592,7 +658,11 @@ impl SharedValue {
             SharedValue::TranscriptRemoval(removal) => serde_json::to_value(removal),
             SharedValue::NoteTypes(names) => serde_json::to_value(names),
             SharedValue::DefaultNoteType(name) => serde_json::to_value(name),
-            SharedValue::NoteTypePrompts(map) => serde_json::to_value(map),
+            SharedValue::NoteTypePrompts(map) | SharedValue::NoteTypeOutlinePrompts(map) => {
+                serde_json::to_value(map)
+            }
+            SharedValue::ActiveOutlinePrompt(id) => serde_json::to_value(id),
+            SharedValue::NoteTypeOutlines(map) => serde_json::to_value(map),
             SharedValue::ShowRecordingWidget(on) => serde_json::to_value(on),
             SharedValue::NewNoteRecords(on) => serde_json::to_value(on),
             SharedValue::SilenceCheckMinutes(time)

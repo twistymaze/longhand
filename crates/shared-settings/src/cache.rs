@@ -14,8 +14,20 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use summarize::prompts::Prompt;
 
+use crate::prompts::PromptKind;
+
 /// The name of the cache file in the cache folder.
 pub const CACHE_FILE: &str = "shared-settings.json";
+
+/// The last outline prompts that this computer read. The fields have the
+/// same rules as the fields of [`Cache`] for the summary prompts.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CachedPrompts {
+    pub prompts: Vec<Prompt>,
+    pub active_prompt: Option<Prompt>,
+    pub type_prompts: Vec<Prompt>,
+}
 
 /// The last shared settings that this computer read.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -44,6 +56,27 @@ pub struct Cache {
     /// version before the Background has an empty text.
     #[serde(default)]
     pub background: String,
+    /// A cache from a version before the live outline has none.
+    #[serde(default)]
+    pub outline: CachedPrompts,
+}
+
+impl Cache {
+    /// The cached prompts of `kind`: all of them, the active one and those
+    /// that the note types choose.
+    pub(crate) fn prompts_of(
+        &self,
+        kind: PromptKind,
+    ) -> (&Vec<Prompt>, &Option<Prompt>, &Vec<Prompt>) {
+        match kind {
+            PromptKind::Summary => (&self.prompts, &self.active_prompt, &self.type_prompts),
+            PromptKind::Outline => (
+                &self.outline.prompts,
+                &self.outline.active_prompt,
+                &self.outline.type_prompts,
+            ),
+        }
+    }
 }
 
 /// Read the cache in `dir`. A cache that is missing or does not parse

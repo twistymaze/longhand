@@ -34,7 +34,7 @@ use shared_settings::file::{
     TranscriptRemoval, default_settings, read_settings, save_settings, settings_path,
 };
 use shared_settings::prompts::{
-    prompts_folder, render_prompt_file, render_prompt_file_with_title, scan_prompts,
+    PromptKind, prompts_folder, render_prompt_file, render_prompt_file_with_title, scan_prompts,
 };
 use summarize::prompts::{Prompt, built_ins};
 
@@ -428,7 +428,7 @@ fn storage_folder() -> tempfile::TempDir {
     };
     write_record(&busy, &full_record(&busy, Some(pending))).unwrap();
 
-    let prompts = prompts_folder(root);
+    let prompts = prompts_folder(PromptKind::Summary, root);
     fs::create_dir_all(&prompts).unwrap();
     write_atomic(&prompts, "Plain.md", b"Write three sentences.\n").unwrap();
 
@@ -502,7 +502,7 @@ fn check_passes_a_tag_and_a_settings_edit_on_a_folder_that_the_writers_made() {
     write_import_entry(root, &"b".repeat(64), State::Skipped, "Phone memo.m4a");
     // The id that the prompt scan gives a file with no id. `check.py`
     // must make the same id, or it refuses the setting.
-    let scan = scan_prompts(root).unwrap();
+    let scan = scan_prompts(PromptKind::Summary, root).unwrap();
     let plain = scan
         .prompts
         .iter()
@@ -633,8 +633,13 @@ fn new_id_gives_an_id_that_the_prompt_scan_accepts() {
     let id = result.stdout.trim().to_string();
 
     let text = render_prompt_file(&id, "Drift prompt", "List the topics.");
-    write_atomic(&prompts_folder(root), "Drift prompt.md", text.as_bytes()).unwrap();
-    let scan = scan_prompts(root).unwrap();
+    write_atomic(
+        &prompts_folder(PromptKind::Summary, root),
+        "Drift prompt.md",
+        text.as_bytes(),
+    )
+    .unwrap();
+    let scan = scan_prompts(PromptKind::Summary, root).unwrap();
     let prompt = scan.get(&id).expect("the scan lists the prompt by its id");
     assert_eq!(prompt.id_in_file.as_deref(), Some(id.as_str()));
     assert_eq!(prompt.name, "Drift prompt");
@@ -747,11 +752,11 @@ fn a_copied_block_scans_as_the_built_in_prompt() {
         let root = temp.path();
         let block = reference_block(&reference, &prompt.id).unwrap();
         let file = format!("---\nid: {id}\nname: \"My copy\"\n---\n\n{block}");
-        let prompts = prompts_folder(root);
+        let prompts = prompts_folder(PromptKind::Summary, root);
         fs::create_dir_all(&prompts).unwrap();
         write_atomic(&prompts, "My copy.md", file.as_bytes()).unwrap();
 
-        let scan = scan_prompts(root).unwrap();
+        let scan = scan_prompts(PromptKind::Summary, root).unwrap();
         let copy = scan.get(id).expect("the scan lists the copy by its id");
         assert_eq!(copy.text, prompt.text, "`{}`", prompt.id);
         assert_eq!(copy.title_text, prompt.title_text, "`{}`", prompt.id);

@@ -13,7 +13,7 @@ use shared_settings::file::{
 };
 use shared_settings::join::{JoinKind, join};
 use shared_settings::prompts::{
-    create_prompt, render_prompt_file, render_prompt_file_with_title, scan_prompts,
+    PromptKind, create_prompt, render_prompt_file, render_prompt_file_with_title, scan_prompts,
 };
 use shared_settings::view::{ActivePrompt, Availability, load};
 use summarize::prompts::Prompt;
@@ -41,6 +41,7 @@ fn cache_of_b(source: &Path, prompts: Vec<Prompt>) -> Cache {
         active_prompt: None,
         type_prompts: Vec::new(),
         background: String::new(),
+        outline: Default::default(),
     }
 }
 
@@ -231,7 +232,7 @@ fn a_cached_prompt_whose_id_the_folder_has_with_another_text_is_added_with_its_o
     let cache = cache_of_b(old.path(), vec![prompt("recap-a", "Recap", "Older recap.")]);
     let joined = join(root.path(), Some(&cache), JoinKind::ChangeOfFolder).unwrap();
     assert_eq!(joined.written.prompt_files.len(), 1);
-    let scan = scan_prompts(root.path()).unwrap();
+    let scan = scan_prompts(PromptKind::Summary, root.path()).unwrap();
     // Two prompts, and neither is a conflict copy of the other.
     assert_eq!(scan.prompts.len(), 2);
     assert!(scan.conflicted.is_empty());
@@ -251,7 +252,7 @@ fn a_prompt_with_the_same_name_and_text_and_another_title_text_is_added() {
     );
     let joined = join(root.path(), Some(&cache), JoinKind::ChangeOfFolder).unwrap();
     assert_eq!(joined.written.prompt_files, vec!["Recap 2.md".to_string()]);
-    let scan = scan_prompts(root.path()).unwrap();
+    let scan = scan_prompts(PromptKind::Summary, root.path()).unwrap();
     assert_eq!(scan.prompts.len(), 2);
     assert_eq!(scan.get("recap-a").unwrap().title_text, "");
     assert_eq!(scan.get("recap-b").unwrap().title_text, "B's title.");
@@ -270,7 +271,7 @@ fn a_cached_prompt_whose_id_the_folder_has_with_another_title_text_is_added_with
     );
     let joined = join(root.path(), Some(&cache), JoinKind::ChangeOfFolder).unwrap();
     assert_eq!(joined.written.prompt_files.len(), 1);
-    let scan = scan_prompts(root.path()).unwrap();
+    let scan = scan_prompts(PromptKind::Summary, root.path()).unwrap();
     assert_eq!(scan.prompts.len(), 2);
     assert!(scan.conflicted.is_empty());
     assert_eq!(scan.get("recap-a").unwrap().title_text, "");
@@ -490,6 +491,7 @@ fn a_settings_file_that_names_a_prompt_that_has_not_arrived_uses_the_default_pro
         active_prompt: None,
         type_prompts: Vec::new(),
         background: String::new(),
+        outline: Default::default(),
     };
     // The settings file arrives and names "Standup". Its file has not.
     let settings = apply_patch(
@@ -736,7 +738,7 @@ fn a_load_that_matches_the_cache_gives_no_new_cache() {
     let first = load(root.path(), None);
     let cache = first.cache.unwrap();
     assert!(load(root.path(), Some(&cache)).cache.is_none());
-    create_prompt(root.path(), "Standup", "Text.").unwrap();
+    create_prompt(PromptKind::Summary, root.path(), "Standup", "Text.").unwrap();
     assert!(load(root.path(), Some(&cache)).cache.is_some());
 }
 
@@ -790,7 +792,7 @@ fn refresh_and_join_folder_keep_the_cache_in_the_cache_folder() {
     let cached = read_cache(cache_dir.path()).unwrap();
     assert_eq!(cached.source, root.path());
     assert_eq!(names(&cached.prompts), vec!["Recap"]);
-    create_prompt(root.path(), "Standup", "Text.").unwrap();
+    create_prompt(PromptKind::Summary, root.path(), "Standup", "Text.").unwrap();
     let view = shared_settings::view::refresh(root.path(), cache_dir.path());
     assert_eq!(names(&view.prompts), vec!["Recap", "Standup"]);
     assert_eq!(

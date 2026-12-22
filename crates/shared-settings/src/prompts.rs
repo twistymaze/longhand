@@ -41,8 +41,52 @@ use crate::file::{
 };
 use crate::inside::{check_write_folder, inside_file, open_checked, read_checked};
 
-/// The folder in the hidden Longhand folder that holds the prompt files.
+/// The folder in the hidden Longhand folder that holds the summary prompts.
 pub const PROMPTS_FOLDER: &str = "prompts";
+/// The folder in the hidden Longhand folder that holds the outline prompts
+/// (KTD8 of the live outline plan).
+pub const OUTLINE_PROMPTS_FOLDER: &str = "outline-prompts";
+
+/// What the prompts of a folder are for. Each kind has its own folder, its
+/// own built-in prompts and its own settings, and the files of both kinds
+/// have the same form.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum PromptKind {
+    #[default]
+    Summary,
+    Outline,
+}
+
+impl PromptKind {
+    pub const ALL: [PromptKind; 2] = [PromptKind::Summary, PromptKind::Outline];
+
+    fn folder(self) -> &'static str {
+        match self {
+            PromptKind::Summary => PROMPTS_FOLDER,
+            PromptKind::Outline => OUTLINE_PROMPTS_FOLDER,
+        }
+    }
+
+    /// The built-in prompts, the default first.
+    pub fn built_ins(self) -> Vec<summarize::Prompt> {
+        match self {
+            PromptKind::Summary => summarize::prompts::built_ins().into(),
+            PromptKind::Outline => vec![summarize::prompts::topic_outline()],
+        }
+    }
+
+    pub fn built_in(self, id: &str) -> Option<summarize::Prompt> {
+        self.built_ins().into_iter().find(|p| p.id == id)
+    }
+
+    /// The prompt that applies when the settings name no prompt.
+    pub fn fallback(self) -> summarize::Prompt {
+        match self {
+            PromptKind::Summary => summarize::prompts::topic_summary(),
+            PromptKind::Outline => summarize::prompts::topic_outline(),
+        }
+    }
+}
 
 const EXTENSION: &str = ".md";
 const FRONT_MATTER_LINE: &str = "---";
@@ -88,8 +132,8 @@ const WINDOWS_RESERVED: [&str; 24] = [
 const REFUSED_CHARACTERS: &[char] = &['<', '>', ':', '"', '/', '\\', '|', '?', '*'];
 
 /// The prompt folder of the storage folder `root`.
-pub fn prompts_folder(root: &Path) -> PathBuf {
-    longhand_folder(root).join(PROMPTS_FOLDER)
+pub fn prompts_folder(kind: PromptKind, root: &Path) -> PathBuf {
+    longhand_folder(root).join(kind.folder())
 }
 
 /// One custom prompt as the storage folder holds it.
@@ -145,6 +189,7 @@ impl From<&PromptFile> for summarize::Prompt {
 /// shows them.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PromptScan {
+    pub kind: PromptKind,
     pub prompts: Vec<PromptFile>,
     /// The ids that more than one file with different texts or different
     /// title texts holds. Such an
@@ -168,7 +213,7 @@ impl PromptScan {
 
     /// The folder has no file of the prompt `id`.
     pub fn is_missing(&self, id: &str) -> bool {
-        if self.unknown_unusable && !is_built_in(id) {
+        if self.unknown_unusable && !is_built_in(self.kind, id) {
             return false;
         }
         self.get(id).is_none() && !self.unusable.contains(id)
@@ -448,13 +493,13 @@ pub(crate) fn joined_id(id: &str) -> String {
     Uuid::new_v5(&ID_NAMESPACE, format!("join:{id}").as_bytes()).to_string()
 }
 
-pub(crate) fn is_built_in(id: &str) -> bool {
-    summarize::prompts::built_in(id).is_some()
+pub(crate) fn is_built_in(kind: PromptKind, id: &str) -> bool {
+    kind.built_in(id).is_some()
 }
 
 /// The names of the built-in prompts.
-pub(crate) fn built_in_names() -> impl Iterator<Item = String> {
-    summarize::prompts::built_ins().into_iter().map(|p| p.name)
+pub(crate) fn built_in_names(kind: PromptKind) -> impl Iterator<Item = String> {
+    kind.built_ins().into_iter().map(|p| p.name)
 }
 
 /// One prompt file that the scan read.
@@ -486,12 +531,17 @@ impl Entry {
 
 /// Read the prompt files of the storage folder `root`. This never writes.
 /// A folder with no prompt folder has no custom prompts.
-pub fn scan_prompts(root: &Path) -> Result<PromptScan, Unavailable> {
+pub fn scan_prompts(kind: PromptKind, root: &Path) -> Result<PromptScan, Unavailable> {
     check_root(root)?;
-    let folder = prompts_folder(root);
+    let folder = prompts_folder(kind, root);
     let dir = match std::fs::read_dir(&folder) {
         Ok(dir) => dir,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(PromptScan::default()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            return Ok(PromptScan {
+                kind,
+                ..PromptScan::default()
+            });
+        }
         Err(e) => return Err(Unavailable::Unreadable(e.to_string())),
     };
     let mut entries = Vec::new();
@@ -502,7 +552,7 @@ pub fn scan_prompts(root: &Path) -> Result<PromptScan, Unavailable> {
         let Ok(file_name) = item.file_name().into_string() else {
             continue;
         };
-        match read_entry(root, &folder, file_name) {
+        match read_entry(kind, root, &folder, file_name) {
             Found::Prompt(entry) => entries.push(entry),
             Found::Unusable(Some(id)) => {
                 unusable.insert(id);
@@ -511,7 +561,7 @@ pub fn scan_prompts(root: &Path) -> Result<PromptScan, Unavailable> {
             Found::Other => {}
         }
     }
-    let mut scan = resolve(entries);
+    let mut scan = resolve(kind, entries);
     scan.unusable = unusable;
     scan.unknown_unusable = unknown_unusable;
     Ok(scan)
@@ -539,7 +589,7 @@ enum Found {
 /// [`MAX_FILE_BYTES`] is a prompt with no text (R21): the scan reads only
 /// its front matter. A link is followed only to a file in the storage
 /// folder `root`: any other link is a prompt file that cannot be used.
-fn read_entry(root: &Path, folder: &Path, file_name: String) -> Found {
+fn read_entry(kind: PromptKind, root: &Path, folder: &Path, file_name: String) -> Found {
     if file_name.starts_with('.') || file_name.starts_with("~$") {
         return Found::Other;
     }
@@ -608,11 +658,11 @@ fn read_entry(root: &Path, folder: &Path, file_name: String) -> Found {
         Err(e) if too_large => parse_prompt_file(&String::from_utf8_lossy(e.as_bytes())),
         Err(e) => {
             let id = parse_prompt_file(&String::from_utf8_lossy(e.as_bytes())).id;
-            return unusable(id.filter(|id| !is_built_in(id)));
+            return unusable(id.filter(|id| !is_built_in(kind, id)));
         }
     };
     // A file cannot take the id of a built-in prompt.
-    let id_in_file = parsed.id.filter(|id| !is_built_in(id));
+    let id_in_file = parsed.id.filter(|id| !is_built_in(kind, id));
     if parsed.open || (!too_large && parsed.text.trim().is_empty()) {
         return unusable(id_in_file);
     }
@@ -645,11 +695,15 @@ fn read_head(file: File) -> io::Result<Vec<u8>> {
 /// The summary text and the title text of the file of `prompt`. For a file
 /// over [`MAX_FILE_BYTES`], this reads the whole file: the scan has no text
 /// for it. Only a change of the prompt calls this.
-fn full_texts(root: &Path, prompt: &PromptFile) -> Result<(String, String), PromptError> {
+fn full_texts(
+    kind: PromptKind,
+    root: &Path,
+    prompt: &PromptFile,
+) -> Result<(String, String), PromptError> {
     if !prompt.too_large {
         return Ok((prompt.text.clone(), prompt.title_text.clone()));
     }
-    let contents = match read_prompt_file(root, &prompt.file_name) {
+    let contents = match read_prompt_file(kind, root, &prompt.file_name) {
         Ok(bytes) => String::from_utf8(bytes)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.utf8_error()))?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(PromptError::NoSuchPrompt),
@@ -663,14 +717,14 @@ fn full_texts(root: &Path, prompt: &PromptFile) -> Result<(String, String), Prom
 /// change of a prompt reads the file again, so the file can be a link
 /// now: the read follows a link only to a file in the storage folder. The
 /// read does not follow a link that a sync puts in place after the check.
-fn read_prompt_file(root: &Path, file_name: &str) -> io::Result<Vec<u8>> {
-    let path = inside_file(root, &prompts_folder(root).join(file_name))?;
+fn read_prompt_file(kind: PromptKind, root: &Path, file_name: &str) -> io::Result<Vec<u8>> {
+    let path = inside_file(root, &prompts_folder(kind, root).join(file_name))?;
     read_checked(root, &path)
 }
 
 /// Give each file its id (KTD5), join the files with one id and the same
 /// texts (KTD9), and give each prompt the name that Settings shows.
-fn resolve(entries: Vec<Entry>) -> PromptScan {
+fn resolve(kind: PromptKind, entries: Vec<Entry>) -> PromptScan {
     let mut groups: BTreeMap<String, Vec<Entry>> = BTreeMap::new();
     for entry in entries {
         let id = entry
@@ -740,7 +794,7 @@ fn resolve(entries: Vec<Entry>) -> PromptScan {
             .cmp(a_qualifies)
             .then_with(|| a.file_name.as_bytes().cmp(b.file_name.as_bytes()))
     });
-    let mut taken: Vec<String> = built_in_names().collect();
+    let mut taken: Vec<String> = built_in_names(kind).collect();
     let mut prompts: Vec<PromptFile> = prompts
         .into_iter()
         .map(|(mut prompt, _)| {
@@ -756,6 +810,7 @@ fn resolve(entries: Vec<Entry>) -> PromptScan {
             .then_with(|| a.file_name.as_bytes().cmp(b.file_name.as_bytes()))
     });
     PromptScan {
+        kind,
         prompts,
         conflicted,
         unusable: BTreeSet::new(),
@@ -798,24 +853,25 @@ fn check_title_text(title_text: &str) -> Result<(), PromptError> {
     Ok(())
 }
 
-fn check_custom(id: &str) -> Result<(), PromptError> {
-    if is_built_in(id) {
+fn check_custom(kind: PromptKind, id: &str) -> Result<(), PromptError> {
+    if is_built_in(kind, id) {
         return Err(PromptError::BuiltIn);
     }
     Ok(())
 }
 
-fn scan_for_change(root: &Path) -> Result<PromptScan, PromptError> {
-    scan_prompts(root).map_err(PromptError::NotAvailable)
+fn scan_for_change(kind: PromptKind, root: &Path) -> Result<PromptScan, PromptError> {
+    scan_prompts(kind, root).map_err(PromptError::NotAvailable)
 }
 
 /// The names of the built-in prompts and of the prompts in `scan`, except
 /// the prompt `except`.
 fn taken_names<'a>(
+    kind: PromptKind,
     scan: &'a PromptScan,
     except: Option<&'a str>,
 ) -> impl Iterator<Item = String> + 'a {
-    built_in_names().chain(
+    built_in_names(kind).chain(
         scan.prompts
             .iter()
             .filter(move |p| Some(p.id.as_str()) != except)
@@ -851,13 +907,14 @@ fn free_file_name(safe: &str, taken: &BTreeSet<String>) -> String {
 /// a free file name. A file that appears at that name in the meantime
 /// stays. Returns the file name.
 pub(crate) fn write_new_prompt(
+    kind: PromptKind,
     root: &Path,
     id: &str,
     name: &str,
     text: &str,
     title_text: &str,
 ) -> io::Result<String> {
-    let folder = prompts_folder(root);
+    let folder = prompts_folder(kind, root);
     check_write_folder(root, &folder)?;
     std::fs::create_dir_all(&folder)?;
     let contents = render(id, name, &[], text, title_text);
@@ -885,13 +942,19 @@ fn names_taken() -> io::Error {
 
 /// Add a prompt with `text` and an empty title text, named `base` or a
 /// free name made from it. Returns the new prompt.
-pub fn create_prompt(root: &Path, base: &str, text: &str) -> Result<PromptFile, PromptError> {
-    create_prompt_with_title(root, base, text, "")
+pub fn create_prompt(
+    kind: PromptKind,
+    root: &Path,
+    base: &str,
+    text: &str,
+) -> Result<PromptFile, PromptError> {
+    create_prompt_with_title(kind, root, base, text, "")
 }
 
 /// Add a prompt with `text` and `title_text`, named `base` or a free name
 /// made from it. Returns the new prompt.
 pub fn create_prompt_with_title(
+    kind: PromptKind,
     root: &Path,
     base: &str,
     text: &str,
@@ -904,12 +967,12 @@ pub fn create_prompt_with_title(
         return Err(PromptError::EmptyName);
     }
     ensure_writable(root)?;
-    let scan = scan_for_change(root)?;
-    let taken: Vec<String> = taken_names(&scan, None).collect();
+    let scan = scan_for_change(kind, root)?;
+    let taken: Vec<String> = taken_names(kind, &scan, None).collect();
     let name = free_prompt_name(base, taken.iter().map(String::as_str));
     // A random id never matches a built-in id, which is a fixed word.
     let id = Uuid::new_v4().to_string();
-    let file_name = write_new_prompt(root, &id, &name, text, title_text)?;
+    let file_name = write_new_prompt(kind, root, &id, &name, text, title_text)?;
     Ok(PromptFile {
         id: id.clone(),
         name: name.clone(),
@@ -926,22 +989,27 @@ pub fn create_prompt_with_title(
 /// Give the prompt `id` a new name (KTD4). The new name goes into the
 /// existing file first, and then the file gets the new file name, so a
 /// crash between the two steps leaves one file with the id.
-pub fn rename_prompt(root: &Path, id: &str, name: &str) -> Result<PromptFile, PromptError> {
-    check_custom(id)?;
+pub fn rename_prompt(
+    kind: PromptKind,
+    root: &Path,
+    id: &str,
+    name: &str,
+) -> Result<PromptFile, PromptError> {
+    check_custom(kind, id)?;
     let name = name.trim();
     if name.is_empty() {
         return Err(PromptError::EmptyName);
     }
     ensure_writable(root)?;
-    let scan = scan_for_change(root)?;
+    let scan = scan_for_change(kind, root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?.clone();
-    if taken_names(&scan, Some(id)).any(|taken| same_name(&taken, name)) {
+    if taken_names(kind, &scan, Some(id)).any(|taken| same_name(&taken, name)) {
         return Err(PromptError::NameTaken);
     }
-    settle_copies(root, &scan, id)?;
-    let (text, title_text) = full_texts(root, &prompt)?;
-    rewrite(root, &prompt, name, &text, &title_text)?;
-    let file_name = move_to_name(&prompts_folder(root), &prompt.file_name, name)?;
+    settle_copies(kind, root, &scan, id)?;
+    let (text, title_text) = full_texts(kind, root, &prompt)?;
+    rewrite(kind, root, &prompt, name, &text, &title_text)?;
+    let file_name = move_to_name(&prompts_folder(kind, root), &prompt.file_name, name)?;
     Ok(PromptFile {
         name: name.to_string(),
         stored_name: name.to_string(),
@@ -953,15 +1021,20 @@ pub fn rename_prompt(root: &Path, id: &str, name: &str) -> Result<PromptFile, Pr
 }
 
 /// Give the prompt `id` a new text. This writes one file.
-pub fn set_prompt_text(root: &Path, id: &str, text: &str) -> Result<PromptFile, PromptError> {
-    check_custom(id)?;
+pub fn set_prompt_text(
+    kind: PromptKind,
+    root: &Path,
+    id: &str,
+    text: &str,
+) -> Result<PromptFile, PromptError> {
+    check_custom(kind, id)?;
     check_text(text)?;
     ensure_writable(root)?;
-    let scan = scan_for_change(root)?;
+    let scan = scan_for_change(kind, root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?.clone();
-    settle_copies(root, &scan, id)?;
-    let (_, title_text) = full_texts(root, &prompt)?;
-    rewrite(root, &prompt, &prompt.stored_name, text, &title_text)?;
+    settle_copies(kind, root, &scan, id)?;
+    let (_, title_text) = full_texts(kind, root, &prompt)?;
+    rewrite(kind, root, &prompt, &prompt.stored_name, text, &title_text)?;
     Ok(PromptFile {
         text: text.to_string(),
         title_text,
@@ -975,18 +1048,19 @@ pub fn set_prompt_text(root: &Path, id: &str, text: &str) -> Result<PromptFile, 
 /// Give the prompt `id` a new title text. This writes one file, and keeps
 /// the summary text. An empty title text removes the marker line.
 pub fn set_prompt_title_text(
+    kind: PromptKind,
     root: &Path,
     id: &str,
     title_text: &str,
 ) -> Result<PromptFile, PromptError> {
-    check_custom(id)?;
+    check_custom(kind, id)?;
     check_title_text(title_text)?;
     ensure_writable(root)?;
-    let scan = scan_for_change(root)?;
+    let scan = scan_for_change(kind, root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?.clone();
-    settle_copies(root, &scan, id)?;
-    let (text, _) = full_texts(root, &prompt)?;
-    rewrite(root, &prompt, &prompt.stored_name, &text, title_text)?;
+    settle_copies(kind, root, &scan, id)?;
+    let (text, _) = full_texts(kind, root, &prompt)?;
+    rewrite(kind, root, &prompt, &prompt.stored_name, &text, title_text)?;
     Ok(PromptFile {
         text,
         title_text: title_text.to_string(),
@@ -1000,13 +1074,17 @@ pub fn set_prompt_title_text(
 /// Remove each file of the prompt `id`. Returns the shared settings file
 /// as it was before the delete, or `None` when it does not parse: the
 /// settings that name the prompt then do not change.
-pub fn delete_prompt(root: &Path, id: &str) -> Result<Option<SettingsFile>, PromptError> {
-    check_custom(id)?;
+pub fn delete_prompt(
+    kind: PromptKind,
+    root: &Path,
+    id: &str,
+) -> Result<Option<SettingsFile>, PromptError> {
+    check_custom(kind, id)?;
     let settings = ensure_writable(root)?;
-    let scan = scan_for_change(root)?;
+    let scan = scan_for_change(kind, root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?;
-    settle_copies(root, &scan, id)?;
-    let folder = prompts_folder(root);
+    settle_copies(kind, root, &scan, id)?;
+    let folder = prompts_folder(kind, root);
     for file_name in std::iter::once(&prompt.file_name).chain(&prompt.duplicates) {
         remove_if_present(root, &folder, file_name)?;
     }
@@ -1017,18 +1095,20 @@ pub fn delete_prompt(root: &Path, id: &str) -> Result<Option<SettingsFile>, Prom
 /// The settings that a delete of the prompts `ids` changes (R4, R5, KTD6):
 /// an active prompt that is one of them becomes the Topic summary, and each
 /// type that chooses one of them changes to "Default".
-pub fn patch_without_prompts(fields: &SharedFields, ids: &[&str]) -> Vec<SharedValue> {
+pub fn patch_without_prompts(
+    kind: PromptKind,
+    fields: &SharedFields,
+    ids: &[&str],
+) -> Vec<SharedValue> {
     let mut patch = Vec::new();
     if fields
-        .active_summary_prompt
+        .active_prompt(kind)
         .known()
         .is_some_and(|active| ids.contains(&active.as_str()))
     {
-        patch.push(SharedValue::ActiveSummaryPrompt(
-            summarize::prompts::TOPIC_SUMMARY_ID.into(),
-        ));
+        patch.push(SharedValue::active_prompt(kind, kind.fallback().id));
     }
-    let before = fields.type_prompt_map();
+    let before = fields.type_prompt_map(kind);
     let mut map = before.clone();
     for id in ids {
         if let Some(without) = crate::note_types::prompts_without(&map, id) {
@@ -1036,7 +1116,7 @@ pub fn patch_without_prompts(fields: &SharedFields, ids: &[&str]) -> Vec<SharedV
         }
     }
     if map != before {
-        patch.push(SharedValue::NoteTypePrompts(map));
+        patch.push(SharedValue::type_prompts(kind, map));
     }
     patch
 }
@@ -1072,10 +1152,14 @@ impl Repaired {
 /// A prompt with a conflict copy or a duplicate file changes in no step:
 /// the user resolves the conflict. Step 3 needs a settings file that
 /// parses.
-pub fn repair_prompts(root: &Path, missing: &BTreeSet<String>) -> Result<Repaired, PromptError> {
+pub fn repair_prompts(
+    kind: PromptKind,
+    root: &Path,
+    missing: &BTreeSet<String>,
+) -> Result<Repaired, PromptError> {
     let settings = ensure_writable(root)?;
-    let scan = scan_for_change(root)?;
-    let folder = prompts_folder(root);
+    let scan = scan_for_change(kind, root)?;
+    let folder = prompts_folder(kind, root);
     let mut repaired = Repaired::default();
     let settled = |p: &PromptFile| !scan.conflicted.contains(&p.id) && p.duplicates.is_empty();
     for prompt in scan.prompts.iter().filter(|p| settled(p)) {
@@ -1084,6 +1168,7 @@ pub fn repair_prompts(root: &Path, missing: &BTreeSet<String>) -> Result<Repaire
             None if prompt.too_large => false,
             None => {
                 rewrite(
+                    kind,
                     root,
                     prompt,
                     &prompt.stored_name,
@@ -1106,9 +1191,9 @@ pub fn repair_prompts(root: &Path, missing: &BTreeSet<String>) -> Result<Repaire
         let gone: Vec<&str> = missing
             .iter()
             .map(String::as_str)
-            .filter(|id| !is_built_in(id) && scan.is_missing(id))
+            .filter(|id| !is_built_in(kind, id) && scan.is_missing(id))
             .collect();
-        let patch = patch_without_prompts(&settings.fields, &gone);
+        let patch = patch_without_prompts(kind, &settings.fields, &gone);
         if !patch.is_empty() {
             save_settings(root, &patch).map_err(|e| match e {
                 SaveError::NotAvailable(cause) => PromptError::NotAvailable(cause),
@@ -1124,7 +1209,12 @@ pub fn repair_prompts(root: &Path, missing: &BTreeSet<String>) -> Result<Repaire
 /// Write the made id into each conflict copy of `id` before Longhand
 /// changes the prompt `id` (KTD5). Without this step, a change of the
 /// original could give its id to a copy.
-fn settle_copies(root: &Path, scan: &PromptScan, id: &str) -> Result<(), PromptError> {
+fn settle_copies(
+    kind: PromptKind,
+    root: &Path,
+    scan: &PromptScan,
+    id: &str,
+) -> Result<(), PromptError> {
     if !scan.conflicted.contains(id) {
         return Ok(());
     }
@@ -1133,8 +1223,8 @@ fn settle_copies(root: &Path, scan: &PromptScan, id: &str) -> Result<(), PromptE
         .iter()
         .filter(|p| p.id != id && p.id_in_file.as_deref() == Some(id))
     {
-        let (text, title_text) = full_texts(root, copy)?;
-        rewrite(root, copy, &copy.stored_name, &text, &title_text)?;
+        let (text, title_text) = full_texts(kind, root, copy)?;
+        rewrite(kind, root, copy, &copy.stored_name, &text, &title_text)?;
     }
     Ok(())
 }
@@ -1142,14 +1232,15 @@ fn settle_copies(root: &Path, scan: &PromptScan, id: &str) -> Result<(), PromptE
 /// Write the file of `prompt` with its id, `name`, `text` and
 /// `title_text`, and remove its duplicates, which have the old texts.
 fn rewrite(
+    kind: PromptKind,
     root: &Path,
     prompt: &PromptFile,
     name: &str,
     text: &str,
     title_text: &str,
 ) -> Result<(), PromptError> {
-    let folder = &prompts_folder(root);
-    let extra = match read_prompt_file(root, &prompt.file_name).and_then(|bytes| {
+    let folder = &prompts_folder(kind, root);
+    let extra = match read_prompt_file(kind, root, &prompt.file_name).and_then(|bytes| {
         String::from_utf8(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
     }) {
         Ok(contents) => parse_prompt_file(&contents).extra,
@@ -1244,7 +1335,7 @@ mod tests {
     #[test]
     fn a_change_refuses_a_file_that_links_outside_after_the_scan() {
         let root = tempfile::tempdir().unwrap();
-        let folder = prompts_folder(root.path());
+        let folder = prompts_folder(PromptKind::Summary, root.path());
         std::fs::create_dir_all(&folder).unwrap();
         let path = folder.join("Recap.md");
         std::fs::write(
@@ -1252,7 +1343,7 @@ mod tests {
             render_prompt_file("recap-id", "Recap", "Recap text."),
         )
         .unwrap();
-        let scan = scan_prompts(root.path()).unwrap();
+        let scan = scan_prompts(PromptKind::Summary, root.path()).unwrap();
         let prompt = scan.get("recap-id").unwrap().clone();
         let outside = tempfile::tempdir().unwrap();
         let target = outside.path().join("secret.md");
@@ -1260,7 +1351,17 @@ mod tests {
         std::fs::write(&target, secret).unwrap();
         std::fs::remove_file(&path).unwrap();
         std::os::unix::fs::symlink(&target, &path).unwrap();
-        assert!(rewrite(root.path(), &prompt, "Weekly", "Recap text.", "").is_err());
+        assert!(
+            rewrite(
+                PromptKind::Summary,
+                root.path(),
+                &prompt,
+                "Weekly",
+                "Recap text.",
+                ""
+            )
+            .is_err()
+        );
         assert!(
             std::fs::symlink_metadata(&path)
                 .unwrap()
@@ -1272,14 +1373,14 @@ mod tests {
             too_large: true,
             ..prompt
         };
-        assert!(full_texts(root.path(), &large).is_err());
+        assert!(full_texts(PromptKind::Summary, root.path(), &large).is_err());
     }
 
     #[cfg(unix)]
     #[test]
     fn a_remove_refuses_a_prompt_folder_that_links_outside_after_the_scan() {
         let root = tempfile::tempdir().unwrap();
-        let folder = prompts_folder(root.path());
+        let folder = prompts_folder(PromptKind::Summary, root.path());
         std::fs::create_dir_all(longhand_folder(root.path())).unwrap();
         let outside = tempfile::tempdir().unwrap();
         let target = outside.path().join("Recap.md");
@@ -1292,7 +1393,7 @@ mod tests {
     #[test]
     fn a_remove_in_the_prompt_folder_removes_the_file() {
         let root = tempfile::tempdir().unwrap();
-        let folder = prompts_folder(root.path());
+        let folder = prompts_folder(PromptKind::Summary, root.path());
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("Recap.md"), "Recap text.").unwrap();
         remove_if_present(root.path(), &folder, "Recap.md").unwrap();

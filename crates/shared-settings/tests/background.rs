@@ -53,6 +53,7 @@ fn cache_with(source: &Path, background: &str) -> Cache {
         active_prompt: None,
         type_prompts: Vec::new(),
         background: background.into(),
+        outline: Default::default(),
     }
 }
 

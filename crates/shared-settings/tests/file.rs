@@ -1223,7 +1223,7 @@ fn a_join_does_not_fill_a_longhand_folder_that_links_outside() {
 #[test]
 fn a_settings_link_outside_the_folder_leaves_the_background_and_the_prompts_writable() {
     use shared_settings::background::{background_path, save_background};
-    use shared_settings::prompts::{create_prompt, delete_prompt, prompts_folder};
+    use shared_settings::prompts::{PromptKind, create_prompt, delete_prompt, prompts_folder};
     let root = folder();
     let (_outside, target, bytes) = outside_settings();
     let link = root.path().join(".longhand").join(SETTINGS_FILE);
@@ -1233,12 +1233,24 @@ fn a_settings_link_outside_the_folder_leaves_the_background_and_the_prompts_writ
         fs::read_to_string(background_path(root.path())).unwrap(),
         "New text."
     );
-    let kept = create_prompt(root.path(), "Recap", "Recap text.").unwrap();
-    let gone = create_prompt(root.path(), "Standup", "Standup text.").unwrap();
-    assert!(prompts_folder(root.path()).join(&kept.file_name).is_file());
+    let kept = create_prompt(PromptKind::Summary, root.path(), "Recap", "Recap text.").unwrap();
+    let gone = create_prompt(PromptKind::Summary, root.path(), "Standup", "Standup text.").unwrap();
+    assert!(
+        prompts_folder(PromptKind::Summary, root.path())
+            .join(&kept.file_name)
+            .is_file()
+    );
     // A delete changes no setting, because it cannot read the settings.
-    assert!(delete_prompt(root.path(), &gone.id).unwrap().is_none());
-    assert!(!prompts_folder(root.path()).join(&gone.file_name).exists());
+    assert!(
+        delete_prompt(PromptKind::Summary, root.path(), &gone.id)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        !prompts_folder(PromptKind::Summary, root.path())
+            .join(&gone.file_name)
+            .exists()
+    );
     // No change wrote the settings file.
     assert!(is_link(&link));
     assert_eq!(fs::read(&target).unwrap(), bytes);

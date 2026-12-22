@@ -6,8 +6,8 @@ use std::collections::BTreeMap;
 use session_save::naming::TypeNameError;
 use shared_settings::note_types::{
     NoteType, NoteTypeError, Renamed, TypeFolder, add_type, default_after, default_to_save,
-    delete_type, effective_default, effective_types, list_after_edit, list_to_save, prompt_choice,
-    prompts_after_edit, prompts_without, rename_type, set_prompt_choice,
+    delete_type, effective_default, effective_types, list_after_edit, list_to_save, map_after_edit,
+    prompt_choice, prompts_without, rename_type, set_prompt_choice,
 };
 
 fn shared(names: &[&str]) -> Vec<String> {
@@ -517,7 +517,7 @@ fn a_rename_moves_the_prompt_choice_to_the_new_name() {
     // R6.
     let map = prompt_map(&[("Work", "recap-id"), ("Board", "standup-id")]);
     assert_eq!(
-        prompts_after_edit(&map, "work", Some("Projects"), false),
+        map_after_edit(&map, "work", Some("Projects"), false),
         Some(prompt_map(&[
             ("Projects", "recap-id"),
             ("Board", "standup-id")
@@ -525,7 +525,7 @@ fn a_rename_moves_the_prompt_choice_to_the_new_name() {
     );
     // A rename that changes only the case keeps the choice.
     assert_eq!(
-        prompts_after_edit(&map, "Work", Some("WORK"), false),
+        map_after_edit(&map, "Work", Some("WORK"), false),
         Some(prompt_map(&[("WORK", "recap-id"), ("Board", "standup-id")]))
     );
 }
@@ -535,13 +535,13 @@ fn a_merge_keeps_the_prompt_choice_of_the_type_that_it_merges_into() {
     // AE6 in part: Work merges into Meetings.
     let map = prompt_map(&[("Work", "recap-id"), ("Meetings", "standup-id")]);
     assert_eq!(
-        prompts_after_edit(&map, "Work", Some("Meetings"), true),
+        map_after_edit(&map, "Work", Some("Meetings"), true),
         Some(prompt_map(&[("Meetings", "standup-id")]))
     );
     // A target with no choice stays at "Default".
     let map = prompt_map(&[("Work", "recap-id")]);
     assert_eq!(
-        prompts_after_edit(&map, "Work", Some("Meetings"), true),
+        map_after_edit(&map, "Work", Some("Meetings"), true),
         Some(BTreeMap::new())
     );
 }
@@ -551,7 +551,7 @@ fn a_delete_removes_the_prompt_choice_of_the_type_and_keeps_the_others() {
     // R6.
     let map = prompt_map(&[("Work", "recap-id"), ("Board", "standup-id")]);
     assert_eq!(
-        prompts_after_edit(&map, "work", None, false),
+        map_after_edit(&map, "work", None, false),
         Some(prompt_map(&[("Board", "standup-id")]))
     );
 }
@@ -560,15 +560,9 @@ fn a_delete_removes_the_prompt_choice_of_the_type_and_keeps_the_others() {
 fn an_edit_of_a_type_with_no_choice_changes_nothing() {
     // A launch can continue an edit whose map is saved already (KTD6).
     let map = prompt_map(&[("Projects", "recap-id")]);
-    assert_eq!(
-        prompts_after_edit(&map, "Work", Some("Projects"), false),
-        None
-    );
-    assert_eq!(
-        prompts_after_edit(&map, "Work", Some("Projects"), true),
-        None
-    );
-    assert_eq!(prompts_after_edit(&map, "Work", None, false), None);
+    assert_eq!(map_after_edit(&map, "Work", Some("Projects"), false), None);
+    assert_eq!(map_after_edit(&map, "Work", Some("Projects"), true), None);
+    assert_eq!(map_after_edit(&map, "Work", None, false), None);
 }
 
 #[test]

@@ -14,7 +14,7 @@ use shared_settings::file::{
 };
 use shared_settings::join::{JoinKind, Joined, join_folder};
 use shared_settings::prompts::{
-    create_prompt, render_prompt_file, set_prompt_text, set_prompt_title_text,
+    PromptKind, create_prompt, render_prompt_file, set_prompt_text, set_prompt_title_text,
 };
 use shared_settings::view::{ActivePrompt, Availability, SharedView, refresh};
 use shared_settings::view::{MISSING_PROMPT_WAIT, MissingSince};
@@ -63,7 +63,13 @@ fn a_change_of_the_active_prompt_on_a_shows_on_b() {
     let (a, b) = (computer(), computer());
     a.join(folder.path(), JoinKind::ChangeOfFolder);
     b.join(folder.path(), JoinKind::ChangeOfFolder);
-    let standup = create_prompt(folder.path(), "Standup", "A's standup.").unwrap();
+    let standup = create_prompt(
+        PromptKind::Summary,
+        folder.path(),
+        "Standup",
+        "A's standup.",
+    )
+    .unwrap();
     a.save(
         folder.path(),
         &[SharedValue::ActiveSummaryPrompt(standup.id.clone())],
@@ -85,7 +91,13 @@ fn b_joins_the_folder_of_a_and_a_sees_the_prompt_of_b() {
     a.join(folder.path(), JoinKind::ChangeOfFolder);
     a.save(folder.path(), &[SharedValue::LiveTranscript(false)]);
     b.join(old_folder_of_b.path(), JoinKind::ChangeOfFolder);
-    create_prompt(old_folder_of_b.path(), "Standup", "B's standup.").unwrap();
+    create_prompt(
+        PromptKind::Summary,
+        old_folder_of_b.path(),
+        "Standup",
+        "B's standup.",
+    )
+    .unwrap();
     b.refresh(old_folder_of_b.path());
 
     let joined = b.join(folder.path(), JoinKind::ChangeOfFolder);
@@ -111,8 +123,8 @@ fn two_texts_of_one_prompt_show_as_two_prompts_on_both_computers() {
     let (a, b) = (computer(), computer());
     a.join(folder.path(), JoinKind::ChangeOfFolder);
     b.join(folder.path(), JoinKind::ChangeOfFolder);
-    let recap = create_prompt(folder.path(), "Recap", "First text.").unwrap();
-    set_prompt_text(folder.path(), &recap.id, "A's text.").unwrap();
+    let recap = create_prompt(PromptKind::Summary, folder.path(), "Recap", "First text.").unwrap();
+    set_prompt_text(PromptKind::Summary, folder.path(), &recap.id, "A's text.").unwrap();
     // The sync keeps B's offline change as a conflict copy.
     fs::write(
         folder
@@ -135,12 +147,18 @@ fn a_title_text_change_on_a_shows_on_b() {
     let (a, b) = (computer(), computer());
     a.join(folder.path(), JoinKind::ChangeOfFolder);
     b.join(folder.path(), JoinKind::ChangeOfFolder);
-    let recap = create_prompt(folder.path(), "Recap", "Recap text.").unwrap();
+    let recap = create_prompt(PromptKind::Summary, folder.path(), "Recap", "Recap text.").unwrap();
     b.save(
         folder.path(),
         &[SharedValue::ActiveSummaryPrompt(recap.id.clone())],
     );
-    set_prompt_title_text(folder.path(), &recap.id, "A's title text.").unwrap();
+    set_prompt_title_text(
+        PromptKind::Summary,
+        folder.path(),
+        &recap.id,
+        "A's title text.",
+    )
+    .unwrap();
     let on_b = b.refresh(folder.path());
     assert_eq!(on_b.prompts.len(), 1);
     assert_eq!(on_b.prompts[0].title_text, "A's title text.");
@@ -163,7 +181,7 @@ fn two_computers_with_different_caches_give_each_file_the_same_id() {
     let folder = tempfile::tempdir().unwrap();
     let (a, b) = (computer(), computer());
     a.join(folder.path(), JoinKind::ChangeOfFolder);
-    let recap = create_prompt(folder.path(), "Recap", "Text one.").unwrap();
+    let recap = create_prompt(PromptKind::Summary, folder.path(), "Recap", "Text one.").unwrap();
     // Only A has read the folder since the prompt was made.
     a.refresh(folder.path());
     fs::write(
@@ -199,7 +217,7 @@ fn a_save_on_b_keeps_the_active_prompt_that_a_chose() {
     let (a, b) = (computer(), computer());
     a.join(folder.path(), JoinKind::ChangeOfFolder);
     b.join(folder.path(), JoinKind::ChangeOfFolder);
-    let standup = create_prompt(folder.path(), "Standup", "Text.").unwrap();
+    let standup = create_prompt(PromptKind::Summary, folder.path(), "Standup", "Text.").unwrap();
     a.save(
         folder.path(),
         &[SharedValue::ActiveSummaryPrompt(standup.id.clone())],
@@ -252,7 +270,7 @@ fn c_keeps_the_settings_of_the_old_folder_when_a_changes_folder() {
     let new = tempfile::tempdir().unwrap();
     let (a, c) = (computer(), computer());
     a.join(old.path(), JoinKind::ChangeOfFolder);
-    create_prompt(old.path(), "Standup", "Text.").unwrap();
+    create_prompt(PromptKind::Summary, old.path(), "Standup", "Text.").unwrap();
     a.save(old.path(), &[SharedValue::LiveTranscript(false)]);
     c.join(old.path(), JoinKind::ChangeOfFolder);
 
@@ -275,7 +293,7 @@ fn a_folder_that_goes_away_keeps_the_last_shared_settings() {
     fs::create_dir(&folder).unwrap();
     let a = computer();
     a.join(&folder, JoinKind::ChangeOfFolder);
-    let standup = create_prompt(&folder, "Standup", "Text.").unwrap();
+    let standup = create_prompt(PromptKind::Summary, &folder, "Standup", "Text.").unwrap();
     a.save(&folder, &[SharedValue::ActiveSummaryPrompt(standup.id)]);
     fs::rename(&folder, parent.path().join("Disconnected")).unwrap();
 
@@ -430,7 +448,13 @@ fn a_background_change_on_a_shows_on_b_and_a_prompt_save_on_b_keeps_it() {
     let (a, b) = (computer(), computer());
     a.join(folder.path(), JoinKind::ChangeOfFolder);
     b.join(folder.path(), JoinKind::ChangeOfFolder);
-    let standup = create_prompt(folder.path(), "Standup", "B's standup.").unwrap();
+    let standup = create_prompt(
+        PromptKind::Summary,
+        folder.path(),
+        "Standup",
+        "B's standup.",
+    )
+    .unwrap();
 
     save_background(folder.path(), "A's Background.").unwrap();
     let on_a = a.refresh(folder.path());
@@ -444,7 +468,13 @@ fn a_background_change_on_a_shows_on_b_and_a_prompt_save_on_b_keeps_it() {
     );
 
     // B saves a prompt and a setting. A's Background stays.
-    set_prompt_text(folder.path(), &standup.id, "B's new standup.").unwrap();
+    set_prompt_text(
+        PromptKind::Summary,
+        folder.path(),
+        &standup.id,
+        "B's new standup.",
+    )
+    .unwrap();
     b.save(folder.path(), &[SharedValue::LiveTranscript(false)]);
     assert_eq!(a.refresh(folder.path()).background, "A's Background.");
     assert_eq!(
@@ -551,7 +581,7 @@ fn a_change_of_folder_copies_the_note_types_into_a_folder_with_no_settings() {
 /// The prompt of the type `name` in `view`: the choice by the production
 /// rule, then the prompt that the view holds for that id.
 fn type_prompt<'a>(view: &'a SharedView, name: Option<&str>) -> Option<&'a ActivePrompt> {
-    let choices = view.fields.type_prompt_map();
+    let choices = view.fields.type_prompt_map(PromptKind::Summary);
     let id = shared_settings::note_types::prompt_choice(&choices, name, true)?;
     view.type_prompts.get(id)
 }
@@ -570,7 +600,13 @@ fn a_change_of_the_type_prompts_on_a_shows_on_b_and_a_save_of_b_keeps_it() {
     let (a, b) = (computer(), computer());
     a.join(folder.path(), JoinKind::ChangeOfFolder);
     b.join(folder.path(), JoinKind::ChangeOfFolder);
-    let standup = create_prompt(folder.path(), "Standup", "A's standup.").unwrap();
+    let standup = create_prompt(
+        PromptKind::Summary,
+        folder.path(),
+        "Standup",
+        "A's standup.",
+    )
+    .unwrap();
     a.save(
         folder.path(),
         &[
@@ -604,7 +640,13 @@ fn a_type_prompt_whose_file_is_gone_gives_the_default_prompt_at_once() {
     let (a, b) = (computer(), computer());
     a.join(folder.path(), JoinKind::ChangeOfFolder);
     b.join(folder.path(), JoinKind::ChangeOfFolder);
-    let standup = create_prompt(folder.path(), "Standup", "A's standup.").unwrap();
+    let standup = create_prompt(
+        PromptKind::Summary,
+        folder.path(),
+        "Standup",
+        "A's standup.",
+    )
+    .unwrap();
     a.save(
         folder.path(),
         &[
@@ -641,7 +683,7 @@ fn a_missing_prompt_is_due_for_a_clear_after_about_one_minute() {
     let folder = tempfile::tempdir().unwrap();
     let a = computer();
     a.join(folder.path(), JoinKind::ChangeOfFolder);
-    let made = create_prompt(folder.path(), "Recap", "Recap.").unwrap();
+    let made = create_prompt(PromptKind::Summary, folder.path(), "Recap", "Recap.").unwrap();
     a.save(
         folder.path(),
         &[SharedValue::ActiveSummaryPrompt(made.id.clone())],
@@ -690,7 +732,13 @@ fn a_prompt_file_that_cannot_be_used_keeps_the_last_copy() {
     let folder = tempfile::tempdir().unwrap();
     let a = computer();
     a.join(folder.path(), JoinKind::ChangeOfFolder);
-    let standup = create_prompt(folder.path(), "Standup", "A's standup.").unwrap();
+    let standup = create_prompt(
+        PromptKind::Summary,
+        folder.path(),
+        "Standup",
+        "A's standup.",
+    )
+    .unwrap();
     a.save(
         folder.path(),
         &[SharedValue::ActiveSummaryPrompt(standup.id.clone())],
@@ -735,7 +783,7 @@ fn a_read_of_outside_edits_writes_no_shared_file() {
     let folder = tempfile::tempdir().unwrap();
     let a = computer();
     a.join(folder.path(), JoinKind::ChangeOfFolder);
-    let made = create_prompt(folder.path(), "Recap", "Recap.").unwrap();
+    let made = create_prompt(PromptKind::Summary, folder.path(), "Recap", "Recap.").unwrap();
     a.save(
         folder.path(),
         &[SharedValue::ActiveSummaryPrompt(made.id.clone())],
@@ -777,7 +825,7 @@ fn a_settings_file_that_does_not_parse_keeps_the_settings_and_shows_the_folder_p
         "{\n  \"schema_version\": 1,\n  \"live",
     )
     .unwrap();
-    let made = create_prompt(folder.path(), "Recap", "Recap.").unwrap();
+    let made = create_prompt(PromptKind::Summary, folder.path(), "Recap", "Recap.").unwrap();
     save_background(folder.path(), "Background.").unwrap();
     let view = a.refresh(folder.path());
     assert!(!view.writable());
