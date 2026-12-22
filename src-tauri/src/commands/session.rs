@@ -1570,6 +1570,17 @@ pub async fn set_live_outline(
     blocking(move || outline.set_on(&note_id, on)).await
 }
 
+/// Put the newest speech into the live outline now, with no wait for the
+/// next update.
+#[tauri::command]
+pub async fn update_live_outline(
+    outline: State<'_, Arc<OutlineManager>>,
+    note_id: String,
+) -> Result<OutlineView, String> {
+    let outline = Arc::clone(&outline);
+    blocking(move || outline.update_now(&note_id)).await
+}
+
 /// The saved transcript and summary, read from the session's folder.
 #[tauri::command]
 pub async fn session_document(

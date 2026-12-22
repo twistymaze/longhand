@@ -13,12 +13,12 @@ const entry = (name: string, general = false): NoteTypeEntry => ({
   general,
   prompt_choice: null,
   prompt_name: null,
-  summary_prompt_id: "", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null,
+  summary_prompt_id: "", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null,
 });
 
 const types: NoteTypeList = {
   types: [entry("General", true), entry("1:1"), entry("Pathfinder")],
-  default_type: "Pathfinder",
+  default_type: "Pathfinder", outline_default: false,
 };
 
 const imported = { note_ids: ["n1"], refused: [] };

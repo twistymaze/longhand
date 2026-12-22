@@ -47,5 +47,10 @@ export function useOutline(noteId: string, synced: number) {
     },
     [noteId],
   );
-  return { view, setOn };
+  const updateNow = useCallback(async () => {
+    const result = await commands.updateLiveOutline(noteId);
+    if (result.status === "ok") setView(result.data);
+    return result.status === "ok" ? null : result.error;
+  }, [noteId]);
+  return { view, setOn, updateNow };
 }

@@ -5,8 +5,8 @@ import { mockTauri } from "../test/tauri";
 import { useTypesAndTags } from "./useTypesAndTags";
 
 const typesNamed = (...names: string[]): NoteTypeList => ({
-  types: names.map((name) => ({ name, valid: true, shared: true, notes: 0, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null })),
-  default_type: null,
+  types: names.map((name) => ({ name, valid: true, shared: true, notes: 0, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null })),
+  default_type: null, outline_default: false,
 });
 // The IPC mock answers on microtasks: one act flush lets a read that ended apply.
 const settle = () => act(async () => {});

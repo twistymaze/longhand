@@ -157,7 +157,7 @@ function mockPage(e: SessionEntry, over: Partial<SessionDetail> = {}, extra: Rec
         { name: "One on One", valid: true, shared: true, notes: 1, general: false },
         { name: "Pathfinder", valid: true, shared: true, notes: 0, general: false },
       ],
-      default_type: null,
+      default_type: null, outline_default: false,
     }),
     list_tags: () => [],
     app_audio_available: () => true,
@@ -281,10 +281,10 @@ describe("SessionPage", () => {
     const e = entry("rec", { state: "capturing", duration_ms: 0, found_speakers: null });
     mockPage(e, {}, { note_outline: () => outlineView(true) });
     renderPage({ id: "rec", capture: recordingCapture("rec"), sessions: sessionsOf([e]) });
-    expect(await screen.findByRole("region", { name: "Outline" })).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "Live Outline" })).toBeTruthy();
     expect(screen.queryByRole("tab", { name: "Outline" })).toBeNull();
     await userEvent.setup().click(tab("Transcript"));
-    expect(screen.queryByRole("region", { name: "Outline" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Live Outline" })).toBeNull();
   });
 
   test("a finished note with an outline has a read-only Outline tab with the detail closed", async () => {
@@ -1383,7 +1383,7 @@ describe("SessionPage", () => {
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         session_detail: () => detail(e, { endpoint, regenerating: running }),
         session_document: () => current,
-        note_types: () => ({ types: [], default_type: null }),
+        note_types: () => ({ types: [], default_type: null, outline_default: false }),
         list_tags: () => [],
       });
       renderPage({ id: "s", sessions: sessionsOf([e]) });
@@ -1419,7 +1419,7 @@ describe("SessionPage", () => {
           return detail(e, { endpoint, regenerating: now });
         },
         session_document: () => current,
-        note_types: () => ({ types: [], default_type: null }),
+        note_types: () => ({ types: [], default_type: null, outline_default: false }),
         list_tags: () => [],
       });
       renderPage({ id: "s", sessions: sessionsOf([e]) });
@@ -2587,7 +2587,7 @@ describe("SessionPage regenerate offer", () => {
     general,
     prompt_choice: id === "topic-summary" ? null : id,
     prompt_name: null,
-    summary_prompt_id: id, outline_on: false, outline_prompt_choice: null, outline_prompt_name: null,
+    summary_prompt_id: id, outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null,
   });
   const types = [
     typeEntry("General", "topic-summary", true),
@@ -2612,7 +2612,7 @@ describe("SessionPage regenerate offer", () => {
       list_sessions: () => [note.current],
       session_detail: () => detail(note.current),
       session_document: () => ({ ...doc, summary }),
-      note_types: () => ({ types, default_type: null }),
+      note_types: () => ({ types, default_type: null, outline_default: false }),
       prompts: () => prompts,
       set_note_type: (args) => {
         note.current = { ...note.current, note_type: args.noteType as string | null };

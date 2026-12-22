@@ -27,7 +27,7 @@ const entry = (name: string, notes: number, valid = true, general = false): Note
   general,
   prompt_choice: null,
   prompt_name: null,
-  summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null,
+  summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null,
 });
 
 /// A fake of the type, tag and prompt commands that keeps its own lists, as
@@ -47,7 +47,7 @@ function backend(
     { text: "Person :: Nathan", key: "person::nathan", count: 12 },
     { text: "urgent", key: "urgent", count: 3 },
   ];
-  const list = (): NoteTypeList => ({ types: types.map((t) => ({ ...t })), default_type: defaultType });
+  const list = (): NoteTypeList => ({ types: types.map((t) => ({ ...t })), default_type: defaultType, outline_default: false });
   return mockTauri({
     note_types: () => list(),
     list_tags: () => tags.map((t) => ({ ...t })),
@@ -63,7 +63,7 @@ function backend(
       return list();
     },
     set_note_type_outline: ({ name, on }) => {
-      types = types.map((t) => (t.name === name ? { ...t, outline_on: on as boolean } : t));
+      types = types.map((t) => (t.name === name ? { ...t, outline_choice: on as boolean | null } : t));
       return list();
     },
     set_note_type_prompt: ({ kind, name, promptId }) => {
@@ -245,21 +245,21 @@ describe("TypesAndTags", () => {
     renderPane();
     const user = userEvent.setup();
     await loaded();
-    expect(screen.queryByText("Outline on")).toBeNull();
+    expect(screen.queryByText("Live Outline on")).toBeNull();
     await openType("Pathfinder");
-    const outline = () => screen.getByRole("switch", { name: "Live outline" });
-    expect(outline().getAttribute("aria-checked")).toBe("false");
-    expect(screen.getByText(/The outline needs a capable AI model. Small local models may not work well./)).toBeTruthy();
-    await user.click(outline());
-    await waitFor(() => expect(outline().getAttribute("aria-checked")).toBe("true"));
+    const outline = () => promptPopup("Live Outline");
+    expect(selectedText(outline())).toBe("Default (Off)");
+    expect(screen.getByText(/It needs a capable AI model. Small local models may not work well./)).toBeTruthy();
+    await user.selectOptions(outline(), "Always on");
+    await waitFor(() => expect(selectedText(outline())).toBe("Always on"));
     await user.selectOptions(promptPopup("Outline prompt"), "Play-by-play summary");
     await waitFor(() => expect(selectedText(promptPopup("Outline prompt"))).toBe("Play-by-play summary"));
     expect(called(tauri, "set_note_type_outline")[0].args).toEqual({ name: "Pathfinder", on: true });
     expect(called(tauri, "set_note_type_prompt")[0].args).toEqual({ kind: "outline", name: "Pathfinder", promptId: "play-by-play" });
 
     await user.click(screen.getByRole("button", { name: "Types and Tags" }));
-    expect(within(rowsOf("Types")[1]).getByText("Outline on")).toBeTruthy();
-    expect(screen.getAllByText("Outline on")).toHaveLength(1);
+    expect(within(rowsOf("Types")[1]).getByText("Live Outline on")).toBeTruthy();
+    expect(screen.getAllByText("Live Outline on")).toHaveLength(1);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Pathfinder" }));
   });
 
@@ -444,7 +444,7 @@ describe("TypesAndTags", () => {
 
   test("a folder named General is a type to rename, beside the built-in General", async () => {
     backend({
-      note_types: () => ({ types: [entry("General", 1, true, true), entry("general", 2, false)], default_type: null }),
+      note_types: () => ({ types: [entry("General", 1, true, true), entry("general", 2, false)], default_type: null, outline_default: false }),
     });
     renderPane();
     await waitFor(() => expect(typeNames()).toEqual(["General", "general"]));
@@ -465,7 +465,7 @@ describe("TypesAndTags", () => {
     await openType("Pathfinder");
     expect(promptPopup().disabled).toBe(true);
     expect(promptPopup("Outline prompt").disabled).toBe(true);
-    expect((screen.getByRole("switch", { name: "Live outline" }) as HTMLButtonElement).disabled).toBe(true);
+    expect(promptPopup("Live Outline").disabled).toBe(true);
   });
 
   test("a tag row shows a ⋯ menu with Rename… and Delete…, and no popup", async () => {
@@ -550,7 +550,7 @@ describe("TypesAndTags", () => {
 
 const typesNamed = (...names: string[]): NoteTypeList => ({
   types: names.map((name) => entry(name, 0)),
-  default_type: null,
+  default_type: null, outline_default: false,
 });
 // The IPC mock answers on microtasks: one act flush lets a read that ended apply.
 const settle = () => act(async () => {});

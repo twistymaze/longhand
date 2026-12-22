@@ -841,9 +841,9 @@ pub struct NoteTypeEntry {
     /// The id of the prompt that a summary of the type uses now: the
     /// chosen prompt, or the default prompt for "Default" (R3, KTD2).
     pub summary_prompt_id: String,
-    /// The live outline is on when a note of the type starts (R23 of the
-    /// live outline plan).
-    pub outline_on: bool,
+    /// Whether the live outline is on when a note of the type starts (R23
+    /// of the live outline plan), or `None` for the default.
+    pub outline_choice: Option<bool>,
     /// The outline prompt that the type chooses, or `None` for "Default".
     pub outline_prompt_choice: Option<String>,
     /// The name of the prompt of `outline_prompt_choice`.
@@ -860,6 +860,8 @@ pub struct NoteTypeList {
     /// `None` is General. A shared default that names no valid type of the
     /// list is General.
     pub default_type: Option<String>,
+    /// Whether the live outline is on for a type with no choice.
+    pub outline_default: bool,
 }
 
 /// The type folders and the home folders of the storage folder, from the
@@ -1038,7 +1040,7 @@ impl SharedSettingsManager {
                 prompt_choice: summary.map(|p| p.id.clone()),
                 prompt_name: summary.map(|p| p.name.clone()),
                 summary_prompt_id: summary.map_or_else(|| default_prompt.into(), |p| p.id.clone()),
-                outline_on: note_types::type_value(&outlines, note_type, valid) == Some(&true),
+                outline_choice: note_types::type_value(&outlines, note_type, valid).copied(),
                 outline_prompt_choice: outline.map(|p| p.id.clone()),
                 outline_prompt_name: outline.map(|p| p.name.clone()),
             }
@@ -1051,6 +1053,7 @@ impl SharedSettingsManager {
         NoteTypeList {
             default_type: note_types::effective_default(default.as_deref(), &types),
             types: std::iter::once(general).chain(entries).collect(),
+            outline_default: fields.live_outline.known() == Some(&true),
         }
     }
 
@@ -1117,17 +1120,17 @@ impl SharedSettingsManager {
     }
 
     /// Set whether the live outline is on when a note of the type `name`
-    /// starts (R23 of the live outline plan), with the type rules of
-    /// [`Self::set_note_type_prompt`].
+    /// starts, or `None` for the default (R23 of the live outline plan),
+    /// with the type rules of [`Self::set_note_type_prompt`].
     pub fn set_note_type_outline(
         &self,
         name: &str,
-        on: bool,
+        on: Option<bool>,
         folders: &StorageFolders,
     ) -> Result<NoteTypeList, String> {
         self.change_type(name, folders, |_, fields, key| {
             let mut map = fields.type_outline_map();
-            note_types::set_type_value(&mut map, key, on.then_some(true));
+            note_types::set_type_value(&mut map, key, on);
             Ok(SharedValue::NoteTypeOutlines(map))
         })
     }
@@ -2540,7 +2543,7 @@ mod tests {
                 prompt_choice: None,
                 prompt_name: None,
                 summary_prompt_id: TOPIC_SUMMARY_ID.into(),
-                outline_on: false,
+                outline_choice: None,
                 outline_prompt_choice: None,
                 outline_prompt_name: None,
             }
@@ -2556,7 +2559,7 @@ mod tests {
                 prompt_choice: None,
                 prompt_name: None,
                 summary_prompt_id: TOPIC_SUMMARY_ID.into(),
-                outline_on: false,
+                outline_choice: None,
                 outline_prompt_choice: None,
                 outline_prompt_name: None,
             }
@@ -2957,17 +2960,20 @@ mod tests {
         let scenes = manager.create_prompt(PromptKind::Outline).unwrap();
         let state = |list: &NoteTypeList, name: &str| {
             let e = entry(list, name);
-            (e.outline_on, e.outline_prompt_choice.clone())
+            (e.outline_choice, e.outline_prompt_choice.clone())
         };
         manager
-            .set_note_type_outline("pathfinder", true, &folders)
+            .set_note_type_outline("pathfinder", Some(true), &folders)
             .unwrap();
         let list = manager
             .set_note_type_prompt(PromptKind::Outline, "Pathfinder", Some(&scenes), &folders)
             .unwrap();
-        assert_eq!(state(&list, "Pathfinder"), (true, Some(scenes.clone())));
-        assert_eq!(state(&list, "Board"), (false, None));
-        assert_eq!(state(&list, "General"), (false, None));
+        assert_eq!(
+            state(&list, "Pathfinder"),
+            (Some(true), Some(scenes.clone()))
+        );
+        assert_eq!(state(&list, "Board"), (None, None));
+        assert_eq!(state(&list, "General"), (None, None));
         // The summary prompt of the type does not change.
         assert_eq!(choice(&list, "Pathfinder").0, None);
 
@@ -2975,10 +2981,21 @@ mod tests {
             .rename_note_type("Pathfinder", "Starfinder", &folders, &|_| Ok(()))
             .unwrap();
         let list = manager.note_types(&folders);
-        assert_eq!(state(&list, "Starfinder"), (true, Some(scenes.clone())));
+        assert_eq!(
+            state(&list, "Starfinder"),
+            (Some(true), Some(scenes.clone()))
+        );
         let settings = settings_of(&manager);
         assert!(settings.outline.on_for_type(Some("Starfinder")));
         assert!(!settings.outline.on_for_type(None));
+        // A type with no choice follows the default, and "off" stays off.
+        manager.save(&[SharedValue::LiveOutline(true)]).unwrap();
+        manager
+            .set_note_type_outline("Board", Some(false), &folders)
+            .unwrap();
+        let settings = settings_of(&manager);
+        assert!(settings.outline.on_for_type(None));
+        assert!(!settings.outline.on_for_type(Some("Board")));
         assert_eq!(
             settings.outline.prompt_for_type(Some("Starfinder")).id,
             scenes
@@ -2990,14 +3007,14 @@ mod tests {
 
         manager.delete_prompt(PromptKind::Outline, &scenes).unwrap();
         let list = manager.note_types(&folders);
-        assert_eq!(state(&list, "Starfinder"), (true, None));
+        assert_eq!(state(&list, "Starfinder"), (Some(true), None));
         manager
             .delete_note_type("Starfinder", &folders, &|_| Ok(()))
             .unwrap();
         let list = manager.add_note_type("Starfinder", &folders).unwrap();
         assert_eq!(list, "Starfinder");
         let list = manager.note_types(&folders);
-        assert_eq!(state(&list, "Starfinder"), (false, None));
+        assert_eq!(state(&list, "Starfinder"), (None, None));
     }
 
     fn type_prompts_on_disk(root: &Path) -> Value {

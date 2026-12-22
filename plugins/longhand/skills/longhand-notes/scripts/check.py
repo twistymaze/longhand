@@ -466,7 +466,13 @@ def check_setting(report, key, value, settings, after_state):
     where = "settings.json: %s" % key
     ids = valid_prompt_ids(after_state["prompts"])
     outline_ids = valid_prompt_ids(after_state["outline_prompts"], lh.BUILT_IN_OUTLINE_PROMPT_IDS)
-    if key in ("live_transcript", "check_updates_automatically", "show_recording_widget", "new_note_records"):
+    if key in (
+        "live_transcript",
+        "live_outline",
+        "check_updates_automatically",
+        "show_recording_widget",
+        "new_note_records",
+    ):
         if not isinstance(value, bool):
             report.problems.append("%s must be true or false." % where)
     elif key == "active_summary_prompt":

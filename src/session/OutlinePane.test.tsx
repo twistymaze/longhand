@@ -21,6 +21,8 @@ const live: OutlineLive = {
   endpoint: { provider: "anthropic", host: "api.anthropic.com", model: "m", encrypted: true },
   catching_up: false,
   error: null,
+  updating: false,
+  updated_at_ms: null,
 };
 const view = (over: Partial<OutlineView> = {}, state: Partial<OutlineLive> = {}): OutlineView => ({
   topics,
@@ -36,14 +38,15 @@ const view = (over: Partial<OutlineView> = {}, state: Partial<OutlineLive> = {})
 let note = 0;
 function renderPane(first: OutlineView, onSwitch = vi.fn(async (_: boolean): Promise<string | null> => null)) {
   const id = `note-${++note}`;
-  const page = (v: OutlineView) => <OutlinePane noteId={id} view={v} onSwitch={onSwitch} />;
+  const onUpdateNow = vi.fn(async (): Promise<string | null> => null);
+  const page = (v: OutlineView) => <OutlinePane noteId={id} view={v} onSwitch={onSwitch} onUpdateNow={onUpdateNow} />;
   const r = render(page(first));
-  return { onSwitch, unmount: r.unmount, show: (v: OutlineView) => r.rerender(page(v)) };
+  return { onSwitch, onUpdateNow, unmount: r.unmount, show: (v: OutlineView) => r.rerender(page(v)) };
 }
 
 const detail = (bullet: string) => screen.getByRole("button", { name: bullet }).getAttribute("aria-expanded") === "true";
-const bar = () => screen.getByRole("button", { name: "Outline" });
-const toggle = () => screen.getByRole("switch", { name: "Live outline" });
+const bar = () => screen.getByRole("button", { name: "Live Outline" });
+const toggle = () => screen.getByRole("switch", { name: "Live Outline" });
 
 beforeEach(() => localStorage.clear());
 
@@ -125,21 +128,47 @@ describe("the live outline", () => {
 
   test("the bar names the provider, and shows an error only when the updates continue to fail", () => {
     const { show } = renderPane(view({ topics: [], current: null }));
-    expect(screen.getByRole("status").textContent).toBe("Sends the transcript to Anthropic");
+    expect(screen.getByText("Sends the transcript to Anthropic")).toBeTruthy();
     expect(screen.getByText(/shows here after a minute or two/)).toBeTruthy();
     show(view({ topics: [], current: null }, { catching_up: true }));
     expect(screen.getByText("Reading what was said so far…")).toBeTruthy();
     show(view({}, { error: "The model did not reply." }));
-    expect(screen.getByText("The outline can’t update. The model did not reply.")).toBeTruthy();
+    expect(screen.getByText("Live Outline can’t update. The model did not reply.")).toBeTruthy();
     expect(screen.getByText("Hiring")).toBeTruthy();
     show(view({}, { on: false, error: null, endpoint: { provider: "custom", host: "10.0.0.5", model: "m", encrypted: false } }));
     expect(screen.getByRole("status").textContent).toBe("Sends the transcript to 10.0.0.5, unencrypted");
   });
 
+  test("Update now asks for an update, and the last update shows its time", async () => {
+    const user = userEvent.setup();
+    const { onUpdateNow, show } = renderPane(view());
+    expect(screen.queryByText(/^Updated/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Update now" }));
+    expect(onUpdateNow).toHaveBeenCalledOnce();
+    show(view({}, { updating: true }));
+    expect((screen.getByRole("button", { name: "Updating…" }) as HTMLButtonElement).disabled).toBe(true);
+    show(view({}, { updated_at_ms: new Date(2026, 0, 5, 14, 7).getTime() }));
+    expect(screen.getByText(/^Updated .*07/)).toBeTruthy();
+    show(view({}, { on: false }));
+    expect(screen.queryByRole("button", { name: "Update now" })).toBeNull();
+  });
+
+  test("a detail that opens past the end keeps the reader in place", async () => {
+    const user = userEvent.setup();
+    const { show } = renderPane(view());
+    const box = document.querySelector<HTMLElement>("section[aria-label='Live Outline'] .overflow-y-auto")!;
+    Object.defineProperty(box, "clientHeight", { configurable: true, value: 200 });
+    Object.defineProperty(box, "scrollHeight", { configurable: true, value: 1000 });
+    await user.click(screen.getByRole("button", { name: "Two engineers by March." }));
+    show(view({ current: 5 }));
+    expect(box.scrollTop).toBe(0);
+    expect(screen.getByRole("button", { name: "Scroll to bottom" })).toBeTruthy();
+  });
+
   test("a reader who scrolled up keeps the place, and a tidy-up waits for the end (AE7)", async () => {
     const user = userEvent.setup();
     const { show } = renderPane(view());
-    const box = document.querySelector<HTMLElement>("section[aria-label='Outline'] .overflow-y-auto")!;
+    const box = document.querySelector<HTMLElement>("section[aria-label='Live Outline'] .overflow-y-auto")!;
     Object.defineProperty(box, "scrollHeight", { configurable: true, value: 1000 });
     Object.defineProperty(box, "clientHeight", { configurable: true, value: 200 });
     expect(screen.queryByRole("button", { name: "Scroll to bottom" })).toBeNull();

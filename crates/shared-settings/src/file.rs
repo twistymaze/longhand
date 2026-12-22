@@ -50,6 +50,7 @@ pub const KEY_NOTE_TYPE_PROMPTS: &str = "note_type_prompts";
 pub const KEY_ACTIVE_OUTLINE_PROMPT: &str = "active_outline_prompt";
 pub const KEY_NOTE_TYPE_OUTLINE_PROMPTS: &str = "note_type_outline_prompts";
 pub const KEY_NOTE_TYPE_OUTLINES: &str = "note_type_outlines";
+pub const KEY_LIVE_OUTLINE: &str = "live_outline";
 pub const KEY_SHOW_RECORDING_WIDGET: &str = "show_recording_widget";
 pub const KEY_NEW_NOTE_RECORDS: &str = "new_note_records";
 pub const KEY_SILENCE_CHECK_MINUTES: &str = "silence_check_minutes";
@@ -361,9 +362,12 @@ pub struct SharedFields {
     /// The outline prompt choice of each note type, in the form of
     /// `note_type_prompts`.
     pub note_type_outline_prompts: Field<BTreeMap<String, String>>,
-    /// Whether the live outline is on when a note of the type starts. A type
-    /// with no entry has it off (R23 of the live outline plan).
+    /// Whether the live outline is on when a note starts, for each note type
+    /// that does not use the default (R23 of the live outline plan).
     pub note_type_outlines: Field<BTreeMap<String, bool>>,
+    /// Whether the live outline is on when a note of a type with no entry in
+    /// `note_type_outlines` starts. An absent field is off.
+    pub live_outline: Field<bool>,
     /// Whether a new note shows the recording widget. An absent field is
     /// on.
     pub show_recording_widget: Field<bool>,
@@ -415,6 +419,7 @@ impl SharedFields {
             active_outline_prompt: parse(raw, KEY_ACTIVE_OUTLINE_PROMPT, |_| true),
             note_type_outline_prompts: parse(raw, KEY_NOTE_TYPE_OUTLINE_PROMPTS, |_| true),
             note_type_outlines: parse(raw, KEY_NOTE_TYPE_OUTLINES, |_| true),
+            live_outline: parse(raw, KEY_LIVE_OUTLINE, |_| true),
             show_recording_widget: parse(raw, KEY_SHOW_RECORDING_WIDGET, |_| true),
             new_note_records: parse(raw, KEY_NEW_NOTE_RECORDS, |_| true),
             silence_check_minutes: parse(raw, KEY_SILENCE_CHECK_MINUTES, |time: &CheckTime| {
@@ -456,8 +461,8 @@ impl SharedFields {
         }
     }
 
-    /// The outline switch of each note type. A map of a form that this
-    /// build does not know has every outline off.
+    /// The outline switch of each note type that does not use the default. A
+    /// map of a form that this build does not know has no entry.
     pub fn type_outline_map(&self) -> BTreeMap<String, bool> {
         self.note_type_outlines.known().cloned().unwrap_or_default()
     }
@@ -515,6 +520,7 @@ impl SharedFields {
                 unknown(&self.note_type_outline_prompts),
             ),
             (KEY_NOTE_TYPE_OUTLINES, unknown(&self.note_type_outlines)),
+            (KEY_LIVE_OUTLINE, unknown(&self.live_outline)),
             (
                 KEY_SHOW_RECORDING_WIDGET,
                 unknown(&self.show_recording_widget),
@@ -590,6 +596,7 @@ pub enum SharedValue {
     ActiveOutlinePrompt(String),
     NoteTypeOutlinePrompts(BTreeMap<String, String>),
     NoteTypeOutlines(BTreeMap<String, bool>),
+    LiveOutline(bool),
     ShowRecordingWidget(bool),
     NewNoteRecords(bool),
     SilenceCheckMinutes(CheckTime),
@@ -634,6 +641,7 @@ impl SharedValue {
             SharedValue::ActiveOutlinePrompt(_) => KEY_ACTIVE_OUTLINE_PROMPT,
             SharedValue::NoteTypeOutlinePrompts(_) => KEY_NOTE_TYPE_OUTLINE_PROMPTS,
             SharedValue::NoteTypeOutlines(_) => KEY_NOTE_TYPE_OUTLINES,
+            SharedValue::LiveOutline(_) => KEY_LIVE_OUTLINE,
             SharedValue::ShowRecordingWidget(_) => KEY_SHOW_RECORDING_WIDGET,
             SharedValue::NewNoteRecords(_) => KEY_NEW_NOTE_RECORDS,
             SharedValue::SilenceCheckMinutes(_) => KEY_SILENCE_CHECK_MINUTES,
@@ -663,6 +671,7 @@ impl SharedValue {
             }
             SharedValue::ActiveOutlinePrompt(id) => serde_json::to_value(id),
             SharedValue::NoteTypeOutlines(map) => serde_json::to_value(map),
+            SharedValue::LiveOutline(on) => serde_json::to_value(on),
             SharedValue::ShowRecordingWidget(on) => serde_json::to_value(on),
             SharedValue::NewNoteRecords(on) => serde_json::to_value(on),
             SharedValue::SilenceCheckMinutes(time)

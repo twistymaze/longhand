@@ -35,6 +35,7 @@ function settings(extra: Partial<Settings> = {}): Settings {
     microphone: null,
     apps: [],
     new_note_records: true,
+    live_outline: false,
     alert_sound: true,
     show_recording_widget: true,
     hide_from_dock: false,

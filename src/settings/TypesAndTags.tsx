@@ -22,7 +22,7 @@ import {
 import { GENERAL, sameType, tagKey } from "../lib/Labels";
 import { useReloadOn } from "../lib/useReloadOn";
 import { SessionMenu } from "../session/SessionMenu";
-import { Button, ErrorText, fieldClass, Group, NameField, OpenIcon, Pane, Row, Switch, notes, useConfirm } from "./ui";
+import { Button, ErrorText, fieldClass, Group, NameField, OpenIcon, Pane, Row, notes, useConfirm } from "./ui";
 
 /// Runs a command. A command that does not run gives `fallback` as its
 /// error.
@@ -330,7 +330,7 @@ export function TypesAndTags({
   const setDefault = (name: string | null) => void runType(() => commands.setDefaultNoteType(name), (l) => l);
   const setPrompt = (kind: PromptKind, t: NoteTypeEntry, id: string | null) =>
     void runType(() => commands.setNoteTypePrompt(kind, t.name, id), (l) => l);
-  const setOutline = (t: NoteTypeEntry, on: boolean) =>
+  const setOutline = (t: NoteTypeEntry, on: boolean | null) =>
     void runType(() => commands.setNoteTypeOutline(t.name, on), (l) => l);
 
   const open = (name: string | null) => {
@@ -376,9 +376,19 @@ export function TypesAndTags({
             />
           </Row>
         </Group>
-        <Group footer="While a note records, the outline shows the topics so far below My Notes. Each update sends the new text of the live transcript to your AI provider, about once a minute. The outline needs a capable AI model. Small local models may not work well.">
-          <Row label="Live outline" detail="Starts with each new note of this type. You can also turn it on or off in the note.">
-            <Switch label="Live outline" checked={page.outline_on} disabled={locked} onChange={(on) => setOutline(page, on)} />
+        <Group footer="“Default” uses the setting in Recording. While Live Outline is on, each update sends the new text of the live transcript to your AI provider, about once a minute. It needs a capable AI model. Small local models may not work well.">
+          <Row label="Live Outline" detail="You can also turn it on or off in each note.">
+            <select
+              aria-label="Live Outline"
+              className={`${fieldClass} w-[14rem]`}
+              value={page.outline_choice === null ? NONE : page.outline_choice ? "on" : "off"}
+              disabled={locked}
+              onChange={(e) => setOutline(page, e.target.value === NONE ? null : e.target.value === "on")}
+            >
+              <option value={NONE}>{types?.outline_default ? "Default (On)" : "Default (Off)"}</option>
+              <option value="on">Always on</option>
+              <option value="off">Always off</option>
+            </select>
           </Row>
           <Row label="Outline prompt">
             <PromptChoice
@@ -424,7 +434,7 @@ export function TypesAndTags({
         footer={
           locked
             ? `${readOnly} Types can’t be changed now.`
-            : "Each type is a folder in the storage folder. Open a type to choose its prompts and its live outline."
+            : "Each type is a folder in the storage folder. Open a type to choose its prompts and its Live Outline setting."
         }
       >
         {types && (
@@ -460,7 +470,9 @@ export function TypesAndTags({
                     }
                     onOpen={t.valid ? () => open(t.name) : undefined}
                   />
-                  {t.outline_on && <span className="shrink-0 text-[0.85rem] text-label-secondary">Outline on</span>}
+                  {t.outline_choice !== null && (
+                    <span className="shrink-0 text-[0.85rem] text-label-secondary">{t.outline_choice ? "Live Outline on" : "Live Outline off"}</span>
+                  )}
                   <Count n={t.notes} />
                   <div className={menuColumn}>
                     {!t.general && (

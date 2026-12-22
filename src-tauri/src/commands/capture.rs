@@ -394,7 +394,7 @@ mod tests {
             prompt_choice: None,
             prompt_name: None,
             summary_prompt_id: summarize::prompts::TOPIC_SUMMARY_ID.into(),
-            outline_on: false,
+            outline_choice: None,
             outline_prompt_choice: None,
             outline_prompt_name: None,
         }
@@ -402,6 +402,7 @@ mod tests {
 
     fn list(default_type: Option<&str>) -> NoteTypeList {
         NoteTypeList {
+            outline_default: false,
             types: vec![
                 NoteTypeEntry {
                     general: true,

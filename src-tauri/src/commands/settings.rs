@@ -435,6 +435,20 @@ pub async fn set_new_note_records(app: AppHandle, enabled: bool) -> Result<Setti
     .await
 }
 
+/// Choose whether the live outline is on when a note starts, for the note
+/// types with no choice of their own. The value goes into the shared
+/// settings file.
+#[tauri::command]
+pub async fn set_live_outline_default(app: AppHandle, enabled: bool) -> Result<Settings, String> {
+    blocking(move || {
+        settings::update_settings(&app, |s| {
+            s.live_outline = enabled;
+            Ok(())
+        })
+    })
+    .await
+}
+
 /// Choose whether a recording that stops and cannot restart plays the
 /// alert sound (R9). The next alert reads the new value.
 #[tauri::command]
@@ -1113,14 +1127,14 @@ pub async fn set_note_type_prompt(
     .await
 }
 
-/// Set whether the live outline is on when a note of the type starts. The
-/// name "General" is General.
+/// Set whether the live outline is on when a note of the type starts, or
+/// `None` for the default. The name "General" is General.
 #[tauri::command]
 pub async fn set_note_type_outline(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
     name: String,
-    on: bool,
+    on: Option<bool>,
 ) -> Result<NoteTypeList, String> {
     let shared = Arc::clone(&shared);
     blocking(move || {

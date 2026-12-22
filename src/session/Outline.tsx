@@ -6,7 +6,7 @@
 // Nothing here moves or blinks: an update must not pull the user's attention
 // back to the screen (U7).
 
-import { useId, useState } from "react";
+import { useId, useLayoutEffect, useState } from "react";
 import type { OutlineBullet, OutlineTopic } from "../bindings";
 
 /// The choices of the user for each note, by bullet id. They are module
@@ -71,13 +71,20 @@ export function Outline({
   noteId,
   topics,
   current = null,
+  onToggled,
 }: {
   noteId: string;
   topics: OutlineTopic[];
   /// The bullet that the newest speech is about.
   current?: number | null;
+  /// The user opened or closed a detail, so the height changed.
+  onToggled?: () => void;
 }) {
-  const [, redraw] = useState(0);
+  const [toggles, redraw] = useState(0);
+  useLayoutEffect(() => {
+    if (toggles > 0) onToggled?.();
+    // Only for a toggle, not for a new callback.
+  }, [toggles]);
   let chosen = choices.get(noteId);
   if (!chosen) choices.set(noteId, (chosen = new Map()));
   const isOpen = (id: number) => chosen.get(id) ?? id === current;

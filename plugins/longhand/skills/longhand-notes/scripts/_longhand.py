@@ -110,6 +110,7 @@ SETTINGS_KEYS = frozenset(
         "check_updates_automatically",
         "default_note_type",
         "default_speaker_count",
+        "live_outline",
         "live_transcript",
         "long_silence_cut_minutes",
         "new_note_records",

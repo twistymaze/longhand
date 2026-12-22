@@ -37,6 +37,7 @@ const baseSettings: Settings = {
   microphone: null,
   apps: [],
   new_note_records: true,
+  live_outline: false,
   alert_sound: true,
   show_recording_widget: true,
   hide_from_dock: false,
@@ -790,7 +791,7 @@ describe("Prompts", () => {
   const typeEntry = (name: string, prompt_choice: string | null, summary_prompt_id = prompt_choice ?? "topic-summary") => ({
     name, valid: true, shared: true, notes: 0, general: false, prompt_choice, prompt_name: null, summary_prompt_id,
   });
-  const noteTypes = (types: ReturnType<typeof typeEntry>[]) => ({ note_types: () => ({ types, default_type: null }) });
+  const noteTypes = (types: ReturnType<typeof typeEntry>[]) => ({ note_types: () => ({ types, default_type: null, outline_default: false }) });
   const deleteCustom = async () => {
     const user = userEvent.setup();
     await selectCustom(user);

@@ -1513,10 +1513,10 @@ describe("Home: notes with no audio and other computers", () => {
 describe("Home: filter by type and tags", () => {
   const typeList = (...names: string[]): NoteTypeList => ({
     types: [
-      { name: "General", valid: true, shared: false, notes: 1, general: true, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null },
-      ...names.map((name) => ({ name, valid: true, shared: true, notes: 1, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null })),
+      { name: "General", valid: true, shared: false, notes: 1, general: true, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null },
+      ...names.map((name) => ({ name, valid: true, shared: true, notes: 1, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null })),
     ],
-    default_type: null,
+    default_type: null, outline_default: false,
   });
   const tagList = (...texts: string[]): TagEntry[] =>
     texts.map((text) => ({ text, key: tagKey(text), count: 1 }));

@@ -11,7 +11,7 @@ const type = (name: string, over: Partial<NoteTypeEntry> = {}): NoteTypeEntry =>
   prompt_choice: null,
   prompt_name: null,
   summary_prompt_id: "topic-summary",
-  outline_on: false,
+  outline_choice: null,
   outline_prompt_choice: null,
   outline_prompt_name: null,
   ...over,

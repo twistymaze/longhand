@@ -110,6 +110,12 @@ export const commands = {
 	 */
 	setNewNoteRecords: (enabled: boolean, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_new_note_records", { enabled }, options)),
 	/**
+	 * Choose whether the live outline is on when a note starts, for the note
+	 * types with no choice of their own. The value goes into the shared
+	 * settings file.
+	 */
+	setLiveOutlineDefault: (enabled: boolean, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_outline_default", { enabled }, options)),
+	/**
 	 * Choose whether a recording that stops and cannot restart plays the
 	 * alert sound (R9). The next alert reads the new value.
 	 */
@@ -250,10 +256,10 @@ export const commands = {
 	 */
 	setNoteTypePrompt: (kind: PromptKind, name: string, promptId: string | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_prompt", { kind, name, promptId }, options)),
 	/**
-	 * Set whether the live outline is on when a note of the type starts. The
-	 * name "General" is General.
+	 * Set whether the live outline is on when a note of the type starts, or
+	 * `None` for the default. The name "General" is General.
 	 */
-	setNoteTypeOutline: (name: string, on: boolean, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_outline", { name, on }, options)),
+	setNoteTypeOutline: (name: string, on: boolean | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_outline", { name, on }, options)),
 	/**
 	 * Rename a note type (R6). A new name of another type merges the two
 	 * types: the notes go into the folder of that type. The default type
@@ -618,6 +624,11 @@ export const commands = {
 	noteOutline: (noteId: string, options?: InvokeOptions) => typedError<OutlineView_Serialize, string>(__TAURI_INVOKE("note_outline", { noteId }, options)),
 	/** Turn the live outline of the note that records on or off (R12). */
 	setLiveOutline: (noteId: string, on: boolean, options?: InvokeOptions) => typedError<OutlineView_Serialize, string>(__TAURI_INVOKE("set_live_outline", { noteId, on }, options)),
+	/**
+	 * Put the newest speech into the live outline now, with no wait for the
+	 * next update.
+	 */
+	updateLiveOutline: (noteId: string, options?: InvokeOptions) => typedError<OutlineView_Serialize, string>(__TAURI_INVOKE("update_live_outline", { noteId }, options)),
 	/**
 	 * Move the session's folder to the Trash and remove the session from
 	 * Longhand (R8). Refused while it records or is processed.
@@ -1993,10 +2004,10 @@ export type NoteTypeEntry_Deserialize = {
 	 */
 	summary_prompt_id: string,
 	/**
-	 *  The live outline is on when a note of the type starts (R23 of the
-	 *  live outline plan).
+	 *  Whether the live outline is on when a note of the type starts (R23
+	 *  of the live outline plan), or `None` for the default.
 	 */
-	outline_on: boolean,
+	outline_choice?: boolean | null,
 	/**  The outline prompt that the type chooses, or `None` for "Default". */
 	outline_prompt_choice?: string | null,
 	/**  The name of the prompt of `outline_prompt_choice`. */
@@ -2044,10 +2055,10 @@ export type NoteTypeEntry_Serialize = {
 	 */
 	summary_prompt_id: string,
 	/**
-	 *  The live outline is on when a note of the type starts (R23 of the
-	 *  live outline plan).
+	 *  Whether the live outline is on when a note of the type starts (R23
+	 *  of the live outline plan), or `None` for the default.
 	 */
-	outline_on: boolean,
+	outline_choice: boolean | null,
 	/**  The outline prompt that the type chooses, or `None` for "Default". */
 	outline_prompt_choice: string | null,
 	/**  The name of the prompt of `outline_prompt_choice`. */
@@ -2070,6 +2081,8 @@ export type NoteTypeList_Deserialize = {
 	 *  list is General.
 	 */
 	default_type?: string | null,
+	/**  Whether the live outline is on for a type with no choice. */
+	outline_default: boolean,
 };
 
 /**  The effective type list and the default type (R2, R7, KTD9). */
@@ -2085,6 +2098,8 @@ export type NoteTypeList_Serialize = {
 	 *  list is General.
 	 */
 	default_type: string | null,
+	/**  Whether the live outline is on for a type with no choice. */
+	outline_default: boolean,
 };
 
 /**  What a notes save did. */
@@ -2153,8 +2168,15 @@ export type OutlineLive_Deserialize = {
 	endpoint?: EndpointView | null,
 	/**  Earlier speech is not in the outline yet (KTD5). */
 	catching_up: boolean,
-	/**  The updates continue to fail (R16). */
+	/**
+	 *  The updates continue to fail (R16), or the update that the user
+	 *  asked for failed.
+	 */
 	error?: string | null,
+	/**  An update that the user asked for is not done yet. */
+	updating: boolean,
+	/**  When the outline last got the speech so far, in Unix milliseconds. */
+	updated_at_ms?: number | null,
 };
 
 /**  The controls and the state of the outline while the note records. */
@@ -2166,8 +2188,15 @@ export type OutlineLive_Serialize = {
 	endpoint: EndpointView | null,
 	/**  Earlier speech is not in the outline yet (KTD5). */
 	catching_up: boolean,
-	/**  The updates continue to fail (R16). */
+	/**
+	 *  The updates continue to fail (R16), or the update that the user
+	 *  asked for failed.
+	 */
 	error: string | null,
+	/**  An update that the user asked for is not done yet. */
+	updating: boolean,
+	/**  When the outline last got the speech so far, in Unix milliseconds. */
+	updated_at_ms: number | null,
 };
 
 export type OutlineTopic = {
@@ -3543,6 +3572,11 @@ export type Settings_Deserialize = {
 	 */
 	new_note_records: boolean,
 	/**
+	 *  A shared setting. Whether the live outline is on when a note starts,
+	 *  for a note type with no choice of its own. Off by default.
+	 */
+	live_outline: boolean,
+	/**
 	 *  Whether a recording that stops and cannot restart plays the alert
 	 *  sound (R9, KTD1). On by default. Test Sound plays when it is off.
 	 */
@@ -3729,6 +3763,11 @@ export type Settings_Serialize = {
 	 *  record. On by default.
 	 */
 	new_note_records: boolean,
+	/**
+	 *  A shared setting. Whether the live outline is on when a note starts,
+	 *  for a note type with no choice of its own. Off by default.
+	 */
+	live_outline: boolean,
 	/**
 	 *  Whether a recording that stops and cannot restart plays the alert
 	 *  sound (R9, KTD1). On by default. Test Sound plays when it is off.

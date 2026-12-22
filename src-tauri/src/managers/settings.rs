@@ -371,6 +371,7 @@ pub struct OutlineSettings {
     choices: std::collections::BTreeMap<String, String>,
     chosen: std::collections::BTreeMap<String, summarize::Prompt>,
     on: std::collections::BTreeMap<String, bool>,
+    on_by_default: bool,
 }
 
 impl From<&shared_settings::view::SharedView> for OutlineSettings {
@@ -392,6 +393,7 @@ impl From<&shared_settings::view::SharedView> for OutlineSettings {
                 .filter_map(|(id, prompt)| Some((id.clone(), prompt.prompt()?.clone())))
                 .collect(),
             on: view.fields.type_outline_map(),
+            on_by_default: view.fields.live_outline.known() == Some(&true),
         }
     }
 }
@@ -413,10 +415,12 @@ impl OutlineSettings {
             .unwrap_or_else(|| self.default_prompt())
     }
 
-    /// Whether the outline is on when a note of `note_type` starts (R23).
+    /// Whether the outline is on when a note of `note_type` starts (R23):
+    /// the choice of the type, else the default.
     pub fn on_for_type(&self, note_type: Option<&str>) -> bool {
         shared_settings::note_types::type_value(&self.on, note_type, valid_type(note_type))
-            == Some(&true)
+            .copied()
+            .unwrap_or(self.on_by_default)
     }
 }
 
@@ -974,6 +978,9 @@ pub struct Settings {
     /// R10): start a note that records, or open a note that does not
     /// record. On by default.
     pub new_note_records: bool,
+    /// A shared setting. Whether the live outline is on when a note starts,
+    /// for a note type with no choice of its own. Off by default.
+    pub live_outline: bool,
     /// Whether a recording that stops and cannot restart plays the alert
     /// sound (R9, KTD1). On by default. Test Sound plays when it is off.
     pub alert_sound: bool,
@@ -1228,6 +1235,7 @@ impl Default for Settings {
             microphone: None,
             apps: Vec::new(),
             new_note_records: true,
+            live_outline: false,
             alert_sound: true,
             hide_from_dock: false,
             keep_running_in_tray: false,
@@ -1297,6 +1305,7 @@ impl Settings {
             microphone: local.microphone,
             apps: local.apps,
             new_note_records: known_or(&fields.new_note_records, defaults.new_note_records),
+            live_outline: known_or(&fields.live_outline, defaults.live_outline),
             alert_sound: local.alert_sound,
             hide_from_dock: local.hide_from_dock,
             keep_running_in_tray: local.keep_running_in_tray,
@@ -1753,6 +1762,9 @@ pub fn shared_patch(before: &Settings, after: &Settings) -> Vec<SharedValue> {
     }
     if before.new_note_records != after.new_note_records {
         patch.push(SharedValue::NewNoteRecords(after.new_note_records));
+    }
+    if before.live_outline != after.live_outline {
+        patch.push(SharedValue::LiveOutline(after.live_outline));
     }
     if before.silence_check_minutes != after.silence_check_minutes {
         patch.push(SharedValue::SilenceCheckMinutes(
@@ -2554,6 +2566,10 @@ fn apply_shared(settings: &mut Settings, value: &SharedValue) {
         SharedValue::TranscriptRemoval(removal) => settings.transcript_removal = (*removal).into(),
         SharedValue::ShowRecordingWidget(on) => settings.show_recording_widget = *on,
         SharedValue::NewNoteRecords(on) => settings.new_note_records = *on,
+        SharedValue::LiveOutline(on) => {
+            settings.live_outline = *on;
+            settings.outline.on_by_default = *on;
+        }
         SharedValue::SilenceCheckMinutes(time) => settings.silence_check_minutes = (*time).into(),
         SharedValue::RecordingTimeLimitHours(time) => {
             settings.recording_time_limit_hours = (*time).into()

@@ -307,6 +307,12 @@ struct Note {
     /// The note type at the last look, for a type change (KTD10).
     note_type: Option<String>,
     tidies: u32,
+    /// The user asked for an update now.
+    asked: bool,
+    /// The last update that the user asked for failed.
+    asked_failed: bool,
+    /// When the outline last got the speech so far, in Unix milliseconds.
+    current_at_ms: Option<i64>,
 }
 
 impl Note {
@@ -324,7 +330,28 @@ impl Note {
             error: None,
             note_type: None,
             tidies: 0,
+            asked: false,
+            asked_failed: false,
+            current_at_ms: None,
         }
+    }
+
+    /// Update as soon as possible, with no wait for the minute or for more
+    /// speech.
+    fn ask(&mut self) {
+        self.asked = true;
+        self.wait_until = None;
+    }
+
+    /// The user asked for an update, and the outline has all speech.
+    fn answer_with_no_speech(&mut self) -> bool {
+        let answered = self.asked && !self.running && self.saved.waiting.trim().is_empty();
+        if answered {
+            self.asked = false;
+            self.asked_failed = false;
+            self.current_at_ms = Some(now_ms());
+        }
+        answered
     }
 
     /// Whether to read the live transcript now.
@@ -332,8 +359,9 @@ impl Note {
         self.recording
             && self.saved.on
             && !self.running
-            && waited(self.updated_at, now, UPDATE_EVERY)
-            && waited(self.read_at, now, READ_EVERY)
+            && (self.asked
+                || waited(self.updated_at, now, UPDATE_EVERY)
+                    && waited(self.read_at, now, READ_EVERY))
     }
 
     fn take(&mut self, live: &LiveTranscript, now: Instant) {
@@ -362,7 +390,7 @@ impl Note {
         {
             return false;
         }
-        if !self.recording {
+        if !self.recording || self.asked {
             return true;
         }
         let backlog = self.failures == 0 && self.saved.waiting.len() > BACKLOG_BYTES;
@@ -399,6 +427,8 @@ impl Note {
     /// the user turned off is dropped, and its speech waits (R12).
     fn finish_update(&mut self, result: Result<Updated, Failure>, now: Instant) {
         self.updated_at = Some(now);
+        let asked = std::mem::take(&mut self.asked);
+        self.asked_failed = asked && result.is_err();
         if !self.saved.on {
             return;
         }
@@ -414,6 +444,7 @@ impl Note {
                     self.saved.covers_ms = self.saved.heard_ms;
                 }
                 self.saved.unwritten = true;
+                self.current_at_ms = Some(now_ms());
                 self.failures = 0;
                 self.error = None;
                 self.wait_until = None;
@@ -538,8 +569,13 @@ pub struct OutlineLive {
     pub endpoint: Option<EndpointView>,
     /// Earlier speech is not in the outline yet (KTD5).
     pub catching_up: bool,
-    /// The updates continue to fail (R16).
+    /// The updates continue to fail (R16), or the update that the user
+    /// asked for failed.
     pub error: Option<String>,
+    /// An update that the user asked for is not done yet.
+    pub updating: bool,
+    /// When the outline last got the speech so far, in Unix milliseconds.
+    pub updated_at_ms: Option<i64>,
 }
 
 #[derive(Serialize, Clone, Debug, Type, PartialEq, Eq)]
@@ -696,6 +732,9 @@ impl OutlineManager {
                 self.follow_type(&id);
                 if self.with(&id, |n| n.reads(now)) == Some(true) {
                     self.read(&id, now);
+                    if self.with(&id, Note::answer_with_no_speech) == Some(true) {
+                        self.emit(&id);
+                    }
                 }
             }
             let may_send = || self.may_send(&id);
@@ -1001,7 +1040,13 @@ impl OutlineManager {
         };
         done.map_err(|e| match e {
             UpdateError::Request(e) => failure(e),
-            other => Failure::Failed(other.to_string()),
+            UpdateError::TooSmall => {
+                Failure::Failed("The context of the AI model is too small.".into())
+            }
+            UpdateError::Reply(e) => {
+                log::warn!("the outline of {id}: {e}");
+                Failure::Failed("The AI model gave a reply that Longhand can’t use.".into())
+            }
         })
     }
 
@@ -1106,6 +1151,21 @@ impl OutlineManager {
         self.view(id)
     }
 
+    /// The user wants the newest speech in the outline now.
+    pub fn update_now(&self, id: &str) -> Result<OutlineView, String> {
+        let on = self.with(id, |n| {
+            let on = n.recording && n.saved.on;
+            if on {
+                n.ask();
+            }
+            on
+        });
+        if on != Some(true) {
+            return Err("Live Outline is not on for this note.".into());
+        }
+        self.view(id)
+    }
+
     /// The position in the live transcript does not move while the outline is
     /// off, so the next read gets all speech since then (R13).
     fn turn(&self, id: &str, on: bool) {
@@ -1114,6 +1174,8 @@ impl OutlineManager {
                 return;
             }
             n.saved.on = on;
+            n.asked = false;
+            n.asked_failed = false;
             n.failures = 0;
             n.error = None;
             n.wait_until = None;
@@ -1152,7 +1214,12 @@ impl OutlineManager {
                 unavailable: unavailable(live_transcript, settings.provider_configured()),
                 endpoint: EndpointView::of(&settings),
                 catching_up: n.saved.on && n.saved.waiting.len() > BACKLOG_BYTES,
-                error: n.error.clone().filter(|_| n.failures >= SHOWN_FAILURES),
+                error: n
+                    .error
+                    .clone()
+                    .filter(|_| n.failures >= SHOWN_FAILURES || n.asked_failed),
+                updating: n.asked,
+                updated_at_ms: n.current_at_ms,
             }),
         });
         if let Some(view) = view {
@@ -1179,6 +1246,10 @@ fn home_of(record: Option<&session_core::SessionRecord>) -> Option<PathBuf> {
     record?.home_path.as_ref().map(PathBuf::from)
 }
 
+fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
 fn minutes(heard_ms: u64) -> u32 {
     u32::try_from(heard_ms / 60_000).unwrap_or(u32::MAX).max(1)
 }
@@ -1194,9 +1265,9 @@ fn failure(error: SummarizeError) -> Failure {
 
 fn unavailable(live_transcript: bool, provider: bool) -> Option<String> {
     if !live_transcript {
-        return Some("The outline needs a live transcript. This note is transcribed after you stop recording.".into());
+        return Some("Live Outline needs a live transcript. This note is transcribed after you stop recording.".into());
     }
-    (!provider).then(|| "Set up an AI provider in Settings to use the outline.".into())
+    (!provider).then(|| "Set up an AI provider in Settings to use Live Outline.".into())
 }
 
 #[cfg(test)]
@@ -1364,6 +1435,24 @@ mod tests {
         note.finish_update(ok(speech.len()), after(start, 61));
         assert_eq!((note.failures, note.error.as_deref()), (0, None));
         assert!(note.saved.waiting.is_empty());
+    }
+
+    #[test]
+    fn an_update_that_the_user_asks_for_does_not_wait() {
+        let start = Instant::now();
+        let mut note = on();
+        note.finish_update(ok(0), start);
+        note.saved.waiting = "Short.".into();
+        assert!(!note.reads(start) && !note.due(start));
+        note.ask();
+        assert!(note.reads(start) && note.due(start));
+        note.finish_update(failed(), start);
+        assert!(note.asked_failed && !note.asked && !note.due(start));
+        // With no new speech, the outline has all of it already.
+        note.saved.waiting.clear();
+        note.ask();
+        assert!(!note.due(start) && note.answer_with_no_speech());
+        assert!(!note.asked && !note.asked_failed);
     }
 
     #[test]

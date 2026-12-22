@@ -1,13 +1,13 @@
 // The live outline below My Notes while a note records (R10 to R16 of the
-// live outline plan). The height and the collapsed state apply to the next
+// live outline plan): a sheet that comes up from the bottom of the page. The height and the collapsed state apply to the next
 // note too. A collapsed outline continues to update; the switch turns the
 // updates off. A tidy-up can replace each item, so it shows only when the
 // reader is at the end of the outline, or the pane is collapsed.
 
 import { memo, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { OutlineView_Serialize as OutlineView } from "../bindings";
-import { Switch } from "../settings/ui";
+import type { EndpointView, OutlineView_Serialize as OutlineView } from "../bindings";
 import { Outline } from "./Outline";
+import { sentence } from "../processing/describe";
 import { destination } from "./ProcessingStatus";
 import { ScrollToBottom } from "./ScrollToBottom";
 
@@ -36,13 +36,49 @@ function store(key: string, value: string) {
   }
 }
 
-function Chevron({ up }: { up: boolean }) {
+function OutlineIcon({ on }: { on: boolean }) {
   return (
-    <svg aria-hidden viewBox="0 0 12 12" className={`size-[11px] ${up ? "rotate-180" : ""}`}>
-      <path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+    <svg aria-hidden viewBox="0 0 14 14" className={`size-[13px] shrink-0 ${on ? "text-accent" : "text-label-tertiary"}`}>
+      <path d="M1.5 3h11M4.5 7h8M4.5 11h5.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }
+
+/// A smaller and quieter switch than the one in Settings: the recording page
+/// must not draw attention.
+function SheetSwitch({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-label="Live Outline"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative h-[16px] w-[28px] shrink-0 rounded-full transition-colors duration-150 before:absolute before:-inset-2 ${
+        checked ? "bg-label-secondary" : "bg-fill-pressed"
+      } outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40`}
+    >
+      <span
+        aria-hidden
+        className={`absolute top-[2px] left-[2px] size-[12px] rounded-full bg-group transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
+          checked ? "translate-x-[12px]" : ""
+        }`}
+      />
+    </button>
+  );
+}
+
+function Destination({ endpoint }: { endpoint: EndpointView }) {
+  return (
+    <>
+      Sends the transcript to {destination(endpoint)}
+      {!endpoint.encrypted && <span className="text-caution">, unencrypted</span>}
+    </>
+  );
+}
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 
 /// The line that shows in place of the outline, or null.
 function emptyLine(view: OutlineView): string | null {
@@ -56,11 +92,13 @@ export const OutlinePane = memo(function OutlinePane({
   noteId,
   view,
   onSwitch,
+  onUpdateNow,
 }: {
   noteId: string;
   view: OutlineView;
   /// Resolves to the error, or null.
   onSwitch: (on: boolean) => Promise<string | null>;
+  onUpdateNow: () => Promise<string | null>;
 }) {
   const pane = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -159,13 +197,13 @@ export const OutlinePane = memo(function OutlinePane({
   };
 
   if (!live) return null;
-  const message = live.unavailable ?? failure ?? (live.error ? `The outline can’t update. ${live.error}` : null);
+  const message = live.unavailable ?? failure ?? (live.error ? `Live Outline can’t update. ${sentence(live.error)}` : null);
   const endpoint = live.unavailable === null ? live.endpoint : null;
   return (
     <section
       ref={pane}
-      aria-label="Outline"
-      className="relative flex shrink-0 flex-col border-t border-separator bg-pane"
+      aria-label="Live Outline"
+      className="relative flex shrink-0 flex-col rounded-t-[16px] bg-group shadow-[0_0_0_0.5px_var(--separator),0_-6px_24px_rgb(0_0_0/0.07)] dark:shadow-[0_0_0_0.5px_var(--separator),0_-6px_24px_rgb(0_0_0/0.3)]"
       // The page can be lower than the stored height.
       style={open ? { height, maxHeight: `calc(100% - ${MIN_NOTES}px)`, minHeight: MIN_HEIGHT } : undefined}
     >
@@ -183,50 +221,54 @@ export const OutlinePane = memo(function OutlinePane({
             e.preventDefault();
             resize((pane.current?.offsetHeight || height) + (e.key === "ArrowUp" ? KEY_STEP : -KEY_STEP));
           }}
-          className="absolute inset-x-0 -top-[4px] z-10 h-[8px] cursor-row-resize outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-accent"
-        />
+          className="absolute inset-x-0 -top-[3px] z-10 flex h-[16px] cursor-row-resize items-center justify-center rounded-t-[16px] outline-offset-[-3px] focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <span aria-hidden className="h-[4px] w-[34px] rounded-full bg-fill-pressed" />
+        </div>
       )}
-      <div className="note-column flex w-full shrink-0 items-center gap-2.5 py-1.5 select-none">
+      <div className={`note-column flex w-full shrink-0 items-center gap-3 pb-2 select-none ${open ? "pt-3.5" : "pt-2"}`}>
         <button
           type="button"
           disabled={!hasContent}
           aria-expanded={open}
           onClick={() => collapse(!collapsed)}
-          className="-ml-1.5 flex items-center gap-1.5 rounded-md px-1.5 py-[3px] font-semibold enabled:hover:bg-fill outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent"
+          className={`-ml-1.5 flex shrink-0 items-center gap-2 rounded-md px-1.5 py-[3px] font-medium enabled:hover:bg-fill outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent ${on || open ? "" : "text-label-secondary"}`}
         >
-          {hasContent && <Chevron up={!open} />}
-          Outline
+          <OutlineIcon on={on} />
+          Live Outline
         </button>
         <p role="status" className={`min-w-0 flex-1 truncate text-[0.85rem] ${live.error || failure ? "text-caution" : "text-label-secondary"}`} title={message ?? undefined}>
-          {message ??
-            (endpoint && (
-              <>
-                Sends the transcript to {destination(endpoint)}
-                {!endpoint.encrypted && <span className="text-caution">, unencrypted</span>}
-              </>
-            ))}
+          {/* The user sees where the text goes before the outline is on. */}
+          {message ?? (endpoint && (!on || (!open && !endpoint.encrypted)) && <Destination endpoint={endpoint} />)}
         </p>
-        <Switch
-          label="Live outline"
-          checked={on}
-          disabled={live.unavailable !== null}
-          onChange={(next) => void onSwitch(next).then(setFailure)}
-        />
+        <SheetSwitch checked={on} disabled={live.unavailable !== null} onChange={(next) => void onSwitch(next).then(setFailure)} />
       </div>
       {open && (
-        <div
-          ref={scroller}
-          onScroll={keepPlace}
-          className="min-h-0 flex-1 overflow-y-auto select-text"
-        >
-          <div className="note-column pt-1 pb-4">
+        <div ref={scroller} onScroll={keepPlace} className="min-h-0 flex-1 overflow-y-auto select-text">
+          <div className="note-column pt-1 pb-3">
             {emptyLine(shown) ? (
               <p className="text-label-secondary">{emptyLine(shown)}</p>
             ) : (
-              <Outline noteId={noteId} topics={shown.topics} current={shown.current} />
+              <Outline noteId={noteId} topics={shown.topics} current={shown.current} onToggled={keepPlace} />
             )}
           </div>
           {away && <ScrollToBottom className="bottom-3" onClick={toEnd} />}
+        </div>
+      )}
+      {open && on && (
+        <div className="note-column flex w-full shrink-0 items-center gap-2 pt-1 pb-2 text-[0.85rem] text-label-secondary select-none">
+          <p className="min-w-0 flex-1 truncate">
+            {endpoint && <Destination endpoint={endpoint} />}
+          </p>
+          {live.updated_at_ms !== null && <span className="shrink-0 tabular-nums">Updated {clock(live.updated_at_ms)}</span>}
+          <button
+            type="button"
+            disabled={live.updating}
+            onClick={() => void onUpdateNow().then(setFailure)}
+            className="shrink-0 rounded px-1 text-accent enabled:hover:underline outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent disabled:text-label-tertiary"
+          >
+            {live.updating ? "Updating…" : "Update now"}
+          </button>
         </div>
       )}
     </section>

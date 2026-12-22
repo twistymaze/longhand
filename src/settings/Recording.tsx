@@ -345,6 +345,21 @@ function sharedDetail(settings: Settings, normal: string): string {
   return readOnly ? `${readOnly} This setting can’t be changed now.` : normal;
 }
 
+function LiveOutline({ settings, onSettings }: Pick<PaneProps, "settings" | "onSettings">) {
+  return (
+    <Group footer="While a note records, Live Outline shows the topics so far below My Notes. Each update sends the new text of the live transcript to your AI provider, about once a minute. It needs a capable AI model. Small local models may not work well.">
+      <SettingSwitch
+        label="Live Outline"
+        detail={sharedDetail(settings, "Starts with each new note. A note type can use its own setting, in Types and Tags.")}
+        checked={settings.live_outline}
+        set={commands.setLiveOutlineDefault}
+        onSettings={onSettings}
+        disabled={readOnlyReason(settings) !== null}
+      />
+    </Group>
+  );
+}
+
 function NewNote({ settings, onSettings, readiness, onRefresh }: PaneProps) {
   return (
     <Group footer="When off, New Note opens a note without recording. The recording shortcut then records into the open note, or opens a new note if that note can’t record.">
@@ -506,6 +521,7 @@ export function RecordingPane(props: PaneProps) {
     <Pane title="Recording">
       <NewNote {...props} />
       <WidgetGroup {...props} />
+      <LiveOutline {...props} />
       <RecordingGuards settings={props.settings} onSettings={props.onSettings} />
       <MicrophoneGroup {...props} />
       <AppsGroup {...props} />

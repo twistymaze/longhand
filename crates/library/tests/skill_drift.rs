@@ -218,6 +218,7 @@ fn field_of(value: &SharedValue) -> &'static str {
         SharedValue::ActiveOutlinePrompt(_) => "active_outline_prompt",
         SharedValue::NoteTypeOutlinePrompts(_) => "note_type_outline_prompts",
         SharedValue::NoteTypeOutlines(_) => "note_type_outlines",
+        SharedValue::LiveOutline(_) => "live_outline",
         SharedValue::ShowRecordingWidget(_) => "show_recording_widget",
         SharedValue::NewNoteRecords(_) => "new_note_records",
         SharedValue::SilenceCheckMinutes(_) => "silence_check_minutes",
@@ -254,6 +255,7 @@ fn every_setting() -> Vec<SharedValue> {
             "topic-outline".to_string(),
         )])),
         SharedValue::NoteTypeOutlines(BTreeMap::from([("Meetings".to_string(), true)])),
+        SharedValue::LiveOutline(true),
         SharedValue::ShowRecordingWidget(true),
         SharedValue::NewNoteRecords(true),
         SharedValue::SilenceCheckMinutes(CheckTime::After(45)),
@@ -312,6 +314,7 @@ fn every_setting_writes_a_known_value_for_each_shared_setting() {
         active_outline_prompt,
         note_type_outline_prompts,
         note_type_outlines,
+        live_outline,
         show_recording_widget,
         new_note_records,
         silence_check_minutes,
@@ -361,6 +364,7 @@ fn every_setting_writes_a_known_value_for_each_shared_setting() {
         &note_type_outline_prompts,
     );
     assert_known(&mut checked, "note_type_outlines", &note_type_outlines);
+    assert_known(&mut checked, "live_outline", &live_outline);
     assert_known(
         &mut checked,
         "show_recording_widget",

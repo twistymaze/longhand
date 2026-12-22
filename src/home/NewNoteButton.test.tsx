@@ -130,10 +130,10 @@ describe("NewNoteButton", () => {
 
 describe("NewNoteButton: note types (R24)", () => {
   const types: NoteTypeEntry[] = [
-    { name: "General", valid: true, shared: false, notes: 4, general: true, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null },
-    { name: "Pathfinder", valid: true, shared: true, notes: 3, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null },
-    { name: "One on One", valid: true, shared: true, notes: 2, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null },
-    { name: "Bad:Name", valid: false, shared: false, notes: 1, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null },
+    { name: "General", valid: true, shared: false, notes: 4, general: true, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null },
+    { name: "Pathfinder", valid: true, shared: true, notes: 3, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null },
+    { name: "One on One", valid: true, shared: true, notes: 2, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null },
+    { name: "Bad:Name", valid: false, shared: false, notes: 1, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null },
   ];
 
   function renderTyped(records = true) {
@@ -217,8 +217,8 @@ describe("NewNoteButton: note types (R24)", () => {
 
   test("Create adds the type and starts a note of that type", async () => {
     const added: NoteTypeList = {
-      types: [...types, { name: "Campaign", valid: true, shared: true, notes: 0, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null }],
-      default_type: null,
+      types: [...types, { name: "Campaign", valid: true, shared: true, notes: 0, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null }],
+      default_type: null, outline_default: false,
     };
     mockTauri({ add_note_type: () => added });
     const { onStart, onTypesChanged } = renderTyped();
@@ -244,7 +244,7 @@ describe("NewNoteButton: note types (R24)", () => {
     await waitFor(() => expect(tauri.calls.some((c) => c.cmd === "add_note_type")).toBe(true));
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    await act(async () => finish({ types: [...types, { name: "Campaign", valid: true, shared: true, notes: 0, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_on: false, outline_prompt_choice: null, outline_prompt_name: null }], default_type: null }));
+    await act(async () => finish({ types: [...types, { name: "Campaign", valid: true, shared: true, notes: 0, general: false, prompt_choice: null, prompt_name: null, summary_prompt_id: "topic-summary", outline_choice: null, outline_prompt_choice: null, outline_prompt_name: null }], default_type: null, outline_default: false }));
     await act(async () => {});
     expect(onStart).not.toHaveBeenCalled();
   });

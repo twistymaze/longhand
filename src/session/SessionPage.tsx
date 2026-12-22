@@ -262,7 +262,7 @@ export function SessionPage({
   // A recording has no summary yet, so its page has no Summary tab. A
   // hidden tab is never the shown one, even in the render before the phase
   // effect below moves the page.
-  const { view: outline, setOn: setOutlineOn } = useOutline(id, sessions.synced[id] ?? 0);
+  const { view: outline, setOn: setOutlineOn, updateNow: updateOutline } = useOutline(id, sessions.synced[id] ?? 0);
   const hidden: Tab[] = noAudio
     ? ["summary", "transcript", "outline"]
     : [
@@ -838,7 +838,7 @@ export function SessionPage({
     if (which === "outline") {
       return (
         <>
-          <Outline noteId={id} topics={outline.topics} />
+          <Outline noteId={`${id} saved`} topics={outline.topics} />
           {outline.end_missing && (
             <p className="mt-4 text-label-secondary">The end of the recording is not in the outline, because the last update failed.</p>
           )}
@@ -1131,7 +1131,7 @@ export function SessionPage({
         </div>
       </main>
       {phase === "recording" && tab === "notes" && !deleted && (
-        <OutlinePane key={id} noteId={id} view={outline} onSwitch={setOutlineOn} />
+        <OutlinePane key={id} noteId={id} view={outline} onSwitch={setOutlineOn} onUpdateNow={updateOutline} />
       )}
       {open && (
         <RecordingBar
