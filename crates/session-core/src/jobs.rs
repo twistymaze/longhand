@@ -833,6 +833,22 @@ impl Store {
         Ok(())
     }
 
+    /// Each note that has a value under `key`, with the value.
+    pub fn result_states(&self, key: &str) -> Result<Vec<(String, serde_json::Value)>> {
+        let mut statement = self
+            .conn
+            .prepare("SELECT note_id, value FROM result_state WHERE key = ?1 ORDER BY note_id")?;
+        let rows = statement.query_map([key], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, value) = row?;
+            out.push((id, serde_json::from_str(&value)?));
+        }
+        Ok(out)
+    }
+
     pub fn clear_result_state(&self, id: &str, key: &str) -> Result<()> {
         self.conn.execute(
             "DELETE FROM result_state WHERE note_id = ?1 AND key = ?2",
@@ -3317,6 +3333,11 @@ where
 /// The `result_state` key that holds the stop reason of a note that
 /// Longhand stopped ([`Store::auto_stop`]).
 pub const AUTO_STOP: &str = "auto-stop";
+
+/// The `result_state` key that holds the live outline of a note from its
+/// recording until the outline is saved in the note folder. It can hold
+/// speech of the note.
+pub const LIVE_OUTLINE_STATE: &str = "live-outline";
 
 /// The `result_state` key that marks a note that existed before its
 /// recording: Record started the recording in a note with no audio. A

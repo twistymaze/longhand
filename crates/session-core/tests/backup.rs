@@ -361,8 +361,9 @@ const CONTENT_CHECKPOINTS: [(&str, &str, bool); 8] = [
 ];
 
 /// The rows that the cleanup deletes for one saved note with recognition
-/// tables: six checkpoints, one recognition output row and one epoch row.
-const SAVED_NOTE_ROWS: usize = 8;
+/// tables: six checkpoints, one recognition output row, one epoch row and
+/// the state of its live outline.
+const SAVED_NOTE_ROWS: usize = 9;
 
 const SAVED: &str = r#"{"state":"saved"}"#;
 const CAPTURING: &str = r#"{"state":"capturing"}"#;
@@ -409,6 +410,22 @@ fn add_note_content(conn: &Connection, note: &str, recognition: bool, id: &str, 
         )
         .unwrap();
     }
+    let has_result_state: bool = conn
+        .query_row(
+            "SELECT count(*) > 0 FROM sqlite_master WHERE type = 'table' AND name = 'result_state'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    if has_result_state {
+        conn.execute(
+            &format!(
+                "INSERT INTO result_state ({note}, key, value) VALUES (?1, 'live-outline', ?2)"
+            ),
+            rusqlite::params![id, text],
+        )
+        .unwrap();
+    }
     if recognition {
         conn.execute(
             &format!(
@@ -433,7 +450,12 @@ fn add_note_content(conn: &Connection, note: &str, recognition: bool, id: &str, 
 fn content_rows(db: &Path, id: &str) -> usize {
     let conn = Connection::open(db).unwrap();
     let mut rows = 0;
-    for table in ["checkpoints", "recognition_output", "recognition_epochs"] {
+    for table in [
+        "checkpoints",
+        "recognition_output",
+        "recognition_epochs",
+        "result_state",
+    ] {
         let note: Option<String> = conn
             .query_row(
                 "SELECT name FROM pragma_table_info(?1)
@@ -592,7 +614,8 @@ fn a_backup_from_before_the_note_id_columns_is_cleaned() {
 
 #[test]
 fn a_backup_with_no_recognition_tables_is_cleaned() {
-    // Migration 0010 made recognition_output and recognition_epochs.
+    // Migration 0010 made recognition_output and recognition_epochs, and
+    // migration 0011 made result_state.
     let app = tempfile::tempdir().unwrap();
     let backup = old_backup(app.path(), 9);
 
@@ -601,7 +624,7 @@ fn a_backup_with_no_recognition_tables_is_cleaned() {
     assert_eq!(
         results[0].1,
         Cleanup::Cleaned {
-            removed: SAVED_NOTE_ROWS - 2,
+            removed: SAVED_NOTE_ROWS - 3,
             vacuumed: true
         }
     );

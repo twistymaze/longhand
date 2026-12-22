@@ -45,7 +45,8 @@ use rusqlite::{Connection, OpenFlags, params};
 use crate::Stage;
 use crate::inspect::column_exists;
 use crate::jobs::{
-    AGAIN_STAGES, RECOGNITION_STAGES, SUMMARY_FAILED, TITLE_REQUEST, previous_key, stage_key,
+    AGAIN_STAGES, LIVE_OUTLINE_STATE, RECOGNITION_STAGES, SUMMARY_FAILED, TITLE_REQUEST,
+    previous_key, stage_key,
 };
 
 /// The folder in the app data folder that holds every backup.
@@ -539,6 +540,14 @@ fn delete_saved_note_content(conn: &Connection) -> rusqlite::Result<usize> {
                  AND stage = ?1 AND key != ?3"
             ),
             params![stage_key(Stage::Summarize), TITLE_REQUEST, SUMMARY_FAILED],
+        )?;
+    }
+    // The live outline of a note keeps speech until its last update after
+    // Stop. A backup does not need it.
+    if let Some(note) = note_column(conn, "result_state")? {
+        removed += conn.execute(
+            &format!("DELETE FROM result_state WHERE {note} IN ({SAVED}) AND key = ?1"),
+            [LIVE_OUTLINE_STATE],
         )?;
     }
     for table in ["recognition_output", "recognition_epochs"] {
