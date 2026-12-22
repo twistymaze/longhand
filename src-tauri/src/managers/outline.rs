@@ -104,6 +104,12 @@ struct Saved {
     /// The last update after Stop did not succeed.
     #[serde(default)]
     end_missing: bool,
+    /// The text of a person before the first topic of `outline.md`.
+    #[serde(default)]
+    preamble: String,
+    /// The outline has a change that `outline.md` does not have.
+    #[serde(default)]
+    unwritten: bool,
     /// The fingerprint of the `outline.md` that this computer last read or
     /// wrote. A file with another fingerprint is from another computer.
     #[serde(default)]
@@ -149,7 +155,7 @@ fn new_speech(live: &LiveTranscript, from: Cursor, after_ms: u64) -> (String, Cu
                 0
             };
             let new: String = text.chars().skip(read).collect();
-            if !new.trim().is_empty() && end_ms >= after_ms {
+            if !new.trim().is_empty() && (after_ms == 0 || end_ms > after_ms) {
                 lines.push(new.trim().to_string());
             }
             at = Cursor {
@@ -177,7 +183,7 @@ fn new_speech(live: &LiveTranscript, from: Cursor, after_ms: u64) -> (String, Cu
     for (row, text) in rows {
         at.sample = at.sample.max(row.end_sample);
         heard = heard.max(row.end_sample / SAMPLES_PER_MS);
-        if row.end_sample / SAMPLES_PER_MS < after_ms {
+        if after_ms > 0 && row.end_sample / SAMPLES_PER_MS <= after_ms {
             continue;
         }
         if !speech.is_empty() {
@@ -208,24 +214,26 @@ fn live_start_ms(live: &LiveTranscript) -> Option<u64> {
     parts.chain(open).chain(rows).min()
 }
 
-/// The text of the saved transcript in `home` from `from_ms` to `to_ms`.
-fn transcript_text(home: &Path, from_ms: u64, to_ms: Option<u64>) -> String {
+/// The text of the saved transcript in `home` from `from_ms` to `to_ms`, and
+/// the note time after its last turn.
+fn transcript_text(home: &Path, from_ms: u64, to_ms: Option<u64>) -> (String, u64) {
     use library::scan::{READ_TIMEOUT, Read, read_timed};
     use summarize::chunk::Line;
-    match read_timed(home.join(pipeline::join::TRANSCRIPT_FILE), READ_TIMEOUT) {
-        Read::Bytes(bytes) => pipeline::summarize::lines_of(&String::from_utf8_lossy(&bytes))
-            .iter()
-            .filter(|line| match line {
-                Line::Turn(turn) => {
-                    turn.position_ms >= from_ms && to_ms.is_none_or(|to| turn.position_ms < to)
-                }
-                Line::Pause { .. } => false,
-            })
-            .map(summarize::chunk::render_line)
-            .collect::<Vec<_>>()
-            .join("\n"),
-        Read::Missing | Read::Failed(_) => String::new(),
+    let Read::Bytes(bytes) = read_timed(home.join(pipeline::join::TRANSCRIPT_FILE), READ_TIMEOUT)
+    else {
+        return (String::new(), 0);
+    };
+    let (mut lines, mut end) = (Vec::new(), 0);
+    for line in pipeline::summarize::lines_of(&String::from_utf8_lossy(&bytes)) {
+        if let Line::Turn(turn) = &line
+            && turn.position_ms >= from_ms
+            && to_ms.is_none_or(|to| turn.position_ms < to)
+        {
+            end = turn.position_ms + 1;
+            lines.push(summarize::chunk::render_line(&line));
+        }
     }
+    (lines.join("\n"), end)
 }
 
 /// A request of the outline.
@@ -238,11 +246,6 @@ enum Job {
     Tidy {
         outline: Outline,
     },
-}
-
-enum Done {
-    Updated(Updated),
-    Tidied(Outline),
 }
 
 /// How an update ended.
@@ -276,8 +279,8 @@ struct Note {
     write_at: Option<Instant>,
     failures: u32,
     error: Option<String>,
-    /// The note type at the last read, for a type change (KTD10).
-    note_type: Option<Option<String>>,
+    /// The note type at the last look, for a type change (KTD10).
+    note_type: Option<String>,
     /// The number of tidy-ups, so that the surface knows that the items are
     /// new.
     tidies: u32,
@@ -372,13 +375,16 @@ impl Note {
         match result {
             Ok(updated) => {
                 self.saved.outline = updated.outline;
-                let used: String = self.saved.waiting.drain(..updated.used).collect();
+                // Stop can clear the speech while the update runs.
+                let used = updated.used.min(self.saved.waiting.len());
+                let used: String = self.saved.waiting.drain(..used).collect();
                 self.saved.earlier.push_str(&used);
                 self.saved.earlier.push('\n');
                 self.saved.earlier = tail(&self.saved.earlier, CONTEXT_CHARS).to_string();
                 if self.saved.waiting.trim().is_empty() {
                     self.saved.covers_ms = self.saved.heard_ms;
                 }
+                self.saved.unwritten = true;
                 self.failures = 0;
                 self.error = None;
                 self.wait_until = None;
@@ -387,14 +393,12 @@ impl Note {
         }
     }
 
-    fn finish_tidy(&mut self, result: Result<Outline, Failure>, now: Instant) {
+    fn finish_tidy(&mut self, result: Result<Updated, Failure>, now: Instant) {
         self.saved.tidied_ms = self.saved.covers_ms;
         match result {
-            // An update that ran on the outline before the tidy-up has the
-            // ids of the old items, so a tidy-up applies only when the
-            // outline is still on.
-            Ok(outline) if self.saved.on => {
-                self.saved.outline = outline;
+            Ok(updated) if self.saved.on => {
+                self.saved.outline = updated.outline;
+                self.saved.unwritten = true;
                 self.tidies += 1;
             }
             Ok(_) => {}
@@ -411,27 +415,33 @@ impl Note {
         }
     }
 
+    /// While the note records, each failure counts, and the next update tries
+    /// again after the minute. After Stop, a provider that cannot be reached
+    /// does not count, and other failures get three new tries.
     fn failed(&mut self, failure: Failure, now: Instant) {
-        match failure {
-            Failure::Offline(error) => {
-                self.error = Some(error);
-                self.wait_until = Some(now + OFFLINE_WAIT);
-            }
-            Failure::Failed(error) => {
-                self.failures += 1;
-                self.error = Some(error);
-                if !self.recording {
-                    match LAST_WAITS.get(self.failures as usize - 1) {
-                        Some(wait) => self.wait_until = Some(now + *wait),
-                        None => {
-                            // The end of the recording is not in the outline.
-                            self.saved.waiting.clear();
-                            self.saved.end_missing = true;
-                        }
-                    }
-                }
-            }
+        self.error = Some(failure.text().to_string());
+        if self.recording {
+            self.failures += 1;
+            return;
         }
+        if matches!(failure, Failure::Offline(_)) {
+            self.wait_until = Some(now + OFFLINE_WAIT);
+            return;
+        }
+        self.failures += 1;
+        match LAST_WAITS.get(self.failures as usize - 1) {
+            Some(wait) => self.wait_until = Some(now + *wait),
+            None => self.give_up(),
+        }
+    }
+
+    /// The end of the recording does not go into the outline.
+    fn give_up(&mut self) {
+        if self.saved.on && !self.saved.waiting.trim().is_empty() {
+            self.saved.end_missing = true;
+            self.saved.unwritten = true;
+        }
+        self.saved.waiting.clear();
     }
 
     /// The last speech was read: no more comes from the live transcript.
@@ -440,17 +450,24 @@ impl Note {
         self.saved.cursor = None;
         self.failures = 0;
         self.wait_until = None;
+        // The switch can be different from the one in the file.
+        self.saved.unwritten = true;
         if !self.saved.on {
             self.saved.waiting.clear();
         }
     }
 
-    /// Whether the outline goes to `outline.md` now: after Stop, when no
-    /// update waits.
+    /// No update of this note comes any more.
+    fn complete(&self) -> bool {
+        !self.recording && !self.running && self.saved.waiting.trim().is_empty()
+    }
+
+    /// Whether the outline goes to `outline.md` now: at Stop, and again after
+    /// the last update.
     fn writes(&self, now: Instant) -> bool {
         !self.recording
             && !self.running
-            && (!self.saved.on || self.saved.waiting.trim().is_empty())
+            && (self.saved.unwritten || self.complete())
             && self.write_at.is_none_or(|at| now >= at)
     }
 
@@ -462,7 +479,7 @@ impl Note {
             on: self.saved.on,
             user_set: self.saved.user_set,
             end_missing: self.saved.end_missing,
-            preamble: String::new(),
+            preamble: self.saved.preamble.clone(),
         }
     }
 }
@@ -628,12 +645,15 @@ impl OutlineManager {
                 .iter()
                 .any(|n| n.id == *id && (n.recording || n.running))
         {
+            let note_type = self.note_type(id);
             let saved = self.saved_at_start(id);
             let mut notes = self.notes();
             // A note that is resumed during its last update starts after
             // that update, from what the store has.
             notes.retain(|n| n.id != *id);
-            notes.push(Note::new(id, saved, true));
+            let mut note = Note::new(id, saved, true);
+            note.note_type = note_type;
+            notes.push(note);
             drop(notes);
             self.store_state(id);
             self.emit(id);
@@ -650,8 +670,11 @@ impl OutlineManager {
                     continue;
                 }
                 self.stop(&id, now);
-            } else if self.with(&id, |n| n.reads(now)) == Some(true) {
-                self.read(&id, now);
+            } else if recording {
+                self.follow_type(&id);
+                if self.with(&id, |n| n.reads(now)) == Some(true) {
+                    self.read(&id, now);
+                }
             }
             let may_send = || self.may_send(&id);
             if self.with(&id, |n| n.due(now)) == Some(true) && may_send() {
@@ -673,6 +696,28 @@ impl OutlineManager {
         let store = self.capture.shared_store();
         let record = pipeline::lock(&store).session(id);
         record.ok().flatten()
+    }
+
+    fn note_type(&self, id: &str) -> Option<String> {
+        self.record(id)
+            .and_then(|r| pipeline::type_move::shown_type(&r).0)
+    }
+
+    /// A change of the note type changes the switch, until the user uses the
+    /// control (KTD10).
+    fn follow_type(&self, id: &str) {
+        let note_type = self.note_type(id);
+        let changed = self.with(id, |n| {
+            let changed = n.note_type != note_type;
+            n.note_type.clone_from(&note_type);
+            changed && !n.saved.user_set
+        });
+        if changed == Some(true) {
+            let on = settings::get_settings(&self.app)
+                .outline
+                .on_for_type(note_type.as_deref());
+            self.turn(id, on);
+        }
     }
 
     /// The state of a note that starts to record: what the store has, else
@@ -711,6 +756,7 @@ impl OutlineManager {
                     saved.tidied_ms = file.covers_ms;
                     saved.on = file.on;
                     saved.user_set = file.user_set;
+                    saved.preamble = file.preamble;
                 }
                 None => {
                     let note_type = record
@@ -722,60 +768,35 @@ impl OutlineManager {
                 }
             }
         }
-        // The speech that is in the live rows now is from before this
-        // recording; the outline gets it with the backlog.
-        let live = self.live.transcript(&store, id).ok();
-        if let Some(live) = &live {
-            let (_, cursor, heard) = new_speech(live, Cursor::default(), 0);
-            saved.cursor = Some(cursor);
-            saved.heard_ms = saved.heard_ms.max(heard).max(saved.covers_ms);
-        } else {
-            saved.cursor = Some(Cursor::default());
-        }
-        if saved.on {
-            saved.waiting = self.backlog(id, saved.covers_ms, live.as_ref());
-        }
-        saved
-    }
-
-    /// The speech of the note after `covers_ms` that the live rows and the
-    /// saved transcript have (R13, R29). A save deletes the live rows of a
-    /// recording, so the speech of a saved recording is in `transcript.md`.
-    fn backlog(&self, id: &str, covers_ms: u64, live: Option<&LiveTranscript>) -> String {
-        let live_start = live.and_then(live_start_ms);
-        let saved = home_of(self.record(id).as_ref())
-            .map(|home| transcript_text(&home, covers_ms, live_start))
+        // The live rows and the saved transcript have the speech of the
+        // earlier recordings. It waits also when the outline is off, so that
+        // it goes in first when the user turns the outline on (R13, R29). A
+        // save deletes the live rows of a recording, so the speech of a
+        // saved recording is in `transcript.md`.
+        saved.end_missing = false;
+        let live = match self.live.transcript(&store, id) {
+            Ok(live) => live,
+            Err(e) => {
+                log::warn!("could not read the live transcript of {id} for its outline: {e}");
+                saved.cursor = Some(Cursor::default());
+                return saved;
+            }
+        };
+        let (earlier, earlier_end) = home_of(self.record(id).as_ref())
+            .map(|home| transcript_text(&home, saved.covers_ms, live_start_ms(&live)))
             .unwrap_or_default();
-        let live = live.map_or_else(String::new, |live| {
-            new_speech(live, Cursor::default(), covers_ms).0
-        });
-        [saved, live]
+        let (speech, cursor, heard) = new_speech(&live, Cursor::default(), saved.covers_ms);
+        saved.waiting = [earlier, speech]
             .into_iter()
             .filter(|text| !text.trim().is_empty())
             .collect::<Vec<_>>()
-            .join("\n")
+            .join("\n");
+        saved.heard_ms = saved.covers_ms.max(earlier_end).max(heard);
+        saved.cursor = Some(cursor);
+        saved
     }
 
     fn read(&self, id: &str, now: Instant) {
-        // A change of the note type changes the switch, until the user uses
-        // the control (KTD10).
-        let note_type = self
-            .record(id)
-            .map(|r| pipeline::type_move::shown_type(&r).0);
-        let switch = self.with(id, |n| {
-            let changed = n.note_type.is_some() && n.note_type != note_type;
-            n.note_type.clone_from(&note_type);
-            changed && !n.saved.user_set
-        });
-        if switch == Some(true) {
-            let on = settings::get_settings(&self.app)
-                .outline
-                .on_for_type(note_type.flatten().as_deref());
-            if self.with(id, |n| n.saved.on) != Some(on) {
-                self.turn(id, on);
-                return;
-            }
-        }
         match self.live.transcript(&self.capture.shared_store(), id) {
             Ok(live) => {
                 self.with(id, |n| n.take(&live, now));
@@ -785,21 +806,15 @@ impl OutlineManager {
     }
 
     fn stop(&self, id: &str, now: Instant) {
-        // A running update used the start of the waiting text. The rest goes
-        // after it.
+        // The new speech goes after the text that a running update uses.
         if self.with(id, |n| n.saved.on) == Some(true) {
-            match self.live.transcript(&self.capture.shared_store(), id) {
-                Ok(live) => {
-                    self.with(id, |n| n.take(&live, now));
-                }
-                Err(e) => log::warn!("could not read the last speech of {id} for its outline: {e}"),
-            }
+            self.read(id, now);
         }
         let available = self.available(id);
         self.with(id, |n| {
             n.stop();
             if !available {
-                n.saved.waiting.clear();
+                n.give_up();
             }
         });
         self.store_state(id);
@@ -855,13 +870,7 @@ impl OutlineManager {
                 earlier,
                 speech,
             };
-            let result = manager
-                .request(&id, minutes, job)
-                .await
-                .map(|done| match done {
-                    Done::Updated(updated) => updated,
-                    Done::Tidied(..) => unreachable!("an update gives an update"),
-                });
+            let result = manager.request(&id, minutes, job).await;
             match &result {
                 Ok(updated) => log::info!(
                     "updated the outline of {id}: {} characters of speech, {} input and {} output tokens",
@@ -885,13 +894,7 @@ impl OutlineManager {
         };
         let (manager, id) = (Arc::clone(self), id.to_string());
         tauri::async_runtime::spawn(async move {
-            let result = manager
-                .request(&id, minutes, Job::Tidy { outline })
-                .await
-                .map(|done| match done {
-                    Done::Tidied(outline) => outline,
-                    Done::Updated(updated) => updated.outline,
-                });
+            let result = manager.request(&id, minutes, Job::Tidy { outline }).await;
             if result.is_ok() {
                 log::info!("tidied the outline of {id}");
             }
@@ -916,7 +919,12 @@ impl OutlineManager {
 
     /// Send one request with the endpoint, the prompt and the details of
     /// the note now.
-    async fn request(self: &Arc<Self>, id: &str, minutes: u32, job: Job) -> Result<Done, Failure> {
+    async fn request(
+        self: &Arc<Self>,
+        id: &str,
+        minutes: u32,
+        job: Job,
+    ) -> Result<Updated, Failure> {
         let (manager, note) = (Arc::clone(self), id.to_string());
         // The key store and the job store can wait.
         let (endpoint, details) = tauri::async_runtime::spawn_blocking(move || {
@@ -954,14 +962,8 @@ impl OutlineManager {
                 outline,
                 earlier,
                 speech,
-            } => updater
-                .update(outline, earlier, speech, request)
-                .await
-                .map(Done::Updated),
-            Job::Tidy { outline } => updater
-                .tidy(outline, request)
-                .await
-                .map(|(outline, _)| Done::Tidied(outline)),
+            } => updater.update(outline, earlier, speech, request).await,
+            Job::Tidy { outline } => updater.tidy(outline, request).await,
         };
         done.map_err(|e| match e {
             UpdateError::Request(e) => failure(e),
@@ -1018,15 +1020,25 @@ impl OutlineManager {
             self.forget(id);
             return;
         }
-        // A note whose outline never had a topic gets no file.
-        if empty && current.is_none() {
-            self.forget(id);
-            return;
-        }
-        match pipeline::outline::write(&home, &file) {
-            Ok(_) => {
-                self.forget(id);
-                self.emit(id);
+        // A note whose outline has no topic gets no file.
+        let written = if empty && current.is_none() {
+            Ok(None)
+        } else {
+            pipeline::outline::write(&home, &file).map(Some)
+        };
+        match written {
+            Ok(fingerprint) => {
+                let complete = self.with(id, |n| {
+                    n.saved.file = fingerprint;
+                    n.saved.unwritten = false;
+                    n.complete()
+                });
+                if complete == Some(true) {
+                    self.forget(id);
+                    self.emit(id);
+                } else {
+                    self.store_state(id);
+                }
             }
             Err(e) => {
                 log::warn!("could not write the outline of {id}: {e}");
@@ -1055,17 +1067,9 @@ impl OutlineManager {
         self.view(id)
     }
 
+    /// The position in the live transcript does not move while the outline is
+    /// off, so the next read gets all speech since then (R13).
     fn turn(&self, id: &str, on: bool) {
-        let store = self.capture.shared_store();
-        // The speech since the outline was off goes in first (R13).
-        let backlog = on.then(|| {
-            let covers = self.with(id, |n| n.saved.covers_ms).unwrap_or(0);
-            let live = self.live.transcript(&store, id).ok();
-            let cursor = live
-                .as_ref()
-                .map_or_else(Cursor::default, |l| new_speech(l, Cursor::default(), 0).1);
-            (self.backlog(id, covers, live.as_ref()), cursor)
-        });
         self.with(id, |n| {
             if n.saved.on == on {
                 return;
@@ -1076,10 +1080,6 @@ impl OutlineManager {
             n.wait_until = None;
             // The first update after "on" does not wait for the minute.
             n.updated_at = None;
-            if let Some((waiting, cursor)) = backlog {
-                n.saved.waiting = waiting;
-                n.saved.cursor = Some(cursor);
-            }
         });
         self.store_state(id);
         self.emit(id);
@@ -1150,9 +1150,7 @@ fn minutes(heard_ms: u64) -> u32 {
 /// not a failure of the update.
 fn failure(error: SummarizeError) -> Failure {
     match error {
-        SummarizeError::Transport(_) | SummarizeError::Deadline(_) => {
-            Failure::Offline(error.to_string())
-        }
+        SummarizeError::Transport(_) => Failure::Offline(error.to_string()),
         other => Failure::Failed(other.to_string()),
     }
 }
@@ -1350,6 +1348,49 @@ mod tests {
     }
 
     #[test]
+    fn a_provider_that_cannot_be_reached_shows_an_error_while_the_note_records() {
+        let start = Instant::now();
+        let mut note = on();
+        note.saved.waiting = "word ".repeat(100);
+        for i in 0..3 {
+            let at = after(start, i * 60);
+            assert!(note.due(at));
+            note.finish_update(Err(Failure::Offline("offline".into())), at);
+        }
+        assert_eq!(note.failures, SHOWN_FAILURES);
+        assert_eq!(note.error.as_deref(), Some("offline"));
+    }
+
+    #[test]
+    fn a_stop_that_clears_the_speech_of_a_running_update_is_safe() {
+        let start = Instant::now();
+        let mut note = on();
+        note.saved.waiting = "word ".repeat(100);
+        note.stop();
+        note.give_up();
+        assert!(note.saved.end_missing);
+        note.finish_update(ok(500), start);
+        assert_eq!(note.saved.outline.topics.len(), 1);
+    }
+
+    #[test]
+    fn the_saved_transcript_gives_the_turns_that_the_outline_does_not_have() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::write(
+            home.path().join(pipeline::join::TRANSCRIPT_FILE),
+            "# Transcript\n\n- [00:00:05] Speaker 1: Old.\n- [00:01:00] Speaker 1: New.\n- [00:02:00] Speaker 1: Live.\n",
+        )
+        .unwrap();
+        let (text, end) = transcript_text(home.path(), 6_000, Some(120_000));
+        assert!(text.contains("New.") && !text.contains("Old.") && !text.contains("Live."));
+        assert_eq!(end, 60_001);
+        assert_eq!(
+            transcript_text(home.path(), 120_001, None),
+            (String::new(), 0)
+        );
+    }
+
+    #[test]
     fn a_backlog_runs_its_steps_with_no_wait() {
         let start = Instant::now();
         let mut note = on();
@@ -1376,6 +1417,11 @@ mod tests {
         let tidied = Outline::default()
             .replace(r#"{"topics": [{"title": "All", "bullets": [{"text": "Go."}]}]}"#)
             .unwrap();
+        let tidied = Updated {
+            outline: tidied,
+            used: 0,
+            completion: completion(),
+        };
         note.finish_tidy(Ok(tidied), start);
         assert_eq!(
             (note.tidies, note.saved.outline.topics[0].title.as_str()),
@@ -1412,6 +1458,9 @@ mod tests {
         assert!(!note.due(start));
         note.stop();
         assert!(note.due(start));
+        // The file gets the outline at Stop, and again after the last update.
+        assert!(note.writes(start) && !note.complete());
+        note.saved.unwritten = false;
         assert!(!note.writes(start));
         note.finish_update(failed(), start);
         assert!(!note.due(after(start, 19)));
@@ -1422,7 +1471,7 @@ mod tests {
         assert!(!note.saved.end_missing);
         note.finish_update(failed(), after(start, 260));
         assert!(note.saved.end_missing && note.file().end_missing);
-        assert!(note.writes(after(start, 260)));
+        assert!(note.writes(after(start, 260)) && note.complete());
     }
 
     #[test]

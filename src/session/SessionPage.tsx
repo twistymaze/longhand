@@ -849,7 +849,7 @@ export function SessionPage({
         <>
           <Outline noteId={id} topics={outline.topics} />
           {outline.end_missing && (
-            <p className="mt-4 text-label-secondary">The end of the recording is not in the outline. The AI provider did not reply.</p>
+            <p className="mt-4 text-label-secondary">The end of the recording is not in the outline, because the last update failed.</p>
           )}
         </>
       );

@@ -290,15 +290,23 @@ impl Outline {
         }
     }
 
-    /// The whole outline in `reply`, from a tidy-up. The items get new ids.
-    /// The current bullet is the one with the mark, else the bullet with the
-    /// text of the current bullet before.
+    /// The whole outline in `reply`, from a tidy-up. A bullet with the same
+    /// text keeps its id, and each other item gets a new one. The current
+    /// bullet is the one with the mark, else the bullet with the text of the
+    /// current bullet before.
     pub fn replace(&self, reply: &str) -> Result<Self, ReplyError> {
         let before = self
             .current
             .and_then(|id| self.bullet_at(id))
             .map(|(t, b)| self.topics[t].bullets[b].text.clone());
-        let mut next = Self::default();
+        let mut old: Vec<_> = self.topics.iter().flat_map(|t| &t.bullets).collect();
+        // No new item takes the id of an old one: the surface keeps the
+        // choices of the reader by id.
+        let mut next = Self {
+            last_id: self.last_id,
+            ..Self::default()
+        };
+        let mut marked = None;
         for change in reply_of(reply)?.topics {
             let Some(title) = one_line(change.title.as_deref()) else {
                 continue;
@@ -313,8 +321,14 @@ impl Outline {
                 let Some(text) = one_line(bullet.text.as_deref()) else {
                     continue;
                 };
-                let id = next.new_id();
-                if bullet.current == Some(true) || before.as_ref() == Some(&text) {
+                let id = match old.iter().position(|b| b.text == text) {
+                    Some(at) => old.swap_remove(at).id,
+                    None => next.new_id(),
+                };
+                if bullet.current == Some(true) {
+                    marked = Some(id);
+                }
+                if before.as_ref() == Some(&text) {
                     next.current = Some(id);
                 }
                 let detail = bullet.detail.as_deref().map(paragraphs).unwrap_or_default();
@@ -327,6 +341,7 @@ impl Outline {
         if next.topics.is_empty() {
             return Err(ReplyError::Empty);
         }
+        next.current = marked.or(next.current);
         Ok(next)
     }
 
@@ -559,7 +574,7 @@ pub struct Request<'a> {
     pub minutes: u32,
 }
 
-/// One successful update.
+/// One successful update or tidy-up.
 #[derive(Debug)]
 pub struct Updated {
     pub outline: Outline,
@@ -701,7 +716,7 @@ impl Updater {
         &self,
         outline: &Outline,
         request: Request<'_>,
-    ) -> Result<(Outline, Completion), UpdateError> {
+    ) -> Result<Updated, UpdateError> {
         let messages = prompts::outline_tidy(
             &outline.for_request(),
             request.minutes,
@@ -711,8 +726,14 @@ impl Updater {
         if self.room(&messages) == 0 {
             return Err(UpdateError::TooSmall);
         }
-        self.send(request.note_id, &messages, |reply| outline.replace(reply))
-            .await
+        let (outline, completion) = self
+            .send(request.note_id, &messages, |reply| outline.replace(reply))
+            .await?;
+        Ok(Updated {
+            outline,
+            used: 0,
+            completion,
+        })
     }
 }
 
@@ -859,6 +880,12 @@ mod tests {
         assert_eq!(after.topics.len(), 1);
         assert_eq!(after.topics[0].bullets.len(), 2);
         assert_eq!(after.current, Some(after.topics[0].bullets[1].id));
+        // The same text keeps its id, and the new topic has an id of its own.
+        assert_eq!(
+            after.topics[0].bullets[0].id,
+            before.topics[0].bullets[0].id
+        );
+        assert!(after.topics[0].id > before.last_id);
         assert_eq!(before.replace(r#"{"topics": []}"#), Err(ReplyError::Empty));
     }
 
