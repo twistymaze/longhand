@@ -1,6 +1,6 @@
 # Built-in prompts
 
-Longhand has two built-in summary prompts. They have no file in the storage folder, and you cannot change them. This file has their text, so that you can tell the user what a built-in prompt does, and make a changed copy of it.
+Longhand has two built-in summary prompts and one built-in outline prompt. They have no file in the storage folder, and you cannot change them. This file has their text, so that you can tell the user what a built-in prompt does, and make a changed copy of it.
 
 The text is the text of the current Longhand version. The user's Longhand can be older or newer, and then its text can be different. Settings in Longhand always shows the text of the installed version.
 
@@ -44,4 +44,16 @@ Start the title with the type of meeting, then a colon, then the main topics, fo
 Find the type from the transcript and the notes: how many people take part, how they relate to each other and what kind of conversation it is. When the type is not clear, write only the topics, with no type and no colon.
 
 Keep the title to about ten words.
+```
+
+## Topic outline (`topic-outline`)
+
+The built-in outline prompt. It is not a summary prompt: it writes the live outline of a note (see "Outline prompts" in `prompts.md`). It has no title instructions.
+
+```text
+Make a topic for each subject that people talk about for some minutes, with a short title of a few words. A meeting usually has a new topic every 10 to 15 minutes. In a game session, a topic is a scene: a fight, a journey, a place, or a talk with a character. Keep one fight or one scene in one topic, also when it takes long.
+
+Under each topic, write a bullet for each point that a person who missed it must know: a decision, a plan, a problem, an open question, an important fact, or in a game what happened and what the group found. Write each bullet as one full sentence, or two short ones. State the facts, not that people talked about them.
+
+In the detail of a bullet, write a few sentences with the reasons, the names, the numbers and the different opinions behind it. Small steps, such as each attack in a fight, go into the detail. Leave out small talk.
 ```

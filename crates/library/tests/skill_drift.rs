@@ -36,7 +36,7 @@ use shared_settings::file::{
 use shared_settings::prompts::{
     PromptKind, prompts_folder, render_prompt_file, render_prompt_file_with_title, scan_prompts,
 };
-use summarize::prompts::{Prompt, built_ins};
+use summarize::prompts::{Prompt, built_ins, topic_outline};
 
 fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -215,6 +215,9 @@ fn field_of(value: &SharedValue) -> &'static str {
         SharedValue::NoteTypes(_) => "note_types",
         SharedValue::DefaultNoteType(_) => "default_note_type",
         SharedValue::NoteTypePrompts(_) => "note_type_prompts",
+        SharedValue::ActiveOutlinePrompt(_) => "active_outline_prompt",
+        SharedValue::NoteTypeOutlinePrompts(_) => "note_type_outline_prompts",
+        SharedValue::NoteTypeOutlines(_) => "note_type_outlines",
         SharedValue::ShowRecordingWidget(_) => "show_recording_widget",
         SharedValue::NewNoteRecords(_) => "new_note_records",
         SharedValue::SilenceCheckMinutes(_) => "silence_check_minutes",
@@ -245,6 +248,12 @@ fn every_setting() -> Vec<SharedValue> {
             "Meetings".to_string(),
             "play-by-play".to_string(),
         )])),
+        SharedValue::ActiveOutlinePrompt("topic-outline".to_string()),
+        SharedValue::NoteTypeOutlinePrompts(BTreeMap::from([(
+            "Meetings".to_string(),
+            "topic-outline".to_string(),
+        )])),
+        SharedValue::NoteTypeOutlines(BTreeMap::from([("Meetings".to_string(), true)])),
         SharedValue::ShowRecordingWidget(true),
         SharedValue::NewNoteRecords(true),
         SharedValue::SilenceCheckMinutes(CheckTime::After(45)),
@@ -300,6 +309,9 @@ fn every_setting_writes_a_known_value_for_each_shared_setting() {
         note_types,
         default_note_type,
         note_type_prompts,
+        active_outline_prompt,
+        note_type_outline_prompts,
+        note_type_outlines,
         show_recording_widget,
         new_note_records,
         silence_check_minutes,
@@ -338,6 +350,17 @@ fn every_setting_writes_a_known_value_for_each_shared_setting() {
     assert_known(&mut checked, "note_types", &note_types);
     assert_known(&mut checked, "default_note_type", &default_note_type);
     assert_known(&mut checked, "note_type_prompts", &note_type_prompts);
+    assert_known(
+        &mut checked,
+        "active_outline_prompt",
+        &active_outline_prompt,
+    );
+    assert_known(
+        &mut checked,
+        "note_type_outline_prompts",
+        &note_type_outline_prompts,
+    );
+    assert_known(&mut checked, "note_type_outlines", &note_type_outlines);
     assert_known(
         &mut checked,
         "show_recording_widget",
@@ -724,7 +747,7 @@ fn prompt_file_body(prompt: &Prompt) -> String {
 #[test]
 fn the_skill_has_the_text_of_each_built_in_prompt() {
     let reference = built_in_reference();
-    for prompt in built_ins() {
+    for prompt in built_ins().into_iter().chain([topic_outline()]) {
         let block = reference_block(&reference, &prompt.id).unwrap_or_else(|| {
             panic!(
                 "references/built-in-prompts.md has no block for the built-in prompt `{}`",
