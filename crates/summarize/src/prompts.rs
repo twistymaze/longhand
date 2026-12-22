@@ -1298,6 +1298,8 @@ an item, leave out its id.
 - When the new speech is about a topic or a bullet that exists, change that item. Add a \
 bullet only for a new point, and a topic only for a new subject. Keep the outline short \
 enough to read at a glance.
+- When two bullets of one topic say the same thing, and the new speech is about them, \
+combine them: change the one that stays, with \"combine\": [the ids of the others].
 - Do not repeat an item that does not change.
 - Set \"current\" to true on the one bullet that the end of the new speech is about. Give \
 that bullet also when nothing else in it changes.

@@ -67,6 +67,9 @@ pub struct Bullet {
     pub text: String,
     /// Paragraphs with an empty line between them. Empty for no detail.
     pub detail: String,
+    /// The bullets that were combined into this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub combined: Vec<u32>,
 }
 
 /// Why a reply was not applied. The outline does not change.
@@ -99,6 +102,9 @@ struct BulletChange {
     text: Option<String>,
     detail: Option<String>,
     current: Option<bool>,
+    /// Bullets of the same topic that say the same thing.
+    #[serde(default)]
+    combine: Vec<u32>,
 }
 
 /// `text` on one line, with single spaces.
@@ -217,6 +223,7 @@ impl Outline {
             .map(one_line)
             .filter(|t| !t.is_empty());
         let detail = change.detail.as_deref().map(paragraphs);
+        let removed = self.remove_combined(topic, &change)?;
         let id = match change.id {
             Some(id) => {
                 let bullet = self.topics[topic]
@@ -227,14 +234,14 @@ impl Outline {
                 if let Some(text) = text {
                     bullet.text = text;
                 }
-                match detail {
+                match &detail {
                     Some(detail) if detail.is_empty() => {}
                     Some(detail) if shown.contains(&id) || bullet.detail.is_empty() => {
-                        bullet.detail = detail;
+                        bullet.detail.clone_from(detail);
                     }
                     Some(detail) => {
                         bullet.detail.push_str("\n\n");
-                        bullet.detail.push_str(&detail);
+                        bullet.detail.push_str(detail);
                     }
                     None => {}
                 }
@@ -246,17 +253,54 @@ impl Outline {
                 self.topics[topic].bullets.push(Bullet {
                     id,
                     text,
-                    detail: detail.unwrap_or_default(),
+                    detail: detail.clone().unwrap_or_default(),
+                    combined: Vec::new(),
                 });
                 id
             }
         };
+        let was_current = removed.iter().any(|b| self.current == Some(b.id));
+        if let Some(bullet) = self.topics[topic].bullets.iter_mut().find(|b| b.id == id) {
+            for old in removed {
+                // A new detail replaces what the model saw. A detail that it
+                // did not see stays.
+                let replaced =
+                    shown.contains(&old.id) && detail.as_ref().is_some_and(|d| !d.is_empty());
+                if !replaced && !old.detail.is_empty() {
+                    if !bullet.detail.is_empty() {
+                        bullet.detail.push_str("\n\n");
+                    }
+                    bullet.detail.push_str(&old.detail);
+                }
+                bullet.combined.push(old.id);
+                bullet.combined.extend(old.combined);
+            }
+        }
         self.recent.retain(|r| *r != id);
         self.recent.push(id);
-        if change.current == Some(true) {
+        if change.current == Some(true) || was_current {
             self.current = Some(id);
         }
         Ok(())
+    }
+
+    /// Take out the bullets that `change` combines into its bullet.
+    fn remove_combined(
+        &mut self,
+        topic: usize,
+        change: &BulletChange,
+    ) -> Result<Vec<Bullet>, ReplyError> {
+        let bullets = &mut self.topics[topic].bullets;
+        let mut removed = Vec::new();
+        for id in change.combine.iter().filter(|id| change.id != Some(**id)) {
+            let at = bullets
+                .iter()
+                .position(|b| b.id == *id)
+                .ok_or(ReplyError::UnknownId(*id))?;
+            removed.push(bullets.remove(at));
+        }
+        self.recent.retain(|r| !change.combine.contains(r));
+        Ok(removed)
     }
 
     /// The outline as Markdown (KTD7): a heading for each topic, a list item
@@ -321,6 +365,7 @@ impl Outline {
                         id,
                         text,
                         detail: String::new(),
+                        combined: Vec::new(),
                     });
                     outline.last_id = id;
                 }
@@ -571,6 +616,37 @@ mod tests {
         assert_eq!(
             outline.merge(change).unwrap().topics[0].bullets[0].detail,
             "The budget covers one.\n\nFinance agrees."
+        );
+    }
+
+    #[test]
+    fn bullets_of_a_topic_combine_and_keep_the_detail_that_the_model_did_not_see() {
+        let before = outline(&[
+            HIRING,
+            r#"{"topics": [{"id": 1, "bullets": [
+                {"text": "Two hires.", "detail": "Dana said so.", "current": true}]}]}"#,
+        ]);
+        let after = before
+            .merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "text": "Two hires by March.", "combine": [3]}]}]}"#)
+            .unwrap();
+        let bullets = &after.topics[0].bullets;
+        assert_eq!(bullets.len(), 1);
+        assert_eq!(bullets[0].text, "Two hires by March.");
+        assert_eq!(bullets[0].detail, "The budget covers one.\n\nDana said so.");
+        assert_eq!(bullets[0].combined, [3]);
+        assert_eq!(after.current, Some(2));
+
+        // A new detail stands for both details that the model saw.
+        let after = before
+            .merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "detail": "Both.", "combine": [3]}]}]}"#)
+            .unwrap();
+        assert_eq!(after.topics[0].bullets[0].detail, "Both.");
+
+        // A bullet of another topic is not in reach.
+        assert_eq!(
+            outline(&[HIRING, RELEASE])
+                .merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "combine": [4]}]}]}"#),
+            Err(ReplyError::UnknownId(4))
         );
     }
 
