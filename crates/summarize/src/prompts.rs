@@ -1300,9 +1300,10 @@ you add or change:
 
 - To change an item, give its id from the outline and only the fields that change. To add \
 an item, leave out its id. A bullet is always in the bullets list of a topic.
-- The outline must stay short enough to read at a glance. First look for a bullet that \
-the new speech is about, and change it. Add a bullet only for a new point. Add a topic \
-only when people talk about another subject.
+- The outline must stay short enough to read at a glance, at the size that the message \
+gives. First look for a bullet that the new speech is about, and change it: add to its \
+detail, or make its text more general. Add a bullet only for a new point that is as \
+important as the other bullets. Add a topic only when people talk about another subject.
 - A bullet has one point, in at most 30 words. \"detail\" is the whole new detail of the \
 bullet: at most 5 sentences. When it gets longer, keep what matters most.
 - Set \"current\" to true on the one bullet that the end of the new speech is about. Give \
@@ -1320,12 +1321,12 @@ conversation so far. Reply with one JSON object and nothing else: the whole outl
 {\"topics\": [{\"title\": \"...\", \"bullets\": [{\"text\": \"...\", \"detail\": \
 \"...\", \"current\": true}]}]}
 
-- Combine topics that are one subject, and split a topic that holds several subjects. \
-Topics stay in the order in which the conversation reached them.
-- Combine bullets that say the same thing. Move a small point into the detail of the \
-bullet that it belongs to.
-- Do not leave out a fact: each fact of the outline stays in a title, a bullet or a \
-detail. Do not add facts.
+- Give the outline the size that the message gives. Combine topics that are one \
+subject, and split a topic that holds several subjects. Topics stay in the order in \
+which the conversation reached them.
+- Keep the most important points as bullets. Combine bullets that say the same thing, and \
+move each smaller point into the detail of the bullet that it belongs to.
+- Keep the facts: a fact that leaves a bullet goes into a detail. Do not add facts.
 - A bullet has one point, in at most 30 words. A detail has at most 5 sentences.
 - Set \"current\" to true on the bullet that has the current mark in the outline, or on \
 the bullet that holds its point.
@@ -1333,9 +1334,16 @@ the bullet that holds its point.
 
 These rules apply even when the instructions above say otherwise.";
 
-/// How long the note has recorded, for the scale of the topics.
+/// How long the note has recorded, and the size of an outline for that
+/// time, so that the model knows the scale of a topic.
 fn recorded(minutes: u32) -> String {
-    format!("The recording has run for {minutes} minutes.")
+    let topics = minutes.div_ceil(15).max(1);
+    let bullets = (topics * 4).max(5);
+    format!(
+        "The recording has run for {minutes} minutes. An outline of that length has about \
+         {topics} topics and at most {bullets} bullets, unless the instructions above ask for \
+         another scale."
+    )
 }
 
 /// The messages of one outline update (KTD1 to KTD3 of the live outline
@@ -1361,12 +1369,14 @@ pub fn outline_update<'a>(
     } else {
         block(Tag::Earlier, "", earlier.lines().map(str::to_string))
     };
+    // The parts that change least come first, so that a provider can
+    // cache the start of the request.
     let content = format!(
-        "{}{}\n{}{}{}",
+        "{}{}{}{}\n{}",
         background.details_block(),
-        recorded(minutes),
         block(Tag::Outline, "", [outline.to_string()]),
         earlier,
+        recorded(minutes),
         block(Tag::Transcript, "", speech.lines().map(str::to_string)),
     );
     vec![
