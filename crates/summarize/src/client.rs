@@ -1450,6 +1450,11 @@ pub fn crosses_network_unencrypted(address: &str) -> bool {
     Url::parse(address.trim()).is_ok_and(|url| crosses(&url))
 }
 
+/// Whether `address` is a server on this computer: a loopback host.
+pub fn on_this_computer(address: &str) -> bool {
+    Url::parse(address.trim()).is_ok_and(|url| is_loopback(&url))
+}
+
 fn crosses(url: &Url) -> bool {
     url.scheme() == "http" && !is_loopback(url)
 }

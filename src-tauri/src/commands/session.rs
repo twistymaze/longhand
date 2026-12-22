@@ -504,7 +504,7 @@ fn file_names(paths: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-#[derive(Serialize, Type, Debug, PartialEq)]
+#[derive(Serialize, Type, Debug, Clone, PartialEq, Eq)]
 pub struct EndpointView {
     /// The active provider (R22).
     pub provider: summarize::Provider,
@@ -519,7 +519,7 @@ pub struct EndpointView {
 impl EndpointView {
     /// The view of the active provider in `s`. `None` when no provider with
     /// an address and a model is active (R11).
-    fn of(s: &settings::Settings) -> Option<Self> {
+    pub(crate) fn of(s: &settings::Settings) -> Option<Self> {
         let provider = s.active_provider.filter(|_| s.provider_configured())?;
         let address = s.provider_address(provider);
         Some(Self {

@@ -282,12 +282,6 @@ impl LiveManager {
         self.workers.get().is_some_and(Workers::busy)
     }
 
-    /// The live transcript cannot keep up with the recording.
-    pub fn behind(&self) -> bool {
-        let now = self.now.lock().unwrap_or_else(|e| e.into_inner());
-        now.as_ref().is_some_and(|n| n.state == LiveState::Behind)
-    }
-
     /// Before the process exits, and before the runner frees the engine:
     /// stop every worker and release the engine slot.
     pub fn shutdown(&self) {
