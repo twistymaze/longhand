@@ -14,7 +14,7 @@
 
 use std::path::Path;
 
-use library::scan::{READ_TIMEOUT, Read, read_timed};
+use library::scan::{Read, read_outline_source};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use session_save::home_write;
@@ -588,7 +588,7 @@ pub fn read(home: &Path) -> Result<Option<OutlineFile>, String> {
 
 /// [`read`], with the fingerprint of the bytes that it read.
 pub fn read_with_fingerprint(home: &Path) -> Result<Option<(OutlineFile, String)>, String> {
-    match read_timed(home.join(OUTLINE_FILE), READ_TIMEOUT) {
+    match read_outline_source(home, OUTLINE_FILE) {
         Read::Bytes(bytes) => Ok(Some((
             OutlineFile::parse(&String::from_utf8_lossy(&bytes)),
             session_core::folder::fingerprint(&bytes),
@@ -602,7 +602,7 @@ pub fn read_with_fingerprint(home: &Path) -> Result<Option<(OutlineFile, String)
 /// none. A write compares it with the fingerprint of its own last write, so
 /// that it does not replace a file that another computer wrote.
 pub fn fingerprint(home: &Path) -> Result<Option<String>, String> {
-    match read_timed(home.join(OUTLINE_FILE), READ_TIMEOUT) {
+    match read_outline_source(home, OUTLINE_FILE) {
         Read::Bytes(bytes) => Ok(Some(session_core::folder::fingerprint(&bytes))),
         Read::Missing => Ok(None),
         Read::Failed(why) => Err(why.to_string()),
@@ -1082,6 +1082,20 @@ mod tests {
         assert_eq!(step_end("one two three", 100), 13);
         assert_eq!(&"one two three"[..step_end("one two three", 9)], "one two ");
         assert_eq!(step_end("ééé", 3), 2);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn linked_outline_files_are_not_provider_input() {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().join("note");
+        std::fs::create_dir(&home).unwrap();
+        let other = dir.path().join("other.md");
+        std::os::unix::fs::symlink(&other, home.join(OUTLINE_FILE)).unwrap();
+        assert!(read(&home).is_err());
+        std::fs::write(other, "## Other\n- Unrelated").unwrap();
+        assert!(read_with_fingerprint(&home).is_err());
+        assert!(fingerprint(&home).is_err());
     }
 
     #[test]

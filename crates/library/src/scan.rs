@@ -91,6 +91,20 @@ pub fn storage_place(home: &Path) -> Option<Place> {
 
 pub use session_core::note_folder::{READ_TIMEOUT, Read, read_timed};
 
+/// Read a note file for the outline provider. A synced link must not supply
+/// text from outside the note. A dangling link is not a missing preference.
+pub fn read_outline_source(home: &Path, name: &'static str) -> Read {
+    let home = home.to_owned();
+    session_core::note_folder::read_timed_with(READ_TIMEOUT, move || {
+        let path = home.join(name);
+        if !std::fs::symlink_metadata(&path)?.is_file() {
+            return Err(std::io::Error::other("expected a regular note file"));
+        }
+        let checked = shared_settings::inside::inside_file(&home, &path)?;
+        shared_settings::inside::read_checked(&home, &checked)
+    })
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScanOptions {
     pub read_timeout: Duration,

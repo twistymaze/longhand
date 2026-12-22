@@ -266,9 +266,9 @@ fn transcript_text(
     to_ms: Option<u64>,
     cut: bool,
 ) -> Result<(String, u64), String> {
-    use library::scan::{READ_TIMEOUT, Read, read_timed};
+    use library::scan::{Read, read_outline_source};
     use summarize::chunk::Line;
-    let bytes = match read_timed(home.join(pipeline::join::TRANSCRIPT_FILE), READ_TIMEOUT) {
+    let bytes = match read_outline_source(home, pipeline::join::TRANSCRIPT_FILE) {
         Read::Bytes(bytes) => bytes,
         Read::Missing => return Ok((String::new(), 0)),
         Read::Failed(why) => return Err(why.to_string()),
