@@ -1276,6 +1276,10 @@ impl Inner {
             .or_else(|| self.paused.clone())
     }
 
+    fn paused_for(&self, id: &str) -> bool {
+        self.paused.as_deref() == Some(id)
+    }
+
     /// The part of the status that [`CaptureManager::status`] reads under
     /// the inner lock.
     fn snapshot(&self) -> StatusSnapshot {
@@ -2354,6 +2358,10 @@ impl CaptureManager {
     /// The note that records or is paused.
     pub fn open_id(&self) -> Option<String> {
         self.inner().open_id()
+    }
+
+    pub fn paused_for(&self, id: &str) -> bool {
+        self.inner().paused_for(id)
     }
 
     /// Claim a restart for an update (KD6). The claim fails while a note
@@ -6875,6 +6883,9 @@ mod tests {
     fn a_paused_note_is_an_open_note() {
         assert!(recording_inner("s").note_open());
         assert!(paused_inner("s").note_open());
+        assert!(paused_inner("s").paused_for("s"));
+        assert!(!paused_inner("s").paused_for("other"));
+        assert!(!recording_inner("s").paused_for("s"));
         let restarting = Inner {
             recovering: Some(Pending::new("s")),
             ..Inner::default()

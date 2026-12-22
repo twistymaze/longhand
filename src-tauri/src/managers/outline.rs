@@ -1101,6 +1101,9 @@ impl OutlineManager {
     /// computer shares the machine with the summary, so an update waits for
     /// it (KTD6).
     fn may_send(&self, id: &str) -> bool {
+        if self.capture.paused_for(id) {
+            return false;
+        }
         let settings = settings::get_settings(&self.app);
         let local = settings.active_provider.is_some_and(|provider| {
             provider.is_local()
