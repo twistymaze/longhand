@@ -11,13 +11,13 @@
 use session_core::note_folder::SESSION_FILE;
 use session_core::note_record::NOTE_RECORD_FILE;
 
-/// The documents of a note folder: the four `.md` files and
-/// `longhand.json`.
-pub const DOCUMENTS: [&str; 5] = [
+/// The documents of a note folder: the `.md` files and `longhand.json`.
+pub const DOCUMENTS: [&str; 6] = [
     SESSION_FILE,
     "transcript.md",
     "summary.md",
     "notes.md",
+    "outline.md",
     NOTE_RECORD_FILE,
 ];
 
@@ -85,6 +85,7 @@ mod tests {
     #[test]
     fn document_copies() {
         assert_eq!(document_copy("summary (1).md"), Some("summary.md"));
+        assert_eq!(document_copy("outline 2.md"), Some("outline.md"));
         assert_eq!(document_copy("session-LAPTOP.md"), Some("session.md"));
         assert_eq!(document_copy("notes.md"), None);
         assert_eq!(document_copy("notes (1).txt"), None);
