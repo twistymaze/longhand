@@ -316,7 +316,7 @@ impl Outline {
                 if let Some(text) = text {
                     bullet.text = text;
                 }
-                if let Some(detail) = detail.filter(|d| !d.is_empty()) {
+                if let Some(detail) = detail {
                     bullet.detail = detail;
                 }
                 bullet.id
@@ -947,6 +947,14 @@ mod tests {
         assert_eq!(after.topics[0].bullets[1].text, "Dana asks finance.");
         assert_eq!(after.topics[1], before.topics[1]);
         assert_eq!(after.current, Some(2));
+    }
+
+    #[test]
+    fn a_correction_can_clear_the_old_detail() {
+        let before = outline(&[HIRING]);
+        let after = before.merge(r#"{"topics":[{"id":1,"bullets":[{"id":2,"text":"Hiring stopped.","detail":""}]}]}"#).unwrap();
+        assert!(!before.topics[0].bullets[0].detail.is_empty());
+        assert!(after.topics[0].bullets[0].detail.is_empty());
     }
 
     #[test]
