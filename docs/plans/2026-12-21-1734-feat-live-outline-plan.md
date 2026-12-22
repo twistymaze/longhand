@@ -48,11 +48,15 @@ The final summary does not solve this. It is too long to read during a meeting, 
 - **The outline may need a capable model.** (session-settled: user-directed — chosen over tuning for small local models: core functions work with local models, and optional functions such as the outline can need a more capable model.) The switch of each type is off by default, and Settings says that small local models may not work well. Governs R23.
 - **No times in the outline.** (session-settled: user-directed — chosen over detail entries with times: the outline is a summary, not a transcript.) Governs R4.
 - **The outline is below My Notes, with a splitter.** (session-settled: user-directed — chosen over a pane beside My Notes, a separate tab and a separate window.) Governs R10, R11.
+- **The pane is a sheet named "Live Outline".** (session-settled: user-directed — chosen over a bar with a caret, a tab with sharp corners, a flowing tab and a floating pill, after mockups of each.) The name opens and closes it, a grab bar changes its height, and a small switch turns it on or off. The Outline tab of a finished note keeps the name "Outline". Governs R10, R11.
+- **The user can ask for an update now.** (session-settled: user-directed — chosen over updates only each minute.) The bottom line of the sheet has "Update now" and the time of the last update. Governs R15.
+- **One default for all note types, on the Recording page.** (session-settled: user-directed — chosen over a switch that each type must turn on: "I don't want to have to turn it on one by one for every note type".) A type uses the default, or is always on or always off. The default is off. Governs R23, R28.
+- **The outline covers personal conversation.** (session-settled: user-directed — chosen over a rule that leaves out small talk: that rule dropped half of a real getting-to-know-you meeting.) Governs R21.
 - **The outline is saved with the note.** (session-settled: user-directed — chosen over removal when the final summary is ready.) Governs R18, R19.
 - **The final summary does not read the outline.** (session-settled: user-approved — chosen over use of the outline as more context: the outline comes from provisional text, and its mistakes could return in the summary.) Governs R20.
 - **Outline prompts work like summary prompts.** (session-settled: user-directed — chosen over one text box for each type and over one fixed prompt.) Governs R21, R22.
 - **The outline uses the summary model.** (session-settled: user-directed — chosen over an optional outline model and over a separate provider: fewer settings.) Governs R17.
-- **Settings changes only at Prompts and at Types and Tags.** (session-settled: user-directed — chosen over a reorganization of all of Settings.) Governs R25, R26, R27, R28.
+- **Settings changes only at Prompts and at Types and Tags, and with one switch at Recording.** (session-settled: user-directed — chosen over a reorganization of all of Settings.) Governs R25, R26, R27, R28.
 
 ### Requirements
 
@@ -74,7 +78,7 @@ The final summary does not solve this. It is too long to read during a meeting, 
 
 - R9. The Transcript tab stays full height and shows no outline.
 - R10. During a recording, My Notes is at the top and the outline is below it, with a horizontal splitter that the user drags.
-- R11. The user can collapse the outline to a thin bar and open it again at its previous height. Longhand uses the last splitter position for the next note.
+- R11. The user can close the sheet to a thin strip and open it again at its previous height. Longhand uses the last splitter position for the next note.
 
 **On and off**
 
@@ -84,7 +88,7 @@ The final summary does not solve this. It is too long to read during a meeting, 
 
 **Updates**
 
-- R15. An update runs about once a minute, and only when there is enough new speech. During silence or a pause, no request runs.
+- R15. An update runs about once a minute, and only when there is enough new speech. During silence or a pause, no request runs. "Update now" runs an update with no wait.
 - R16. When an update fails, the last outline stays, and the next update includes the missed speech. A message shows only when updates continue to fail.
 - R17. The outline uses the active AI provider and its summary model, and the note shows which provider receives the text. Each update sends the new speech, all topics and bullets, and only the recent detail, not the full transcript again.
 
@@ -99,7 +103,7 @@ The final summary does not solve this. It is too long to read during a meeting, 
 
 - R21. Longhand has a built-in outline prompt. The user can make, change and delete outline prompts, and can choose which one is the default.
 - R22. Each note type, General included, uses the default outline prompt or a specific one.
-- R23. Each note type has a switch that sets whether the outline is on for a note of that type. It applies when the note starts and when the user changes the type during the recording. It does not apply after the user used the control on that note. The switch is off until the user turns it on.
+- R23. A default on the Recording page sets whether the outline is on for a new note. Each note type uses the default, or is always on or always off. It applies when the note starts and when the user changes the type during the recording. It does not apply after the user used the control on that note. The default is off until the user turns it on.
 - R24. An outline prompt controls what the outline includes and how it is written. It cannot change the three levels or the update rules.
 
 **Settings**
