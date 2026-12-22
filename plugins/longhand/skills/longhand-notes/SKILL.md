@@ -1,6 +1,6 @@
 ---
 name: longhand-notes
-description: Read and change the notes and shared settings in a Longhand storage folder. Use when the current folder, or a folder that the user names, has a `.longhand/library` file, or when the user asks about their Longhand notes, transcripts, summaries, tags, note types, summary prompts or Longhand settings.
+description: Read and change the notes and shared settings in a Longhand storage folder. Use when the current folder, or a folder that the user names, has a `.longhand/library` file, or when the user asks about their Longhand notes, transcripts, summaries, outlines, tags, note types, summary or outline prompts, or Longhand settings.
 ---
 
 # Longhand notes
@@ -11,7 +11,7 @@ A storage folder has the file `.longhand/library`. Start in the root of the stor
 
 ## Rules
 
-1. **The `.md` files are the user's. Longhand's records are not.** You can edit `session.md`, `notes.md`, `transcript.md` and `summary.md` in a note folder, and `settings.json`, `background.md` and the prompt files in `.longhand/`. Never edit, move or delete `longhand.json`, `recognition.jsonl`, `transcript.removed`, the files in `audio/`, a `.longhand-in-use-*` file, `.longhand/library` or a file in `.longhand/imports/`. `references/files.md` gives the full list.
+1. **The `.md` files are the user's. Longhand's records are not.** You can edit `session.md`, `notes.md`, `transcript.md`, `summary.md` and `outline.md` in a note folder, and `settings.json`, `background.md` and the prompt files in `.longhand/`. Never edit, move or delete `longhand.json`, `recognition.jsonl`, `transcript.removed`, the files in `audio/`, a `.longhand-in-use-*` file, `.longhand/library` or a file in `.longhand/imports/`. `references/files.md` gives the full list.
 2. **A note can have no transcript.** Longhand removes the transcript of an old note when the user sets this. The note then has `transcript.removed` and no `transcript.md`. This is not an error. Do not make a new `transcript.md` for the note. Use `summary.md` and `notes.md`.
 3. **Do not edit a busy note.** A note is busy when a computer records or processes it, when its recording is not saved yet, or when a move to another type waits. `list_notes.py` shows the busy notes. A busy note can change on another computer at any time, and your edit can go.
 4. **Make a snapshot before an edit, and compare after it.** The steps are below. Do not tell the user that an edit is complete until the compare passes.
@@ -59,10 +59,10 @@ A script that prints "Stopped:" did no work. Read the reason, and correct it.
 | The layout of the storage folder and of a note folder | `references/layout.md` |
 | Which files you can edit, and which files you must not edit | `references/files.md` |
 | Find notes and answer questions about them | `references/answering.md` |
-| Edit a title, `notes.md`, `transcript.md` or `summary.md` | `references/editing.md` |
+| Edit a title, `notes.md`, `transcript.md`, `summary.md` or `outline.md` | `references/editing.md` |
 | Add, remove or change tags | `references/tags.md` |
 | Change the type of a note, or add, rename or remove a note type | `references/types.md` |
-| Make, change, rename or delete a summary prompt | `references/prompts.md` |
+| Make, change, rename or delete a summary prompt or an outline prompt | `references/prompts.md` |
 | Read the text of a built-in prompt | `references/built-in-prompts.md` |
 | Change a shared setting or the Background | `references/settings.md` |
 

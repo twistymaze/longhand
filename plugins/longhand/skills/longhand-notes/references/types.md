@@ -2,7 +2,7 @@
 
 A note has one note type. General is the built-in type: a note of General is directly in the storage folder. Each other type is a type folder in the storage folder, with the name of the type. The position of the note folder decides the type.
 
-The shared settings also have a list of the types (`note_types` in `settings.json`), in the order that Settings shows them. The effective type list is that list plus each type folder that holds a note. Also see `settings.md` for `default_note_type` and `note_type_prompts`.
+The shared settings also have a list of the types (`note_types` in `settings.json`), in the order that Settings shows them. The effective type list is that list plus each type folder that holds a note. Also see `settings.md` for `default_note_type`, `note_type_prompts`, `note_type_outline_prompts` and `note_type_outlines`.
 
 ## Type names
 
@@ -36,7 +36,7 @@ Longhand makes the type folder when the first note gets the type. You can also m
 
 1. Make sure that no note of the type is busy, and make a snapshot.
 2. Rename the type folder.
-3. In `settings.json`, change the name in `note_types`, the key in `note_type_prompts`, and `default_note_type` when it names the type.
+3. In `settings.json`, change the name in `note_types`, the key in `note_type_prompts`, `note_type_outline_prompts` and `note_type_outlines`, and `default_note_type` when it names the type.
 4. Compare.
 
 ## Remove a type

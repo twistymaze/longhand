@@ -18,6 +18,9 @@ The shared settings are the settings that every computer with the same storage f
 | `note_types` | A list of type names | The note types, in the order that Settings shows them. See `types.md`. |
 | `default_note_type` | A type name, or `null` | The type of a new note. `null` is General. |
 | `note_type_prompts` | An object: type name to prompt id | The prompt of each note type. "General" is the key for General. A type with no key uses the default prompt. |
+| `active_outline_prompt` | An outline prompt id | The default outline prompt. `topic-outline`, or the `id` of a file in `.longhand/outline-prompts/`. |
+| `note_type_outline_prompts` | An object: type name to outline prompt id | The outline prompt of each note type. "General" is the key for General. A type with no key uses the default outline prompt. |
+| `note_type_outlines` | An object: type name to `true` or `false` | Whether the live outline is on when a note of the type starts. A type with no key has it off. The outline sends the live transcript to the AI provider about once a minute: tell the user before you turn it on. |
 | `show_recording_widget` | `true` or `false` | A new note shows the recording widget. |
 | `new_note_records` | `true` or `false` | New Note and the recording shortcut start a note that records. With `false`, they start a note with no audio. |
 | `silence_check_minutes` | `"off"`, or whole minutes from 5 to 240 | When a recording has no speech for that many minutes, Longhand asks "Keep recording?" and stops the note when nobody answers. |

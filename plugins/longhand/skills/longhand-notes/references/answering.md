@@ -8,7 +8,7 @@ Reading is always safe. You do not need a snapshot to read.
 - Use the filters to find fewer notes: `--type`, `--tag`, `--since YYYY-MM-DD`, `--until YYYY-MM-DD` and `--title`.
 - `--tag "Person::Nathan"` finds the tag Person::Nathan in any case and with any spaces around `::`. `--tag "Person::"` finds each tag with the scope Person.
 - Use `--json` when you must read the output with a script.
-- To search the text of the notes, search `notes.md`, `transcript.md` and `summary.md` with your own search tools. Do not open the files in `audio/`.
+- To search the text of the notes, search `notes.md`, `transcript.md`, `summary.md` and `outline.md` with your own search tools. Do not open the files in `audio/`.
 - A note can have no `transcript.md`. When it has `transcript.removed`, Longhand removed its transcript. Use `summary.md` and `notes.md` for that note.
 
 ## Read a note
@@ -18,6 +18,7 @@ Reading is always safe. You do not need a snapshot to read.
 | What the user typed during the note | `notes.md` |
 | What the people said | `transcript.md`, or `summary.md` when the note has no transcript |
 | The main points, decisions and next steps | `summary.md` |
+| The topics in the order that people talked about them | `outline.md`, when the note has one. It comes from the live transcript, so it can have more mistakes than `summary.md`. |
 | The title and the tags | `session.md` (or the output of `list_notes.py`) |
 | The type | The folder that holds the note folder (General when there is none) |
 

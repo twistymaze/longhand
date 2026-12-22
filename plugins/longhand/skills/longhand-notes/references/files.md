@@ -26,9 +26,11 @@ Also do not touch the hidden folders that Longhand makes for a short time, such 
 | `notes.md` | In each note folder | Any edit of the text. | `editing.md` |
 | `transcript.md` | In each note folder | Any edit of the text. A note with `transcript.removed` has no `transcript.md`: do not make one. | `editing.md` |
 | `summary.md` | In each note folder | Any edit of the text. | `editing.md` |
+| `outline.md` | In each note folder | Any edit of the text. | `editing.md` |
 | `.longhand/settings.json` | In the storage folder | The values of the shared settings. | `settings.md` |
 | `.longhand/background.md` | In the storage folder | Any edit of the text, up to 4,000 characters. | `settings.md` |
 | `.longhand/prompts/*.md` | In the storage folder | New prompts, text edits, renames and deletes. | `prompts.md` |
+| `.longhand/outline-prompts/*.md` | In the storage folder | New outline prompts, text edits, renames and deletes. | `prompts.md` |
 
 You can also move a note folder to another type folder (`types.md`) and rename a note folder after a title change (`editing.md`).
 

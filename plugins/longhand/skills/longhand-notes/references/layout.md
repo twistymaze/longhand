@@ -8,6 +8,8 @@
     background.md                the Background
     prompts/
       Weekly review.md           one file for each summary prompt
+    outline-prompts/
+      Game scenes.md             one file for each outline prompt
     imports/
       <sha256>/
         <computer id>.json       the import record of one audio file
@@ -16,6 +18,7 @@
     notes.md
     transcript.md
     summary.md
+    outline.md
     longhand.json
     recognition.jsonl
     audio/
@@ -42,6 +45,7 @@
 | `notes.md` | The notes that the user typed. | The user and Longhand |
 | `transcript.md` | The transcript. A note whose transcript Longhand removed has no `transcript.md`. | Longhand, then the user |
 | `summary.md` | The summary. | Longhand, then the user |
+| `outline.md` | The live outline: the outline of topics that Longhand wrote during the recording. Only a note whose outline was on has it. A `## ` heading for each topic, a `- ` bullet below it, and the detail of a bullet as indented paragraphs. | Longhand, then the user |
 | `longhand.json` | Longhand's records: the layout number, the note id, the start time, the segments, the fingerprints, the result state, the summary data and, for an imported note, the source file. See [The layouts of `longhand.json`](#the-layouts-of-longhandjson). | Longhand only |
 | `recognition.jsonl` | The recognition data that Transcribe Again and Resume use. | Longhand only |
 | `transcript.removed` | The transcript marker: Longhand removed the transcript of the note. The note then has no `transcript.md` and no `recognition.jsonl`. | Longhand only |
@@ -79,6 +83,7 @@ A file with a larger layout number, or with a key that its layout does not have,
 | `settings.json` | The shared settings: one JSON object. See `settings.md`. |
 | `background.md` | The Background: plain text that each summary uses. See `settings.md`. |
 | `prompts/*.md` | One file for each custom summary prompt. See `prompts.md`. |
+| `outline-prompts/*.md` | One file for each custom outline prompt. See `prompts.md`. |
 | `imports/<sha256>/<computer id>.json` | The import record: one folder for each audio file that a computer imported, skipped or did not decode, and in it one file for each computer. Only Longhand writes it. |
 
 Each computer that uses the storage folder reads these files. A change in them has an effect on every computer.

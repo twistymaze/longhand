@@ -44,12 +44,14 @@ LIBRARY_MARKER = "library"
 SETTINGS_FILE = "settings.json"
 BACKGROUND_FILE = "background.md"
 PROMPTS_FOLDER = "prompts"
+OUTLINE_PROMPTS_FOLDER = "outline-prompts"
 IMPORTS_FOLDER = "imports"
 NOTE_RECORD_FILE = "longhand.json"
 SESSION_FILE = "session.md"
 NOTES_FILE = "notes.md"
 TRANSCRIPT_FILE = "transcript.md"
 SUMMARY_FILE = "summary.md"
+OUTLINE_FILE = "outline.md"
 RECOGNITION_FILE = "recognition.jsonl"
 # The marker that Longhand writes when it removes the transcript of a note.
 # The note then has no `transcript.md` and no `recognition.jsonl`.
@@ -101,6 +103,7 @@ RECORD_KEYS = {
 SETTINGS_SCHEMA_VERSION = 1
 SETTINGS_KEYS = frozenset(
     [
+        "active_outline_prompt",
         "active_summary_prompt",
         "asr_model",
         "audio_removal",
@@ -110,6 +113,8 @@ SETTINGS_KEYS = frozenset(
         "live_transcript",
         "long_silence_cut_minutes",
         "new_note_records",
+        "note_type_outline_prompts",
+        "note_type_outlines",
         "note_type_prompts",
         "note_types",
         "recognition_language",
@@ -145,11 +150,12 @@ PROTECTED_STORAGE_PATTERNS = (LONGHAND_FOLDER + "/" + LIBRARY_MARKER,)
 LONGHAND_ONLY_STORAGE_PATTERNS = (LONGHAND_FOLDER + "/" + IMPORTS_FOLDER + "/*",)
 
 # The files that an agent can edit, with the steps in the references.
-EDITABLE_NOTE_PATTERNS = (SESSION_FILE, NOTES_FILE, TRANSCRIPT_FILE, SUMMARY_FILE)
+EDITABLE_NOTE_PATTERNS = (SESSION_FILE, NOTES_FILE, TRANSCRIPT_FILE, SUMMARY_FILE, OUTLINE_FILE)
 EDITABLE_STORAGE_PATTERNS = (
     LONGHAND_FOLDER + "/" + SETTINGS_FILE,
     LONGHAND_FOLDER + "/" + BACKGROUND_FILE,
     LONGHAND_FOLDER + "/" + PROMPTS_FOLDER + "/*.md",
+    LONGHAND_FOLDER + "/" + OUTLINE_PROMPTS_FOLDER + "/*.md",
 )
 
 # ---------------------------------------------------------------- limits
@@ -185,6 +191,7 @@ SPEAKER_SOURCES = ("off", "pyannote", "nemotron")
 PROCESSING_MODES = ("during_recording", "after_stop")
 
 BUILT_IN_PROMPT_IDS = ("topic-summary", "play-by-play")
+BUILT_IN_OUTLINE_PROMPT_IDS = ("topic-outline",)
 # The namespace of the prompt ids that Longhand makes from file names.
 PROMPT_ID_NAMESPACE = uuid.UUID(int=0x6C6F6E6768615E6480726F6D70747331)
 
@@ -924,10 +931,11 @@ def parse_prompt(text):
     return parsed
 
 
-def prompt_file_names(root):
-    """The file names of the prompt files: `.md` files whose names do not
-    start with `.` or `~$`."""
-    folder = os.path.join(root, LONGHAND_FOLDER, PROMPTS_FOLDER)
+def prompt_file_names(root, kind=PROMPTS_FOLDER):
+    """The file names of the prompt files in the folder `kind`
+    (`PROMPTS_FOLDER` or `OUTLINE_PROMPTS_FOLDER`): `.md` files whose names
+    do not start with `.` or `~$`."""
+    folder = os.path.join(root, LONGHAND_FOLDER, kind)
     if not os.path.isdir(folder):
         return []
     return sorted(
@@ -940,13 +948,13 @@ def prompt_file_names(root):
     )
 
 
-def read_prompts(root):
+def read_prompts(root, kind=PROMPTS_FOLDER):
     """Each prompt file by its file name: id (the id in the file, or the
     id that Longhand makes from the file name), id_in_file, name, size,
     open, over_limit, empty and a hash of its texts."""
-    folder = os.path.join(root, LONGHAND_FOLDER, PROMPTS_FOLDER)
+    folder = os.path.join(root, LONGHAND_FOLDER, kind)
     out = {}
-    for name in prompt_file_names(root):
+    for name in prompt_file_names(root, kind):
         path = os.path.join(folder, name)
         size = os.path.getsize(path)
         info = {"size": size, "too_large": size > PROMPT_MAX_FILE_BYTES}

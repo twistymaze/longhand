@@ -33,7 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import _longhand as lh  # noqa: E402
 
-SNAPSHOT_FORMAT = 3
+SNAPSHOT_FORMAT = 4
 SNAPSHOT_FOLDER = "longhand-notes-snapshots"
 
 PASS, PROBLEM, NOT_CHECKED = 0, 1, 2
@@ -156,6 +156,7 @@ def read_state(root, at=None):
         "longhand_files": longhand_files(root),
         "settings": read_settings(root),
         "prompts": lh.read_prompts(root),
+        "outline_prompts": lh.read_prompts(root, lh.OUTLINE_PROMPTS_FOLDER),
         "background": background_state(background),
         "type_folders": lh.type_folders(root),
         "other_entries": other_entries(root),
@@ -444,8 +445,8 @@ def compare_new_note(report, note):
         )
 
 
-def valid_prompt_ids(prompts):
-    return set(lh.BUILT_IN_PROMPT_IDS) | {info["id"] for info in prompts.values()}
+def valid_prompt_ids(prompts, built_ins=lh.BUILT_IN_PROMPT_IDS):
+    return set(built_ins) | {info["id"] for info in prompts.values()}
 
 
 def effective_types(settings, after_state):
@@ -464,12 +465,16 @@ def check_setting(report, key, value, settings, after_state):
     """Problems of one changed key of settings.json."""
     where = "settings.json: %s" % key
     ids = valid_prompt_ids(after_state["prompts"])
+    outline_ids = valid_prompt_ids(after_state["outline_prompts"], lh.BUILT_IN_OUTLINE_PROMPT_IDS)
     if key in ("live_transcript", "check_updates_automatically", "show_recording_widget", "new_note_records"):
         if not isinstance(value, bool):
             report.problems.append("%s must be true or false." % where)
     elif key == "active_summary_prompt":
         if not isinstance(value, str) or value not in ids:
             report.problems.append("%s must be the id of a prompt: %r is not." % (where, value))
+    elif key == "active_outline_prompt":
+        if not isinstance(value, str) or value not in outline_ids:
+            report.problems.append("%s must be the id of an outline prompt: %r is not." % (where, value))
     elif key == "audio_removal":
         if value != "off" and not (
             is_int(value) and lh.AUDIO_REMOVAL_MIN_DAYS <= value <= lh.AUDIO_REMOVAL_MAX_DAYS
@@ -535,14 +540,25 @@ def check_setting(report, key, value, settings, after_state):
             lh.same_type_name(value, t) for t in effective_types(settings, after_state)
         ):
             report.problems.append("%s must be null (General) or a note type: %r is not." % (where, value))
-    elif key == "note_type_prompts":
+    elif key in ("note_type_prompts", "note_type_outline_prompts"):
         if not isinstance(value, dict) or not all(isinstance(v, str) for v in value.values()):
             report.problems.append("%s must be an object of type names and prompt ids." % where)
             return
         types = effective_types(settings, after_state) + [lh.GENERAL]
+        known = ids if key == "note_type_prompts" else outline_ids
         for name, prompt_id in sorted(value.items()):
-            if prompt_id not in ids:
+            if prompt_id not in known:
                 report.problems.append("%s: %r names no prompt (%r)." % (where, name, prompt_id))
+            if not any(lh.same_type_name(name, t) for t in types):
+                report.warnings.append("%s: %r is not a note type, so Longhand does not use it." % (where, name))
+
+
+    elif key == "note_type_outlines":
+        if not isinstance(value, dict) or not all(isinstance(v, bool) for v in value.values()):
+            report.problems.append("%s must be an object of type names and true or false." % where)
+            return
+        types = effective_types(settings, after_state) + [lh.GENERAL]
+        for name in sorted(value):
             if not any(lh.same_type_name(name, t) for t in types):
                 report.warnings.append("%s: %r is not a note type, so Longhand does not use it." % (where, name))
 
@@ -599,9 +615,28 @@ def compare_settings(report, before_state, after_state):
         check_setting(report, key, new[key], new, after_state)
 
 
+# The prompt kinds: the snapshot key, the folder, the built-in ids, and the
+# settings keys that name a prompt of the kind.
+PROMPT_KINDS = (
+    ("prompts", lh.PROMPTS_FOLDER, lh.BUILT_IN_PROMPT_IDS, "active_summary_prompt", "note_type_prompts"),
+    (
+        "outline_prompts",
+        lh.OUTLINE_PROMPTS_FOLDER,
+        lh.BUILT_IN_OUTLINE_PROMPT_IDS,
+        "active_outline_prompt",
+        "note_type_outline_prompts",
+    ),
+)
+
+
 def compare_prompts(report, before_state, after_state):
-    before, after = before_state["prompts"], after_state["prompts"]
-    folder = lh.LONGHAND_FOLDER + "/" + lh.PROMPTS_FOLDER + "/"
+    for kind in PROMPT_KINDS:
+        compare_prompt_kind(report, before_state, after_state, *kind)
+
+
+def compare_prompt_kind(report, before_state, after_state, key, kind, built_ins, active, by_type):
+    before, after = before_state[key], after_state[key]
+    folder = lh.LONGHAND_FOLDER + "/" + kind + "/"
     settings = after_state["settings"]["value"] or {}
     for name in sorted(after):
         info = after[name]
@@ -626,7 +661,7 @@ def compare_prompts(report, before_state, after_state):
             )
         if info["id_in_file"] is None and old is None:
             report.problems.append("%s has no id. Write a new id from new_id.py into it." % where)
-        if info["id_in_file"] in lh.BUILT_IN_PROMPT_IDS:
+        if info["id_in_file"] in built_ins:
             report.problems.append("%s uses the id of a built-in prompt. Write a new id." % where)
         renamed = old is None and any(
             other not in after and other_info["id_in_file"] == info["id_in_file"]
@@ -657,9 +692,8 @@ def compare_prompts(report, before_state, after_state):
         if moved:
             continue
         report.changes.append("deleted: %s%s" % (folder, name))
-        names_it = settings.get("active_summary_prompt") == old["id"] or (
-            isinstance(settings.get("note_type_prompts"), dict)
-            and old["id"] in settings["note_type_prompts"].values()
+        names_it = settings.get(active) == old["id"] or (
+            isinstance(settings.get(by_type), dict) and old["id"] in settings[by_type].values()
         )
         if names_it:
             report.changes.append(

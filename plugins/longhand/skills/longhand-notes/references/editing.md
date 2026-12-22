@@ -39,13 +39,14 @@ Longhand keeps a title that the user or an agent set. Processing does not replac
 
 `notes.md` is the text that the user typed during the note. You can change any part of it. Keep the user's words unless the user asks for a change.
 
-## Edit `transcript.md` or `summary.md`
+## Edit `transcript.md`, `summary.md` or `outline.md`
 
 - You can correct words, names and speaker labels, or change the text in other ways.
 - Keep the line form of the transcript (`- [00:00:09] Speaker 2: text`). Longhand shows a line in another form as plain text with no time.
 - For about one minute after the edit, Longhand shows the note as waiting for a sync. Then it accepts the edit.
 - Transcribe Again replaces `transcript.md` and `summary.md`, and Regenerate Summary replaces `summary.md`. Tell the user that these actions remove the edit.
 - Do not add a frontmatter to `summary.md`. Longhand does not show it or use it.
+- In `outline.md`, keep the form: a `## ` heading for each topic, a `- ` bullet below it, and the detail as indented paragraphs. Keep the frontmatter of the file. When the user resumes the note with the outline on, Longhand continues the outline from the file.
 - A note with `transcript.removed` has no `transcript.md`. Do not make one.
 
 ## Do not
