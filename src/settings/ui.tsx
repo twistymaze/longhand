@@ -16,7 +16,7 @@ import { ConfirmDialog } from "../lib/ConfirmDialog";
 import { registerCloseSave } from "./closeSaves";
 import { isImeComposing } from "../lib/keyboard";
 
-function BackIcon() {
+export function BackIcon() {
   return (
     <svg aria-hidden viewBox="0 0 10 16" className="h-[13px] w-[8px]">
       <path d="M8 1.5L2 8l6 6.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />

@@ -16,6 +16,7 @@ import { type CommandHandler, mockTauri } from "../test/tauri";
 import { SessionPage } from "./SessionPage";
 import { type Sessions, useSessions } from "./useSessions";
 
+const noOutline = () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null });
 const readiness: Readiness = {
   microphone_authorized: true,
   system_audio: "allowed",
@@ -146,7 +147,7 @@ function sessionsOf(entries: SessionEntry[]): Sessions {
 
 function mockPage(e: SessionEntry, over: Partial<SessionDetail> = {}, extra: Record<string, CommandHandler> = {}) {
   return mockTauri({
-    note_outline: () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null }),
+    note_outline: noOutline,
     load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
     save_session_notes: () => ({ kind: "saved", fingerprint: "f1" }),
     session_detail: () => detail(e, over),
@@ -1171,7 +1172,7 @@ describe("SessionPage", () => {
   test("Copy writes the open tab's markdown and its HTML: the transcript file, or the notes", async () => {
     const e = entry("s", { title: "Budget review" });
     mockTauri({
-      note_outline: () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null }),
+      note_outline: noOutline,
       load_session_notes: () => ({ markdown: "# Agenda\n\n- ask about headcount", fingerprint: "f0" }),
       save_session_notes: () => ({ kind: "saved", fingerprint: "f1" }),
       session_detail: () => detail(e),
@@ -1378,7 +1379,7 @@ describe("SessionPage", () => {
       let current = doc;
       vi.useFakeTimers();
       mockTauri({
-        note_outline: () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null }),
+        note_outline: noOutline,
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         session_detail: () => detail(e, { endpoint, regenerating: running }),
         session_document: () => current,
@@ -1408,7 +1409,7 @@ describe("SessionPage", () => {
       let reads = 0;
       vi.useFakeTimers();
       mockTauri({
-        note_outline: () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null }),
+        note_outline: noOutline,
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         // Each read after the first takes 1.3 seconds on the fake clock,
         // longer than the poll interval of 1 second.
@@ -1647,7 +1648,7 @@ describe("SessionPage", () => {
       const e = entry("s", { title: "Budget review" });
       let audio: SessionDetail["audio"] = "present";
       const tauri = mockTauri({
-        note_outline: () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null }),
+        note_outline: noOutline,
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         session_detail: () =>
           detail(e, {
@@ -1782,7 +1783,7 @@ describe("SessionPage", () => {
       const e = entry("s", { title: "Budget review" });
       let removed = false;
       const tauri = mockTauri({
-        note_outline: () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null }),
+        note_outline: noOutline,
         load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
         session_detail: () =>
           detail(e, removed ? { audio: "removed", transcript: "removed" } : {}),

@@ -2184,7 +2184,7 @@ export type OutlineView_Deserialize = {
 	topics: OutlineTopic[],
 	/**  The bullet that the newest speech is about, while the note records. */
 	current?: number | null,
-	/**  The number of tidy-ups: the items got new ids. */
+	/**  The number of tidy-ups. */
 	tidies: number,
 	/**  The last update after Stop did not succeed. */
 	end_missing: boolean,
@@ -2197,7 +2197,7 @@ export type OutlineView_Serialize = {
 	topics: OutlineTopic[],
 	/**  The bullet that the newest speech is about, while the note records. */
 	current: number | null,
-	/**  The number of tidy-ups: the items got new ids. */
+	/**  The number of tidy-ups. */
 	tidies: number,
 	/**  The last update after Stop did not succeed. */
 	end_missing: boolean,

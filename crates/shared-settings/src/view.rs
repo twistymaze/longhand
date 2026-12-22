@@ -112,14 +112,6 @@ pub struct SharedView {
 }
 
 impl SharedView {
-    /// The default prompt of `kind`.
-    pub fn active_prompt(&self, kind: PromptKind) -> &ActivePrompt {
-        match kind {
-            PromptKind::Summary => &self.active,
-            PromptKind::Outline => &self.outline.active,
-        }
-    }
-
     /// The prompts of `kind` that the note types choose, by id.
     pub fn chosen_prompts(&self, kind: PromptKind) -> &BTreeMap<String, ActivePrompt> {
         match kind {

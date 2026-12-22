@@ -34,7 +34,7 @@ import { type Segment, SegmentedControl } from "../lib/SegmentedControl";
 import { count, formatDuration, sentence, sessionTitle, startedAt } from "../processing/describe";
 import type { Capture } from "../recording/useCapture";
 import { useRunningApps } from "../settings/Recording";
-import { Button } from "../settings/ui";
+import { BackIcon, Button } from "../settings/ui";
 import { useDeleteSession } from "./DeleteSession";
 import { LevelBars } from "./LevelBars";
 import { NotesTab } from "./NotesTab";
@@ -210,14 +210,6 @@ function autoStopLine({ silence_check_minutes: minutes, time_limit_hours: hours 
   return `Longhand stopped this note after ${checks.join(" and ")}.`;
 }
 
-function BackChevron() {
-  return (
-    <svg aria-hidden viewBox="0 0 10 16" className="h-[13px] w-[8px]">
-      <path d="M8 1.5L2 8l6 6.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function SessionPage({
   id,
   capture,
@@ -270,7 +262,6 @@ export function SessionPage({
   // A recording has no summary yet, so its page has no Summary tab. A
   // hidden tab is never the shown one, even in the render before the phase
   // effect below moves the page.
-  // While the note records, the outline is below My Notes.
   const { view: outline, setOn: setOutlineOn } = useOutline(id, sessions.synced[id] ?? 0);
   const hidden: Tab[] = noAudio
     ? ["summary", "transcript", "outline"]
@@ -954,7 +945,7 @@ export function SessionPage({
             onClick={onBack}
             className="flex items-center gap-1 rounded-md py-[3px] pr-2 pl-1.5 text-accent hover:bg-fill active:bg-fill-pressed outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent"
           >
-            <BackChevron />
+            <BackIcon />
             Back
           </button>
         </div>

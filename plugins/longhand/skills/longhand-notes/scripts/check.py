@@ -544,23 +544,23 @@ def check_setting(report, key, value, settings, after_state):
         if not isinstance(value, dict) or not all(isinstance(v, str) for v in value.values()):
             report.problems.append("%s must be an object of type names and prompt ids." % where)
             return
-        types = effective_types(settings, after_state) + [lh.GENERAL]
         known = ids if key == "note_type_prompts" else outline_ids
         for name, prompt_id in sorted(value.items()):
             if prompt_id not in known:
                 report.problems.append("%s: %r names no prompt (%r)." % (where, name, prompt_id))
-            if not any(lh.same_type_name(name, t) for t in types):
-                report.warnings.append("%s: %r is not a note type, so Longhand does not use it." % (where, name))
-
-
+        warn_unknown_types(report, where, value, settings, after_state)
     elif key == "note_type_outlines":
         if not isinstance(value, dict) or not all(isinstance(v, bool) for v in value.values()):
             report.problems.append("%s must be an object of type names and true or false." % where)
             return
-        types = effective_types(settings, after_state) + [lh.GENERAL]
-        for name in sorted(value):
-            if not any(lh.same_type_name(name, t) for t in types):
-                report.warnings.append("%s: %r is not a note type, so Longhand does not use it." % (where, name))
+        warn_unknown_types(report, where, value, settings, after_state)
+
+
+def warn_unknown_types(report, where, names, settings, after_state):
+    types = effective_types(settings, after_state) + [lh.GENERAL]
+    for name in sorted(names):
+        if not any(lh.same_type_name(name, t) for t in types):
+            report.warnings.append("%s: %r is not a note type, so Longhand does not use it." % (where, name))
 
 
 def valid_speaker_count(value):
@@ -615,8 +615,6 @@ def compare_settings(report, before_state, after_state):
         check_setting(report, key, new[key], new, after_state)
 
 
-# The prompt kinds: the snapshot key, the folder, the built-in ids, and the
-# settings keys that name a prompt of the kind.
 PROMPT_KINDS = (
     ("prompts", lh.PROMPTS_FOLDER, lh.BUILT_IN_PROMPT_IDS, "active_summary_prompt", "note_type_prompts"),
     (

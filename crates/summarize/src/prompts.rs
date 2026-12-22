@@ -1471,14 +1471,19 @@ mod tests {
         );
         let (system, content) = (&messages[0].content, &messages[1].content);
         assert!(system.contains("Sam is the GM."));
+        assert!(system.contains("Track the loot."));
         assert!(system.find("Track the loot.") < system.find("Reply with one JSON object"));
         assert!(content.contains("Type: Pathfinder"));
+        assert!(
+            content.contains("<earlier_transcript>") && content.contains("We stand at the door.")
+        );
         assert!(content.contains("run for 12 minutes"));
         assert!(content.find("<earlier_transcript>") < content.find("<transcript>"));
         assert_eq!(content.matches("</transcript>").count(), 1);
 
         let messages = outline_tidy("{}", 12, "Track the loot.", user);
         let system = &messages[0].content;
+        assert!(system.contains("Track the loot."));
         assert!(system.find("Track the loot.") < system.find("Reply with one JSON object"));
         assert!(!messages[1].content.contains("<transcript>"));
     }

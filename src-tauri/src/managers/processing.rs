@@ -742,8 +742,7 @@ fn ends_work(event: &RunnerEvent) -> bool {
 
 /// True while a recording runs, or while the live worker saves its last
 /// part after Stop and holds the engine (KTD9): the audio stages and the
-/// conversion of an import wait. They also wait while the live outline has
-/// not read the last text: the stages change the live rows. It locks the capture state, so a caller
+/// conversion of an import wait. It locks the capture state, so a caller
 /// must not hold the store lock.
 fn suspended(
     capture: &Arc<CaptureManager>,

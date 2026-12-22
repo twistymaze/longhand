@@ -12,12 +12,11 @@ export type CopyTab = "summary" | "transcript" | "notes" | "outline";
 
 /// The outline as markdown, in the form of `outline.md`.
 function outlineMarkdown(topics: OutlineTopic[]): string {
-  // A character that starts markup stays text.
-  const plain = (text: string) => text.replace(/[\\*_`[\]<]/g, "\\$&").replace(/^([#+>|~-])/, "\\$1").replace(/^(\d+)([.)])/, "$1\\$2");
+  const escapeMarkup = (text: string) => text.replace(/[\\*_`[\]<]/g, "\\$&").replace(/^([#+>|~-])/, "\\$1").replace(/^(\d+)([.)])/, "$1\\$2");
   return topics
     .map((topic) => {
-      const bullets = topic.bullets.map((b) => [`- ${plain(b.text)}`, ...b.detail.map((p) => `\n  ${plain(p)}`)].join("\n"));
-      return `## ${plain(topic.title)}\n\n${bullets.join("\n")}\n`;
+      const bullets = topic.bullets.map((b) => [`- ${escapeMarkup(b.text)}`, ...b.detail.map((p) => `\n  ${escapeMarkup(p)}`)].join("\n"));
+      return `## ${escapeMarkup(topic.title)}\n\n${bullets.join("\n")}\n`;
     })
     .join("\n");
 }
@@ -29,12 +28,10 @@ export function tabMarkdown(
   notes: string | null,
   outline: OutlineTopic[] = [],
 ): string | null {
-  const text = {
-    notes,
-    transcript: doc?.transcript_markdown ?? null,
-    summary: doc?.summary?.body ?? null,
-    outline: outlineMarkdown(outline),
-  }[tab];
+  const text =
+    tab === "outline"
+      ? outlineMarkdown(outline)
+      : { notes, transcript: doc?.transcript_markdown ?? null, summary: doc?.summary?.body ?? null }[tab];
   return text !== null && text.trim() !== "" ? text : null;
 }
 

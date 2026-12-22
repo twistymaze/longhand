@@ -867,11 +867,10 @@ fn scan_for_change(kind: PromptKind, root: &Path) -> Result<PromptScan, PromptEr
 /// The names of the built-in prompts and of the prompts in `scan`, except
 /// the prompt `except`.
 fn taken_names<'a>(
-    kind: PromptKind,
     scan: &'a PromptScan,
     except: Option<&'a str>,
 ) -> impl Iterator<Item = String> + 'a {
-    built_in_names(kind).chain(
+    built_in_names(scan.kind).chain(
         scan.prompts
             .iter()
             .filter(move |p| Some(p.id.as_str()) != except)
@@ -968,7 +967,7 @@ pub fn create_prompt_with_title(
     }
     ensure_writable(root)?;
     let scan = scan_for_change(kind, root)?;
-    let taken: Vec<String> = taken_names(kind, &scan, None).collect();
+    let taken: Vec<String> = taken_names(&scan, None).collect();
     let name = free_prompt_name(base, taken.iter().map(String::as_str));
     // A random id never matches a built-in id, which is a fixed word.
     let id = Uuid::new_v4().to_string();
@@ -1003,10 +1002,10 @@ pub fn rename_prompt(
     ensure_writable(root)?;
     let scan = scan_for_change(kind, root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?.clone();
-    if taken_names(kind, &scan, Some(id)).any(|taken| same_name(&taken, name)) {
+    if taken_names(&scan, Some(id)).any(|taken| same_name(&taken, name)) {
         return Err(PromptError::NameTaken);
     }
-    settle_copies(kind, root, &scan, id)?;
+    settle_copies(root, &scan, id)?;
     let (text, title_text) = full_texts(kind, root, &prompt)?;
     rewrite(kind, root, &prompt, name, &text, &title_text)?;
     let file_name = move_to_name(&prompts_folder(kind, root), &prompt.file_name, name)?;
@@ -1032,7 +1031,7 @@ pub fn set_prompt_text(
     ensure_writable(root)?;
     let scan = scan_for_change(kind, root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?.clone();
-    settle_copies(kind, root, &scan, id)?;
+    settle_copies(root, &scan, id)?;
     let (_, title_text) = full_texts(kind, root, &prompt)?;
     rewrite(kind, root, &prompt, &prompt.stored_name, text, &title_text)?;
     Ok(PromptFile {
@@ -1058,7 +1057,7 @@ pub fn set_prompt_title_text(
     ensure_writable(root)?;
     let scan = scan_for_change(kind, root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?.clone();
-    settle_copies(kind, root, &scan, id)?;
+    settle_copies(root, &scan, id)?;
     let (text, _) = full_texts(kind, root, &prompt)?;
     rewrite(kind, root, &prompt, &prompt.stored_name, &text, title_text)?;
     Ok(PromptFile {
@@ -1083,7 +1082,7 @@ pub fn delete_prompt(
     let settings = ensure_writable(root)?;
     let scan = scan_for_change(kind, root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?;
-    settle_copies(kind, root, &scan, id)?;
+    settle_copies(root, &scan, id)?;
     let folder = prompts_folder(kind, root);
     for file_name in std::iter::once(&prompt.file_name).chain(&prompt.duplicates) {
         remove_if_present(root, &folder, file_name)?;
@@ -1209,12 +1208,7 @@ pub fn repair_prompts(
 /// Write the made id into each conflict copy of `id` before Longhand
 /// changes the prompt `id` (KTD5). Without this step, a change of the
 /// original could give its id to a copy.
-fn settle_copies(
-    kind: PromptKind,
-    root: &Path,
-    scan: &PromptScan,
-    id: &str,
-) -> Result<(), PromptError> {
+fn settle_copies(root: &Path, scan: &PromptScan, id: &str) -> Result<(), PromptError> {
     if !scan.conflicted.contains(id) {
         return Ok(());
     }
@@ -1223,8 +1217,8 @@ fn settle_copies(
         .iter()
         .filter(|p| p.id != id && p.id_in_file.as_deref() == Some(id))
     {
-        let (text, title_text) = full_texts(kind, root, copy)?;
-        rewrite(kind, root, copy, &copy.stored_name, &text, &title_text)?;
+        let (text, title_text) = full_texts(scan.kind, root, copy)?;
+        rewrite(scan.kind, root, copy, &copy.stored_name, &text, &title_text)?;
     }
     Ok(())
 }

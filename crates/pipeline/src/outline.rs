@@ -28,17 +28,16 @@ use crate::summarize::{client_endpoint, context_size, with_routing};
 
 pub const OUTLINE_FILE: &str = "outline.md";
 
-/// The most characters of speech in one request. About 15 minutes of talk:
-/// a longer backlog runs in steps (KTD5).
-const STEP_CHARS: usize = 12_000;
+/// About 15 minutes of talk: a longer backlog runs in steps (KTD5).
+const STEP_BYTES: usize = 12_000;
 
-/// The characters of earlier speech that go with an update as context:
-/// about 15 minutes of talk.
-pub const CONTEXT_CHARS: usize = 12_000;
+/// The most earlier speech that goes with an update as context: about 15
+/// minutes of talk.
+pub const CONTEXT_BYTES: usize = 12_000;
 
-/// The least characters of speech that a step can hold. With less room than
-/// this, the context of the model is too small for the outline.
-const MIN_STEP_CHARS: usize = 400;
+/// With less room than this for a step, the context of the model is too
+/// small for the outline.
+const MIN_STEP_BYTES: usize = 400;
 
 /// The tokens that a request keeps free for the reply.
 const REPLY_ROOM: u32 = 4_096;
@@ -68,6 +67,12 @@ pub struct Bullet {
     pub text: String,
     /// Paragraphs with an empty line between them. Empty for no detail.
     pub detail: String,
+}
+
+impl Bullet {
+    pub fn paragraphs(&self) -> impl Iterator<Item = &str> {
+        self.detail.split("\n\n").filter(|p| !p.is_empty())
+    }
 }
 
 /// Why a reply was not applied. The outline does not change.
@@ -194,7 +199,6 @@ impl Outline {
         let known = change
             .id
             .and_then(|id| self.topics.iter().position(|t| t.id == id));
-        // A bullet that the model wrote in the place of a topic.
         if known.is_none() && title.is_none() {
             let topic = change
                 .id
@@ -223,7 +227,6 @@ impl Outline {
             }
             return;
         }
-        // A new topic with the title of a topic that exists is that topic.
         let known = known.or_else(|| {
             let title = title.as_ref()?.to_lowercase();
             self.topics
@@ -250,7 +253,6 @@ impl Outline {
         for bullet in change.bullets {
             self.apply_bullet(at, bullet);
         }
-        // A topic that got no bullet is not shown.
         if self.topics[at].bullets.is_empty() && known.is_none() {
             self.topics.remove(at);
         }
@@ -259,9 +261,6 @@ impl Outline {
     fn apply_bullet(&mut self, topic: usize, change: Change) {
         let text = one_line(change.text.as_deref());
         let detail = change.detail.as_deref().map(paragraphs);
-        // A bullet stays in its topic, also when the reply names it under
-        // another one.
-        // A new bullet with the text of a bullet in the topic is that bullet.
         let same_text = || {
             let bullets = &self.topics[topic].bullets;
             let b = bullets
@@ -309,8 +308,6 @@ impl Outline {
             .and_then(|id| self.bullet_at(id))
             .map(|(t, b)| self.topics[t].bullets[b].text.clone());
         let mut old: Vec<_> = self.topics.iter().flat_map(|t| &t.bullets).collect();
-        // No new item takes the id of an old one: the surface keeps the
-        // choices of the reader by id.
         let mut next = Self {
             last_id: self.last_id,
             ..Self::default()
@@ -368,7 +365,7 @@ impl Outline {
             out.push_str(&format!("## {}\n\n", escape(&topic.title)));
             for bullet in &topic.bullets {
                 out.push_str(&format!("- {}\n", escape(&bullet.text)));
-                for paragraph in bullet.detail.split("\n\n").filter(|p| !p.is_empty()) {
+                for paragraph in bullet.paragraphs() {
                     out.push_str(&format!("\n  {}\n", escape(paragraph)));
                 }
             }
@@ -538,8 +535,16 @@ impl OutlineFile {
 /// The `outline.md` of the note in the folder `home`, or `None` when the note
 /// has none.
 pub fn read(home: &Path) -> Result<Option<OutlineFile>, String> {
+    Ok(read_with_fingerprint(home)?.map(|(file, _)| file))
+}
+
+/// [`read`], with the fingerprint of the bytes that it read.
+pub fn read_with_fingerprint(home: &Path) -> Result<Option<(OutlineFile, String)>, String> {
     match read_timed(home.join(OUTLINE_FILE), READ_TIMEOUT) {
-        Read::Bytes(bytes) => Ok(Some(OutlineFile::parse(&String::from_utf8_lossy(&bytes)))),
+        Read::Bytes(bytes) => Ok(Some((
+            OutlineFile::parse(&String::from_utf8_lossy(&bytes)),
+            session_core::folder::fingerprint(&bytes),
+        ))),
         Read::Missing => Ok(None),
         Read::Failed(why) => Err(why.to_string()),
     }
@@ -706,12 +711,11 @@ impl Updater {
             )
         };
         let room = self.room(&messages("", ""));
-        if room < MIN_STEP_CHARS {
+        if room < MIN_STEP_BYTES {
             return Err(UpdateError::TooSmall);
         }
-        let used = step_end(speech, room.min(STEP_CHARS));
-        // The context gets the room that the speech does not need.
-        let earlier = tail(earlier, (room - used).min(CONTEXT_CHARS));
+        let used = step_end(speech, room.min(STEP_BYTES));
+        let earlier = tail(earlier, (room - used).min(CONTEXT_BYTES));
         let messages = messages(earlier, &speech[..used]);
         let (outline, completion) = self
             .send(request.note_id, &messages, |reply| outline.merge(reply))

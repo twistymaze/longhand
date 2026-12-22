@@ -24,6 +24,7 @@ import {
   type SpeakerBlock,
 } from "./liveRows";
 import { Marker } from "./Marker";
+import { ScrollToBottom } from "./ScrollToBottom";
 
 /// Where the note is:
 /// - recording: the live worker can add text;
@@ -120,14 +121,6 @@ function listNumbers(blocks: SpeakerBlock[], numbers: NumberMap): Map<string, nu
     }
   }
   return out;
-}
-
-export function DownArrow() {
-  return (
-    <svg aria-hidden viewBox="0 0 12 12" className="size-[11px]">
-      <path d="M6 1.5v8.5M2 6.5L6 10.5l4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
 }
 
 export function LiveTranscript({
@@ -325,22 +318,14 @@ export function LiveTranscript({
       )}
       {!header && statusLine}
       {away && (
-        // No layout height: the button floats over the text at the bottom
-        // of the view.
-        <div className="pointer-events-none sticky bottom-4 flex h-0 items-end justify-center">
-          <button
-            type="button"
-            onClick={() => {
-              following.current = true;
-              setAway(false);
-              toBottom();
-            }}
-            className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-group px-3 py-1 text-[0.85rem] text-label shadow-[0_0_0_0.5px_var(--separator),0_2px_8px_rgb(0_0_0/0.12)] hover:bg-[linear-gradient(var(--row-hover),var(--row-hover))] active:bg-[linear-gradient(var(--fill-pressed),var(--fill-pressed))] outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent dark:shadow-[0_0_0_0.5px_var(--separator),0_2px_8px_rgb(0_0_0/0.4)]"
-          >
-            <DownArrow />
-            Scroll to bottom
-          </button>
-        </div>
+        <ScrollToBottom
+          className="bottom-4"
+          onClick={() => {
+            following.current = true;
+            setAway(false);
+            toBottom();
+          }}
+        />
       )}
     </div>
   );

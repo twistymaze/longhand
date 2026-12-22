@@ -1,20 +1,15 @@
 // The live outline below My Notes while a note records (R10 to R16 of the
-// live outline plan). A splitter sets the height, and the pane collapses to
-// its bar. The height and the collapsed state apply to the next note too.
-// A collapsed outline continues to update; the switch turns the updates off.
-//
-// The outline scrolls in its own area. A reader who is at the end stays at
-// the end, as in the live transcript. A reader who scrolled up keeps the
-// first visible line in its place, and a button scrolls to the end. A
-// tidy-up gives the items new ids, so it waits until the reader is at the
-// end, or the pane is collapsed.
+// live outline plan). The height and the collapsed state apply to the next
+// note too. A collapsed outline continues to update; the switch turns the
+// updates off. A tidy-up can replace each item, so it shows only when the
+// reader is at the end of the outline, or the pane is collapsed.
 
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OutlineView_Serialize as OutlineView } from "../bindings";
 import { Switch } from "../settings/ui";
-import { DownArrow } from "./LiveTranscript";
 import { Outline } from "./Outline";
 import { destination } from "./ProcessingStatus";
+import { ScrollToBottom } from "./ScrollToBottom";
 
 const HEIGHT_KEY = "outline-height";
 const COLLAPSED_KEY = "outline-collapsed";
@@ -57,7 +52,7 @@ function emptyLine(view: OutlineView): string | null {
     : "The outline shows here after a minute or two of conversation.";
 }
 
-export function OutlinePane({
+export const OutlinePane = memo(function OutlinePane({
   noteId,
   view,
   onSwitch,
@@ -231,22 +226,9 @@ export function OutlinePane({
               <Outline noteId={noteId} topics={shown.topics} current={shown.current} />
             )}
           </div>
-          {away && (
-            // No layout height: the button floats over the text at the
-            // bottom of the view.
-            <div className="pointer-events-none sticky bottom-3 flex h-0 items-end justify-center">
-              <button
-                type="button"
-                onClick={toEnd}
-                className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-group px-3 py-1 text-[0.85rem] text-label shadow-[0_0_0_0.5px_var(--separator),0_2px_8px_rgb(0_0_0/0.12)] hover:bg-[linear-gradient(var(--row-hover),var(--row-hover))] active:bg-[linear-gradient(var(--fill-pressed),var(--fill-pressed))] outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent dark:shadow-[0_0_0_0.5px_var(--separator),0_2px_8px_rgb(0_0_0/0.4)]"
-              >
-                <DownArrow />
-                Scroll to bottom
-              </button>
-            </div>
-          )}
+          {away && <ScrollToBottom className="bottom-3" onClick={toEnd} />}
         </div>
       )}
     </section>
   );
-}
+});
