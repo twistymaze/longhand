@@ -1,14 +1,13 @@
 //! The live outline of a note that records: topics, bullets and detail that
 //! the summary model updates while people talk.
 //!
-//! The model never replaces the outline. Each reply lists only the items
-//! that it adds or changes, and [`Outline::merge`] applies them by id (KTD2
-//! of the live outline plan). An item that the reply does not name cannot
-//! change, and topics keep the order in which the discussion reached them.
-//!
-//! A request holds all topics and bullets, but only the detail of the
-//! bullets that changed last (KTD3), so its size does not follow the length
-//! of the recording.
+//! Each update gets the whole outline, the speech of the last minutes as
+//! context, and the new speech. Its reply lists only the items that it adds
+//! or changes, and [`Outline::merge`] applies them by id (KTD2 of the live
+//! outline plan). An item that the reply does not name cannot change, and
+//! topics keep the order in which the discussion reached them. A tidy-up
+//! ([`Updater::tidy`]) now and then gives the whole outline back with better
+//! topics, because one update cannot see how large a subject becomes.
 //!
 //! The outline is saved as [`OUTLINE_FILE`] in the home folder. The file is
 //! Markdown that a person can read, and [`Outline::parse`] reads it back.
@@ -19,7 +18,7 @@ use library::scan::{READ_TIMEOUT, Read, read_timed};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use session_save::home_write;
-use summarize::client::{Completion, Label, RequestKind};
+use summarize::client::{Completion, Label, Message, RequestKind};
 use summarize::prompts::{self, Prompt, UserText};
 use summarize::tokens::{self, ReplyKind};
 use summarize::{Client, Provider, SummarizeError, context};
@@ -29,17 +28,13 @@ use crate::summarize::{client_endpoint, context_size, with_routing};
 
 pub const OUTLINE_FILE: &str = "outline.md";
 
-/// The number of bullets whose detail goes with a request: the bullets that
-/// changed last, the current one included.
-const RECENT: usize = 6;
-
-/// A topic with this many bullets is marked as full in a request. Without the
-/// mark, models put a whole meeting into its first topic.
-const FULL_TOPIC: usize = 5;
-
 /// The most characters of speech in one request. About 15 minutes of talk:
 /// a longer backlog runs in steps (KTD5).
 const STEP_CHARS: usize = 12_000;
+
+/// The characters of earlier speech that go with an update as context:
+/// about 15 minutes of talk.
+pub const CONTEXT_CHARS: usize = 12_000;
 
 /// The least characters of speech that a step can hold. With less room than
 /// this, the context of the model is too small for the outline.
@@ -48,13 +43,15 @@ const MIN_STEP_CHARS: usize = 400;
 /// The tokens that a request keeps free for the reply.
 const REPLY_ROOM: u32 = 4_096;
 
+/// The tries of one update. A model sometimes writes a reply that does not
+/// parse, and a new try usually does.
+const TRIES: usize = 2;
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Outline {
     pub topics: Vec<Topic>,
     /// The bullet that the newest speech is about (R6).
     pub current: Option<u32>,
-    /// The bullets that changed last, the newest last.
-    recent: Vec<u32>,
     last_id: u32,
 }
 
@@ -71,9 +68,6 @@ pub struct Bullet {
     pub text: String,
     /// Paragraphs with an empty line between them. Empty for no detail.
     pub detail: String,
-    /// The bullets that were combined into this one.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub combined: Vec<u32>,
 }
 
 /// Why a reply was not applied. The outline does not change.
@@ -81,13 +75,13 @@ pub struct Bullet {
 pub enum ReplyError {
     #[error("the reply is not an outline update: {0}")]
     Shape(String),
-    #[error("the reply changes a {0} that the outline does not have")]
-    UnknownItem(&'static str),
+    #[error("the reply gives an outline with no topics")]
+    Empty,
 }
 
 #[derive(Deserialize)]
 struct Reply {
-    topics: Vec<TopicChange>,
+    topics: Vec<Change>,
 }
 
 /// The id of an item that exists. Models also number the items that they add,
@@ -98,39 +92,45 @@ fn known_id<'de, D: Deserializer<'de>>(id: D) -> Result<Option<u32>, D::Error> {
     Ok(id.as_u64().and_then(|id| u32::try_from(id).ok()))
 }
 
+/// One item of a reply: a topic, or a bullet that the model wrote in the
+/// place of a topic.
 #[derive(Deserialize)]
-struct TopicChange {
+struct Change {
     #[serde(default, deserialize_with = "known_id")]
     id: Option<u32>,
     title: Option<String>,
-    #[serde(default)]
-    bullets: Vec<BulletChange>,
-}
-
-#[derive(Deserialize)]
-struct BulletChange {
-    #[serde(default, deserialize_with = "known_id")]
-    id: Option<u32>,
     text: Option<String>,
     detail: Option<String>,
     current: Option<bool>,
-    /// Bullets of the same topic that say the same thing.
     #[serde(default)]
-    combine: Vec<u32>,
+    bullets: Vec<Change>,
 }
 
-/// `text` on one line, with single spaces.
-fn one_line(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+/// `text` on one line, with single spaces. `None` when it has no text.
+fn one_line(text: Option<&str>) -> Option<String> {
+    let line = text?.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!line.is_empty()).then_some(line)
 }
 
 /// `text` as paragraphs of one line each.
 fn paragraphs(text: &str) -> String {
     text.lines()
-        .map(one_line)
-        .filter(|line| !line.is_empty())
+        .filter_map(|line| one_line(Some(line)))
         .collect::<Vec<_>>()
         .join("\n\n")
+}
+
+/// The first JSON object in `reply`. Text or a code fence around it does not
+/// matter.
+fn reply_of(reply: &str) -> Result<Reply, ReplyError> {
+    let start = reply
+        .find('{')
+        .ok_or_else(|| ReplyError::Shape("it has no JSON object".into()))?;
+    serde_json::Deserializer::from_str(&reply[start..])
+        .into_iter()
+        .next()
+        .ok_or_else(|| ReplyError::Shape("it has no JSON object".into()))?
+        .map_err(|e| ReplyError::Shape(e.to_string()))
 }
 
 impl Outline {
@@ -143,8 +143,7 @@ impl Outline {
         self.last_id
     }
 
-    /// The outline as the model reads it. A bullet with detail that is not
-    /// recent says only that it has some.
+    /// The outline as the model reads it.
     fn for_request(&self) -> String {
         let topics: Vec<_> = self
             .topics
@@ -155,62 +154,82 @@ impl Outline {
                     .iter()
                     .map(|bullet| {
                         let mut item = json!({"id": bullet.id, "text": bullet.text});
-                        if self.recent.contains(&bullet.id) {
+                        if !bullet.detail.is_empty() {
                             item["detail"] = json!(bullet.detail);
-                        } else if !bullet.detail.is_empty() {
-                            item["detail_hidden"] = json!(true);
+                        }
+                        if self.current == Some(bullet.id) {
+                            item["current"] = json!(true);
                         }
                         item
                     })
                     .collect();
-                let mut item = json!({"id": topic.id, "title": topic.title, "bullets": bullets});
-                if topic.bullets.len() >= FULL_TOPIC {
-                    item["full"] = json!(true);
-                }
-                item
+                json!({"id": topic.id, "title": topic.title, "bullets": bullets})
             })
             .collect();
         json!({ "topics": topics }).to_string()
     }
 
-    /// The outline after the changes in `reply`. The reply can have text or
-    /// a code fence around its JSON object.
+    /// The topic and the index of the bullet `id`.
+    fn bullet_at(&self, id: u32) -> Option<(usize, usize)> {
+        self.topics.iter().enumerate().find_map(|(t, topic)| {
+            let b = topic.bullets.iter().position(|b| b.id == id)?;
+            Some((t, b))
+        })
+    }
+
+    /// The outline after the changes in `reply`. A model makes small
+    /// mistakes in the shape: a bullet in the place of a topic, a bullet
+    /// under another topic, an id that it made up. The merge takes the
+    /// meaning that it can, and ignores a change that it cannot place.
     pub fn merge(&self, reply: &str) -> Result<Self, ReplyError> {
-        let start = reply
-            .find('{')
-            .ok_or_else(|| ReplyError::Shape("it has no JSON object".into()))?;
-        let reply: Reply = serde_json::Deserializer::from_str(&reply[start..])
-            .into_iter()
-            .next()
-            .ok_or_else(|| ReplyError::Shape("it has no JSON object".into()))?
-            .map_err(|e| ReplyError::Shape(e.to_string()))?;
         let mut next = self.clone();
-        for change in reply.topics {
-            next.apply_topic(change, &self.recent)?;
+        for change in reply_of(reply)?.topics {
+            next.apply_topic(change);
         }
-        let excess = next.recent.len().saturating_sub(RECENT);
-        next.recent.drain(..excess);
         Ok(next)
     }
 
-    /// `shown` are the bullets whose detail the model saw.
-    fn apply_topic(&mut self, change: TopicChange, shown: &[u32]) -> Result<(), ReplyError> {
-        let title = change
-            .title
-            .as_deref()
-            .map(one_line)
-            .filter(|t| !t.is_empty());
+    fn apply_topic(&mut self, change: Change) {
+        let title = one_line(change.title.as_deref());
+        let known = change
+            .id
+            .and_then(|id| self.topics.iter().position(|t| t.id == id));
+        // A bullet that the model wrote in the place of a topic.
+        if known.is_none() && title.is_none() {
+            let topic = change
+                .id
+                .and_then(|id| self.bullet_at(id))
+                .map(|(t, _)| t)
+                .or_else(|| {
+                    self.current
+                        .and_then(|id| self.bullet_at(id))
+                        .map(|(t, _)| t)
+                })
+                .or_else(|| self.topics.len().checked_sub(1));
+            if let Some(topic) = topic {
+                if change.text.is_some() || change.detail.is_some() || change.current.is_some() {
+                    self.apply_bullet(
+                        topic,
+                        Change {
+                            bullets: Vec::new(),
+                            ..change
+                        },
+                    );
+                } else {
+                    for bullet in change.bullets {
+                        self.apply_bullet(topic, bullet);
+                    }
+                }
+            }
+            return;
+        }
         // A new topic with the title of a topic that exists is that topic.
-        let same_title = |t: &Topic| {
-            title
-                .as_ref()
-                .is_some_and(|new| new.to_lowercase() == t.title.to_lowercase())
-        };
-        let known = self
-            .topics
-            .iter()
-            .position(|t| change.id == Some(t.id))
-            .or_else(|| self.topics.iter().position(same_title));
+        let known = known.or_else(|| {
+            let title = title.as_ref()?.to_lowercase();
+            self.topics
+                .iter()
+                .position(|t| t.title.to_lowercase() == title)
+        });
         let at = match known {
             Some(at) => {
                 if let Some(title) = title {
@@ -219,106 +238,96 @@ impl Outline {
                 at
             }
             None => {
-                let title = title.ok_or(ReplyError::UnknownItem("topic"))?;
                 let id = self.new_id();
                 self.topics.push(Topic {
                     id,
-                    title,
+                    title: title.unwrap_or_default(),
                     bullets: Vec::new(),
                 });
                 self.topics.len() - 1
             }
         };
         for bullet in change.bullets {
-            self.apply_bullet(at, bullet, shown)?;
+            self.apply_bullet(at, bullet);
         }
-        Ok(())
+        // A topic that got no bullet is not shown.
+        if self.topics[at].bullets.is_empty() && known.is_none() {
+            self.topics.remove(at);
+        }
     }
 
-    fn apply_bullet(
-        &mut self,
-        topic: usize,
-        change: BulletChange,
-        shown: &[u32],
-    ) -> Result<(), ReplyError> {
-        let text = change
-            .text
-            .as_deref()
-            .map(one_line)
-            .filter(|t| !t.is_empty());
+    fn apply_bullet(&mut self, topic: usize, change: Change) {
+        let text = one_line(change.text.as_deref());
         let detail = change.detail.as_deref().map(paragraphs);
-        let removed = self.remove_combined(topic, &change);
-        let known = self.topics[topic]
-            .bullets
-            .iter_mut()
-            .find(|b| change.id == Some(b.id));
-        let id = match known {
-            Some(bullet) => {
-                let id = bullet.id;
+        // A bullet stays in its topic, also when the reply names it under
+        // another one.
+        let id = match change.id.and_then(|id| self.bullet_at(id)) {
+            Some((t, b)) => {
+                let bullet = &mut self.topics[t].bullets[b];
                 if let Some(text) = text {
                     bullet.text = text;
                 }
-                match &detail {
-                    Some(detail) if detail.is_empty() => {}
-                    Some(detail) if shown.contains(&id) || bullet.detail.is_empty() => {
-                        bullet.detail.clone_from(detail);
-                    }
-                    Some(detail) => {
-                        bullet.detail.push_str("\n\n");
-                        bullet.detail.push_str(detail);
-                    }
-                    None => {}
+                if let Some(detail) = detail.filter(|d| !d.is_empty()) {
+                    bullet.detail = detail;
                 }
-                id
+                bullet.id
             }
             None => {
-                let text = text.ok_or(ReplyError::UnknownItem("bullet"))?;
+                let Some(text) = text else {
+                    return;
+                };
                 let id = self.new_id();
                 self.topics[topic].bullets.push(Bullet {
                     id,
                     text,
-                    detail: detail.clone().unwrap_or_default(),
-                    combined: Vec::new(),
+                    detail: detail.unwrap_or_default(),
                 });
                 id
             }
         };
-        let was_current = removed.iter().any(|b| self.current == Some(b.id));
-        if let Some(bullet) = self.topics[topic].bullets.iter_mut().find(|b| b.id == id) {
-            for old in removed {
-                // A new detail replaces what the model saw. A detail that it
-                // did not see stays.
-                let replaced =
-                    shown.contains(&old.id) && detail.as_ref().is_some_and(|d| !d.is_empty());
-                if !replaced && !old.detail.is_empty() {
-                    if !bullet.detail.is_empty() {
-                        bullet.detail.push_str("\n\n");
-                    }
-                    bullet.detail.push_str(&old.detail);
-                }
-                bullet.combined.push(old.id);
-                bullet.combined.extend(old.combined);
-            }
-        }
-        self.recent
-            .retain(|r| *r != id && !change.combine.contains(r));
-        self.recent.push(id);
-        if change.current == Some(true) || was_current {
+        if change.current == Some(true) {
             self.current = Some(id);
         }
-        Ok(())
     }
 
-    /// Take out the bullets that `change` combines into its bullet.
-    fn remove_combined(&mut self, topic: usize, change: &BulletChange) -> Vec<Bullet> {
-        let bullets = &mut self.topics[topic].bullets;
-        let mut removed = Vec::new();
-        for id in change.combine.iter().filter(|id| change.id != Some(**id)) {
-            if let Some(at) = bullets.iter().position(|b| b.id == *id) {
-                removed.push(bullets.remove(at));
+    /// The whole outline in `reply`, from a tidy-up. The items get new ids.
+    /// The current bullet is the one with the mark, else the bullet with the
+    /// text of the current bullet before.
+    pub fn replace(&self, reply: &str) -> Result<Self, ReplyError> {
+        let before = self
+            .current
+            .and_then(|id| self.bullet_at(id))
+            .map(|(t, b)| self.topics[t].bullets[b].text.clone());
+        let mut next = Self::default();
+        for change in reply_of(reply)?.topics {
+            let Some(title) = one_line(change.title.as_deref()) else {
+                continue;
+            };
+            let id = next.new_id();
+            let mut topic = Topic {
+                id,
+                title,
+                bullets: Vec::new(),
+            };
+            for bullet in change.bullets {
+                let Some(text) = one_line(bullet.text.as_deref()) else {
+                    continue;
+                };
+                let id = next.new_id();
+                if bullet.current == Some(true) || before.as_ref() == Some(&text) {
+                    next.current = Some(id);
+                }
+                let detail = bullet.detail.as_deref().map(paragraphs).unwrap_or_default();
+                topic.bullets.push(Bullet { id, text, detail });
+            }
+            if !topic.bullets.is_empty() {
+                next.topics.push(topic);
             }
         }
-        removed
+        if next.topics.is_empty() {
+            return Err(ReplyError::Empty);
+        }
+        Ok(next)
     }
 
     /// The outline as Markdown (KTD7): a heading for each topic, a list item
@@ -383,7 +392,6 @@ impl Outline {
                         id,
                         text,
                         detail: String::new(),
-                        combined: Vec::new(),
                     });
                     outline.last_id = id;
                 }
@@ -464,6 +472,9 @@ pub struct Request<'a> {
     pub note_id: &'a str,
     pub prompt: &'a Prompt,
     pub user: UserText<'a>,
+    /// How long the note has recorded, so the model knows the scale of a
+    /// topic.
+    pub minutes: u32,
 }
 
 /// One successful update.
@@ -523,27 +534,23 @@ impl Updater {
         })
     }
 
-    /// Update `outline` with the first step of `speech`.
-    pub async fn update(
-        &self,
-        outline: &Outline,
-        speech: &str,
-        request: Request<'_>,
-    ) -> Result<Updated, UpdateError> {
-        let known = outline.for_request();
-        let messages = |speech: &str| {
-            prompts::outline_update(&known, speech, &request.prompt.text, request.user)
-        };
-        let fixed = tokens::with_margin(prompts::cost(&messages("")));
+    /// The bytes of text that fit beside `fixed` messages.
+    fn room(&self, fixed: &[Message]) -> usize {
+        let fixed = tokens::with_margin(prompts::cost(fixed));
         let reply = REPLY_ROOM.min(self.limit / 4) as usize;
         let room = (self.limit as usize).saturating_sub(fixed + reply);
-        let bytes = (room as f64 * tokens::BYTES_PER_TOKEN / (1.0 + tokens::MARGIN)) as usize;
-        if bytes < MIN_STEP_CHARS {
-            return Err(UpdateError::TooSmall);
-        }
-        let used = step_end(speech, bytes.min(STEP_CHARS));
-        let messages = messages(&speech[..used]);
-        let cost = tokens::with_margin(prompts::cost(&messages));
+        (room as f64 * tokens::BYTES_PER_TOKEN / (1.0 + tokens::MARGIN)) as usize
+    }
+
+    /// Send `messages` and apply the reply with `apply`. A reply that does
+    /// not parse gets one new try.
+    async fn send(
+        &self,
+        note_id: &str,
+        messages: &[Message],
+        apply: impl Fn(&str) -> Result<Outline, ReplyError>,
+    ) -> Result<(Outline, Completion), UpdateError> {
+        let cost = tokens::with_margin(prompts::cost(messages));
         let allowance =
             tokens::reply_allowance(self.limit, cost, self.output_max, self.reply_kind).first;
         // One context size for all updates, so Ollama does not load the
@@ -551,17 +558,99 @@ impl Updater {
         let num_ctx = self
             .ollama
             .then(|| context_size(self.limit as usize, self.limit));
-        let label = Label::note(request.note_id, RequestKind::Outline);
-        let completion = self
-            .client
-            .complete(&label, &messages, allowance, num_ctx)
+        let label = Label::note(note_id, RequestKind::Outline);
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let completion = self
+                .client
+                .complete(&label, messages, allowance, num_ctx)
+                .await?;
+            match apply(&completion.text) {
+                Ok(outline) => return Ok((outline, completion)),
+                Err(e) if tries < TRIES => {
+                    log::info!("the outline reply of {note_id} was not used ({e}); trying again");
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+
+    /// Update `outline` with the first step of `speech`. `earlier` is the
+    /// speech before it, as context.
+    pub async fn update(
+        &self,
+        outline: &Outline,
+        earlier: &str,
+        speech: &str,
+        request: Request<'_>,
+    ) -> Result<Updated, UpdateError> {
+        let known = outline.for_request();
+        let messages = |earlier: &str, speech: &str| {
+            prompts::outline_update(
+                &known,
+                earlier,
+                speech,
+                request.minutes,
+                &request.prompt.text,
+                request.user,
+            )
+        };
+        let room = self.room(&messages("", ""));
+        if room < MIN_STEP_CHARS {
+            return Err(UpdateError::TooSmall);
+        }
+        let used = step_end(speech, room.min(STEP_CHARS));
+        // The context gets the room that the speech does not need.
+        let earlier = tail(earlier, (room - used).min(CONTEXT_CHARS));
+        let messages = messages(earlier, &speech[..used]);
+        let (outline, completion) = self
+            .send(request.note_id, &messages, |reply| outline.merge(reply))
             .await?;
         Ok(Updated {
-            outline: outline.merge(&completion.text)?,
+            outline,
             used,
             completion,
         })
     }
+
+    /// The whole outline again, with topics of the right size.
+    pub async fn tidy(
+        &self,
+        outline: &Outline,
+        request: Request<'_>,
+    ) -> Result<(Outline, Completion), UpdateError> {
+        let messages = prompts::outline_tidy(
+            &outline.for_request(),
+            request.minutes,
+            &request.prompt.text,
+            request.user,
+        );
+        if self.room(&messages) == 0 {
+            return Err(UpdateError::TooSmall);
+        }
+        self.send(request.note_id, &messages, |reply| outline.replace(reply))
+            .await
+    }
+}
+
+/// The last `max` bytes of `text` at most, from the start of a line or a
+/// word when possible.
+pub fn tail(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut start = text.len() - max;
+    while !text.is_char_boundary(start) {
+        start += 1;
+    }
+    let rest = &text[start..];
+    let cut = rest
+        .find('\n')
+        .filter(|at| *at < max / 2)
+        .or_else(|| rest.find(' '))
+        .map_or(0, |at| at + 1);
+    &rest[cut..]
 }
 
 /// The end of the first step of `speech`: all of it, or at most `max`
@@ -617,27 +706,6 @@ mod tests {
     }
 
     #[test]
-    fn detail_that_the_model_did_not_see_gets_an_addition() {
-        let mut outline = outline(&[HIRING]);
-        let change =
-            r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "detail": "Finance agrees."}]}]}"#;
-        assert_eq!(
-            outline.merge(change).unwrap().topics[0].bullets[0].detail,
-            "Finance agrees."
-        );
-        for _ in 0..RECENT {
-            outline = outline.merge(RELEASE).unwrap();
-        }
-        let request = outline.for_request();
-        assert!(!request.contains("The budget covers one."));
-        assert!(request.contains("detail_hidden"));
-        assert_eq!(
-            outline.merge(change).unwrap().topics[0].bullets[0].detail,
-            "The budget covers one.\n\nFinance agrees."
-        );
-    }
-
-    #[test]
     fn a_new_item_can_have_an_id_that_the_model_made_up() {
         let after = outline(&[HIRING])
             .merge(
@@ -665,71 +733,59 @@ mod tests {
     }
 
     #[test]
-    fn a_request_marks_a_topic_that_has_many_bullets() {
-        let mut outline = outline(&[HIRING]);
-        assert!(!outline.for_request().contains("full"));
-        for i in 1..FULL_TOPIC {
-            let more =
-                format!(r#"{{"topics": [{{"id": 1, "bullets": [{{"text": "Point {i}."}}]}}]}}"#);
-            outline = outline.merge(&more).unwrap();
-        }
-        assert!(outline.for_request().contains(r#""full":true"#));
-    }
-
-    #[test]
-    fn bullets_of_a_topic_combine_and_keep_the_detail_that_the_model_did_not_see() {
-        let before = outline(&[
-            HIRING,
-            r#"{"topics": [{"id": 1, "bullets": [
-                {"text": "Two hires.", "detail": "Dana said so.", "current": true}]}]}"#,
-        ]);
+    fn a_reply_with_small_mistakes_in_its_shape_is_used() {
+        let before = outline(&[HIRING, RELEASE]);
+        // A bullet in the place of a topic, a bullet under another topic,
+        // and a change of a bullet that does not exist.
         let after = before
-            .merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "text": "Two hires by March.", "combine": [3]}]}]}"#)
+            .merge(
+                r#"{"topics": [
+                    {"id": 2, "text": "Three engineers by March.", "current": true},
+                    {"id": 3, "bullets": [{"id": 4, "detail": "Testing is very late."}]},
+                    {"id": 1, "bullets": [{"id": 77, "detail": "No text."}]}]}"#,
+            )
             .unwrap();
-        let bullets = &after.topics[0].bullets;
-        assert_eq!(bullets.len(), 1);
-        assert_eq!(bullets[0].text, "Two hires by March.");
-        assert_eq!(bullets[0].detail, "The budget covers one.\n\nDana said so.");
-        assert_eq!(bullets[0].combined, [3]);
+        assert_eq!(after.topics[0].bullets[0].text, "Three engineers by March.");
+        assert_eq!(after.topics[0].bullets.len(), 1);
+        assert_eq!(after.topics[1].bullets[0].detail, "Testing is very late.");
         assert_eq!(after.current, Some(2));
-
-        // A new detail stands for both details that the model saw.
-        let after = before
-            .merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "detail": "Both.", "combine": [3]}]}]}"#)
+        // A new bullet with no topic goes to the topic of the current bullet.
+        let after = after
+            .merge(r#"{"topics": [{"text": "Dana asks finance."}]}"#)
             .unwrap();
-        assert_eq!(after.topics[0].bullets[0].detail, "Both.");
-
-        // A bullet of another topic is not in reach.
-        let two = outline(&[HIRING, RELEASE]);
-        let after = two
-            .merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "combine": [4]}]}]}"#)
-            .unwrap();
-        assert_eq!(after.topics, two.topics);
+        assert_eq!(after.topics[0].bullets[1].text, "Dana asks finance.");
+        assert!(matches!(
+            before.merge("I can't do that."),
+            Err(ReplyError::Shape(_))
+        ));
+        assert_eq!(
+            before.merge("```json\n{\"topics\": []}\n```").unwrap(),
+            before
+        );
     }
 
     #[test]
-    fn a_reply_that_does_not_fit_the_outline_is_refused() {
-        let outline = outline(&[HIRING]);
-        assert!(matches!(
-            outline.merge("I can't do that."),
-            Err(ReplyError::Shape(_))
-        ));
-        assert!(matches!(
-            outline.merge(r#"{"items": []}"#),
-            Err(ReplyError::Shape(_))
-        ));
-        assert_eq!(
-            outline.merge(r#"{"topics": [{"id": 9, "bullets": []}]}"#),
-            Err(ReplyError::UnknownItem("topic"))
-        );
-        assert_eq!(
-            outline.merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 9, "detail": "x"}]}]}"#),
-            Err(ReplyError::UnknownItem("bullet"))
-        );
-        assert_eq!(
-            outline.merge("```json\n{\"topics\": []}\n```").unwrap(),
-            outline
-        );
+    fn a_tidy_up_replaces_the_outline_and_keeps_the_current_bullet() {
+        let before = outline(&[HIRING, RELEASE]);
+        let after = before
+            .replace(
+                r#"{"topics": [{"title": "Plans", "bullets": [
+                    {"text": "Two engineers by March.", "detail": "The budget covers one."},
+                    {"text": "It moves to May."}]}, {"title": "Empty", "bullets": []}]}"#,
+            )
+            .unwrap();
+        assert_eq!(after.topics.len(), 1);
+        assert_eq!(after.topics[0].bullets.len(), 2);
+        assert_eq!(after.current, Some(after.topics[0].bullets[1].id));
+        assert_eq!(before.replace(r#"{"topics": []}"#), Err(ReplyError::Empty));
+    }
+
+    #[test]
+    fn the_context_is_the_end_of_the_earlier_speech() {
+        assert_eq!(tail("one two three", 100), "one two three");
+        assert_eq!(tail("one two three", 9), "three");
+        assert_eq!(tail("first line\nsecond line", 15), "second line");
+        assert_eq!(tail("ééé", 3), "é");
     }
 
     #[test]
