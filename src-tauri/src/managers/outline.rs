@@ -60,6 +60,9 @@ const LAST_WAITS: [Duration; 3] = [
 const UNAVAILABLE_WAIT: Duration = Duration::from_secs(30);
 /// The failed updates in a row before the surface shows a message (R16).
 const SHOWN_FAILURES: u32 = 3;
+/// A summary can take much longer, but the updates of a note wait for each
+/// other. A slow local model must have the time for a tidy-up.
+const REQUEST_LIMIT: Duration = Duration::from_secs(5 * 60);
 const TICK: Duration = Duration::from_secs(1);
 
 /// A position in the live transcript. The text before it was read.
@@ -223,17 +226,30 @@ fn live_start_ms(live: &LiveTranscript) -> Option<u64> {
 
 /// The text of the saved transcript in `home` from `from_ms` to `to_ms`, and
 /// the note time after its last turn.
-fn transcript_text(home: &Path, from_ms: u64, to_ms: Option<u64>) -> (String, u64) {
+///
+/// With `cut`, the outline stopped at `from_ms` in the middle of the speech:
+/// the turn that started before it can continue after it, so it goes in
+/// again.
+fn transcript_text(home: &Path, from_ms: u64, to_ms: Option<u64>, cut: bool) -> (String, u64) {
     use library::scan::{READ_TIMEOUT, Read, read_timed};
     use summarize::chunk::Line;
     let Read::Bytes(bytes) = read_timed(home.join(pipeline::join::TRANSCRIPT_FILE), READ_TIMEOUT)
     else {
         return (String::new(), 0);
     };
+    let text = String::from_utf8_lossy(&bytes);
+    let turns: Vec<_> = pipeline::summarize::lines_of(&text)
+        .into_iter()
+        .filter(|line| matches!(line, Line::Turn(_)))
+        .collect();
+    let before = turns
+        .iter()
+        .filter(|line| matches!(line, Line::Turn(t) if t.position_ms < from_ms))
+        .count();
+    let first = before.saturating_sub(usize::from(cut));
     let (mut lines, mut end) = (Vec::new(), 0);
-    for line in pipeline::summarize::lines_of(&String::from_utf8_lossy(&bytes)) {
+    for line in turns.into_iter().skip(first) {
         if let Line::Turn(turn) = &line
-            && turn.position_ms >= from_ms
             && to_ms.is_none_or(|to| turn.position_ms < to)
         {
             end = turn.position_ms + 1;
@@ -256,15 +272,16 @@ enum Job {
 
 #[derive(Debug)]
 enum Failure {
-    /// The provider could not be reached. It does not count as a try.
-    Offline(String),
+    /// The provider could not be reached, or the key store is locked. It
+    /// does not count as a try.
+    Unavailable(String),
     Failed(String),
 }
 
 impl Failure {
     fn text(&self) -> &str {
         match self {
-            Self::Offline(text) | Self::Failed(text) => text,
+            Self::Unavailable(text) | Self::Failed(text) => text,
         }
     }
 }
@@ -420,7 +437,7 @@ impl Note {
                     self.id,
                     failure.text()
                 );
-                if matches!(failure, Failure::Offline(_)) {
+                if matches!(failure, Failure::Unavailable(_)) {
                     self.wait_until = Some(now + UNAVAILABLE_WAIT);
                 }
             }
@@ -436,7 +453,7 @@ impl Note {
             self.failures += 1;
             return;
         }
-        if matches!(failure, Failure::Offline(_)) {
+        if matches!(failure, Failure::Unavailable(_)) {
             self.wait_until = Some(now + UNAVAILABLE_WAIT);
             return;
         }
@@ -761,6 +778,7 @@ impl OutlineManager {
                     saved.tidied_ms = file.covers_ms;
                     saved.on = file.on;
                     saved.user_set = file.user_set;
+                    saved.end_missing = file.end_missing;
                     saved.preamble = file.preamble;
                 }
                 None => {
@@ -778,6 +796,7 @@ impl OutlineManager {
         // it goes in first when the user turns the outline on (R13, R29). A
         // save deletes the live rows of a recording, so the speech of a
         // saved recording is in `transcript.md`.
+        let cut = !saved.on || saved.end_missing;
         saved.end_missing = false;
         let live = match self.live.transcript(&store, id) {
             Ok(live) => live,
@@ -788,7 +807,7 @@ impl OutlineManager {
             }
         };
         let (earlier, earlier_end) = home_of(self.record(id).as_ref())
-            .map(|home| transcript_text(&home, saved.covers_ms, live_start_ms(&live)))
+            .map(|home| transcript_text(&home, saved.covers_ms, live_start_ms(&live), cut))
             .unwrap_or_default();
         let (speech, cursor, heard) = new_speech(&live, Cursor::default(), saved.covers_ms);
         saved.waiting = [earlier, speech]
@@ -874,7 +893,7 @@ impl OutlineManager {
                 earlier,
                 speech,
             };
-            let result = manager.request(&id, minutes, job).await;
+            let result = manager.request_in_time(&id, minutes, job).await;
             match &result {
                 Ok(updated) => log::info!(
                     "updated the outline of {id}: {} characters of speech, {} input and {} output tokens",
@@ -898,7 +917,9 @@ impl OutlineManager {
         };
         let (manager, id) = (Arc::clone(self), id.to_string());
         tauri::async_runtime::spawn(async move {
-            let result = manager.request(&id, minutes, Job::Tidy { outline }).await;
+            let result = manager
+                .request_in_time(&id, minutes, Job::Tidy { outline })
+                .await;
             if result.is_ok() {
                 log::info!("tidied the outline of {id}");
             }
@@ -920,6 +941,17 @@ impl OutlineManager {
         }
     }
 
+    async fn request_in_time(
+        self: &Arc<Self>,
+        id: &str,
+        minutes: u32,
+        job: Job,
+    ) -> Result<Updated, Failure> {
+        tokio::time::timeout(REQUEST_LIMIT, self.request(id, minutes, job))
+            .await
+            .unwrap_or_else(|_| Err(Failure::Failed("The AI provider took too long.".into())))
+    }
+
     /// Send one request with the endpoint, the prompt and the details of
     /// the note now.
     async fn request(
@@ -939,9 +971,8 @@ impl OutlineManager {
         .await
         .map_err(|e| Failure::Failed(e.to_string()))?;
         let endpoint = endpoint.map_err(|problem| match problem {
-            EndpointProblem::Unconfigured(why) | EndpointProblem::Locked(why) => {
-                Failure::Failed(why)
-            }
+            EndpointProblem::Unconfigured(why) => Failure::Failed(why),
+            EndpointProblem::Locked(why) => Failure::Unavailable(why),
         })?;
         let details = details.map_err(|e| Failure::Failed(e.to_string()))?;
         // Read for each request, so a change of the type changes the prompt
@@ -1020,9 +1051,11 @@ impl OutlineManager {
         if current.is_some() && current != known {
             log::info!("the outline of {id} changed on another computer; it stays");
             self.forget(id);
+            self.emit(id);
             return;
         }
-        let written = if empty && current.is_none() {
+        // The front matter keeps the choice of the user for a resume (R29).
+        let written = if empty && current.is_none() && !file.user_set {
             Ok(None)
         } else {
             pipeline::outline::write(&home, &file).map(Some)
@@ -1050,10 +1083,16 @@ impl OutlineManager {
 
     fn forget(&self, id: &str) {
         let store = self.capture.shared_store();
-        if let Err(e) = pipeline::lock(&store).clear_result_state(id, STATE) {
+        let store = pipeline::lock(&store);
+        if let Err(e) = store.clear_result_state(id, STATE) {
             log::warn!("could not remove the live outline of {id}: {e}");
             return;
         }
+        // The WAL can still hold the speech of earlier states.
+        if !matches!(store.checkpoint_wal(), Ok(true)) {
+            log::warn!("the store WAL can still hold the live outline of {id}");
+        }
+        drop(store);
         self.notes().retain(|n| n.id != id || n.recording);
     }
 
@@ -1148,7 +1187,7 @@ fn minutes(heard_ms: u64) -> u32 {
 /// not a failure of the update.
 fn failure(error: SummarizeError) -> Failure {
     match error {
-        SummarizeError::Transport(_) => Failure::Offline(error.to_string()),
+        SummarizeError::Transport(_) => Failure::Unavailable(error.to_string()),
         other => Failure::Failed(other.to_string()),
     }
 }
@@ -1346,7 +1385,7 @@ mod tests {
         note.stop();
         for i in 0..10 {
             note.finish_update(
-                Err(Failure::Offline("offline".into())),
+                Err(Failure::Unavailable("offline".into())),
                 after(start, i * 30),
             );
         }
@@ -1364,7 +1403,7 @@ mod tests {
         for i in 0..3 {
             let at = after(start, i * 60);
             assert!(note.due(at));
-            note.finish_update(Err(Failure::Offline("offline".into())), at);
+            note.finish_update(Err(Failure::Unavailable("offline".into())), at);
         }
         assert_eq!(note.failures, SHOWN_FAILURES);
         assert_eq!(note.error.as_deref(), Some("offline"));
@@ -1390,11 +1429,13 @@ mod tests {
             "# Transcript\n\n- [00:00:05] Speaker 1: Old.\n- [00:01:00] Speaker 1: New.\n- [00:02:00] Speaker 1: Live.\n",
         )
         .unwrap();
-        let (text, end) = transcript_text(home.path(), 6_000, Some(120_000));
+        let (text, end) = transcript_text(home.path(), 6_000, Some(120_000), false);
         assert!(text.contains("New.") && !text.contains("Old.") && !text.contains("Live."));
+        let (text, _) = transcript_text(home.path(), 6_000, Some(120_000), true);
+        assert!(text.contains("New.") && text.contains("Old."));
         assert_eq!(end, 60_001);
         assert_eq!(
-            transcript_text(home.path(), 120_001, None),
+            transcript_text(home.path(), 120_001, None, false),
             (String::new(), 0)
         );
     }

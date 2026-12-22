@@ -111,6 +111,17 @@ struct Change {
     bullets: Vec<Change>,
 }
 
+impl Change {
+    /// An id that the outline did not have before the reply is made up. It
+    /// must not match an item that the same reply added.
+    fn forget_ids_after(&mut self, last: u32) {
+        self.id = self.id.filter(|id| *id <= last);
+        for bullet in &mut self.bullets {
+            bullet.forget_ids_after(last);
+        }
+    }
+}
+
 /// `text` on one line, with single spaces. `None` when it has no text.
 fn one_line(text: Option<&str>) -> Option<String> {
     let line = text?.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -135,7 +146,16 @@ fn reply_of(reply: &str) -> Result<Reply, ReplyError> {
         .into_iter()
         .next()
         .ok_or_else(|| ReplyError::Shape("it has no JSON object".into()))?
-        .map_err(|e| ReplyError::Shape(e.to_string()))
+        .map_err(|e: serde_json::Error| {
+            // The text of the error can quote the reply, and this goes to
+            // the log.
+            ReplyError::Shape(format!(
+                "{:?} error at line {} column {}",
+                e.classify(),
+                e.line(),
+                e.column()
+            ))
+        })
 }
 
 impl Outline {
@@ -188,13 +208,14 @@ impl Outline {
     /// meaning that it can, and ignores a change that it cannot place.
     pub fn merge(&self, reply: &str) -> Result<Self, ReplyError> {
         let mut next = self.clone();
-        for change in reply_of(reply)?.topics {
+        for mut change in reply_of(reply)?.topics {
+            change.forget_ids_after(self.last_id);
             next.apply_topic(change);
         }
         Ok(next)
     }
 
-    fn apply_topic(&mut self, change: Change) {
+    fn apply_topic(&mut self, mut change: Change) {
         let title = one_line(change.title.as_deref());
         let known = change
             .id
@@ -241,6 +262,10 @@ impl Outline {
                 at
             }
             None => {
+                // A model can number the bullets of its new topic from 1.
+                for bullet in change.bullets.iter_mut().filter(|b| b.text.is_some()) {
+                    bullet.id = None;
+                }
                 let id = self.new_id();
                 self.topics.push(Topic {
                     id,
@@ -803,6 +828,52 @@ mod tests {
         {"text": "Two engineers by March.", "detail": "The budget covers one."}]}]}"#;
     const RELEASE: &str = r#"{"topics": [{"title": "Release", "bullets": [
         {"text": "It moves to May.", "detail": "Testing is late.", "current": true}]}]}"#;
+
+    #[test]
+    fn made_up_ids_never_overwrite_a_bullet() {
+        let texts = |o: &Outline| -> Vec<String> {
+            o.topics
+                .iter()
+                .flat_map(|t| &t.bullets)
+                .map(|b| b.text.clone())
+                .collect()
+        };
+        let first = Outline::default()
+            .merge(r#"{"topics": [{"id": 1, "title": "Office", "bullets": [{"id": 2, "text": "Lease ends in June."}, {"id": 3, "text": "Two rooms are free."}]}]}"#)
+            .unwrap();
+        assert_eq!(
+            texts(&first),
+            ["Lease ends in June.", "Two rooms are free."]
+        );
+        for ids in [[4, 5, 6], [1, 2, 3]] {
+            let [t, a, b] = ids;
+            let reply = format!(
+                r#"{{"topics": [{{"title": "Hiring", "id": {}, "bullets": [{{"id": {a}, "text": "Two engineers."}}, {{"id": {b}, "text": "Start in March."}}]}}]}}"#,
+                if t == 1 {
+                    "null".to_string()
+                } else {
+                    t.to_string()
+                }
+            );
+            assert_eq!(
+                texts(&first.merge(&reply).unwrap()),
+                [
+                    "Lease ends in June.",
+                    "Two rooms are free.",
+                    "Two engineers.",
+                    "Start in March."
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn a_reply_error_does_not_quote_the_reply() {
+        let error = Outline::default()
+            .merge(r#"{"topics": [{"title": "Office", "bullets": ["Secret lease"]}]}"#)
+            .unwrap_err();
+        assert!(!error.to_string().contains("Secret"));
+    }
 
     #[test]
     fn a_return_to_an_earlier_topic_changes_it_in_its_place() {

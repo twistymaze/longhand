@@ -20,7 +20,7 @@
 //!
 //! An event on the shared settings file, the Background file or in the
 //! prompts folder of the storage folder (`.longhand/settings.json`,
-//! `.longhand/background.md`, `.longhand/prompts/`) starts
+//! `.longhand/background.md`, `.longhand/prompts/`, `.longhand/outline-prompts/`) starts
 //! no note scan. It asks the shared settings manager to read the shared
 //! files again. The full scan each minute asks for that read too, because a
 //! sync can deliver a change with no event (KTD13).
@@ -39,7 +39,7 @@ use notify_debouncer_full::{DebounceEventResult, Debouncer, RecommendedCache, ne
 use serde::{Deserialize, Serialize};
 use shared_settings::background::BACKGROUND_FILE;
 use shared_settings::file::{LONGHAND_FOLDER, SETTINGS_FILE};
-use shared_settings::prompts::PROMPTS_FOLDER;
+use shared_settings::prompts::{OUTLINE_PROMPTS_FOLDER, PROMPTS_FOLDER};
 use specta::Type;
 
 /// The rows that a library reconcile changed (KTD10). `changed` holds
@@ -97,7 +97,7 @@ pub type SharedFn = Box<dyn FnMut() + Send + 'static>;
 
 /// Whether `relative`, a path in the storage folder, is a shared settings
 /// path: the `.longhand/` folder itself, its `settings.json`, its
-/// `background.md`, or a path in its `prompts/` folder. The library marker
+/// `background.md`, or a path in its `prompts/` or `outline-prompts/` folder. The library marker
 /// and other `.longhand/` paths are not. Only the exact file names count:
 /// a conflict copy such as `background 2.md` is not a shared path.
 fn is_shared_path(relative: &Path) -> bool {
@@ -110,7 +110,7 @@ fn is_shared_path(relative: &Path) -> bool {
         Some(Component::Normal(name)) if name == SETTINGS_FILE || name == BACKGROUND_FILE => {
             components.next().is_none()
         }
-        Some(Component::Normal(name)) => name == PROMPTS_FOLDER,
+        Some(Component::Normal(name)) => name == PROMPTS_FOLDER || name == OUTLINE_PROMPTS_FOLDER,
         Some(_) => false,
     }
 }
@@ -597,6 +597,7 @@ mod tests {
             "/var/notes/.longhand/settings.json",
             "/var/notes/.longhand/background.md",
             "/private/var/notes/.longhand/prompts/Recap.md",
+            "/var/notes/.longhand/outline-prompts/Scenes.md",
             "/var/notes/.longhand/prompts/Recap 2.md",
             "/var/notes/.longhand/prompts",
             "/var/notes/.longhand",

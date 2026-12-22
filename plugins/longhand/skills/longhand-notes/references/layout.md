@@ -45,7 +45,7 @@
 | `notes.md` | The notes that the user typed. | The user and Longhand |
 | `transcript.md` | The transcript. A note whose transcript Longhand removed has no `transcript.md`. | Longhand, then the user |
 | `summary.md` | The summary. | Longhand, then the user |
-| `outline.md` | The live outline: the outline of topics that Longhand wrote during the recording. Only a note whose outline was on has it. A `## ` heading for each topic, a `- ` bullet below it, and the detail of a bullet as indented paragraphs. | Longhand, then the user |
+| `outline.md` | The live outline: the outline of topics that Longhand wrote during the recording. Only a note whose outline was on has it. A `## ` heading for each topic, a `- ` bullet below it, and the detail of a bullet as indented paragraphs. The front matter keys `covers_ms`, `on`, `user_set` and `end_missing` are records of Longhand: do not change them. | Longhand, then the user |
 | `longhand.json` | Longhand's records: the layout number, the note id, the start time, the segments, the fingerprints, the result state, the summary data and, for an imported note, the source file. See [The layouts of `longhand.json`](#the-layouts-of-longhandjson). | Longhand only |
 | `recognition.jsonl` | The recognition data that Transcribe Again and Resume use. | Longhand only |
 | `transcript.removed` | The transcript marker: Longhand removed the transcript of the note. The note then has no `transcript.md` and no `recognition.jsonl`. | Longhand only |

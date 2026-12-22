@@ -43,5 +43,5 @@ Longhand makes the type folder when the first note gets the type. You can also m
 
 1. Make sure that no note of the type is busy, and make a snapshot.
 2. Move each note of the type to another type or to General. Then delete the empty type folder.
-3. In `settings.json`, remove the name from `note_types` and its key from `note_type_prompts`. If `default_note_type` names the type, set it to `null` (General).
+3. In `settings.json`, remove the name from `note_types` and its key from `note_type_prompts`, `note_type_outline_prompts` and `note_type_outlines`. If `default_note_type` names the type, set it to `null` (General).
 4. Compare.
