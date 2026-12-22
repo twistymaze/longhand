@@ -26,6 +26,7 @@ use crate::managers::import::ImportManager;
 use crate::managers::library::{LibraryChanged, LibraryWatcher, Timing};
 use crate::managers::live::LiveManager;
 use crate::managers::models::{ModelState, ModelsManager};
+use crate::managers::outline::OutlineManager;
 use crate::managers::settings;
 use crate::managers::shared::SharedSettingsManager;
 use crate::managers::watched_folder::{
@@ -446,6 +447,16 @@ fn endpoint_from_settings(
     })
 }
 
+/// The endpoint of the active provider now, with its key.
+pub(super) fn current_endpoint(
+    app: &AppHandle,
+    secrets: &SecretStore,
+) -> Result<SummaryEndpoint, EndpointProblem> {
+    endpoint_from_settings(settings::get_settings(app), |location| {
+        location.read(secrets)
+    })
+}
+
 struct Models {
     app: AppHandle,
     models: Arc<ModelsManager>,
@@ -542,9 +553,7 @@ impl EngineProvider for Models {
     }
 
     fn summary_endpoint(&self) -> Result<SummaryEndpoint, EndpointProblem> {
-        endpoint_from_settings(settings::get_settings(&self.app), |location| {
-            location.read(self.secrets.as_ref())
-        })
+        current_endpoint(&self.app, &self.secrets)
     }
 
     fn summary_prompt(&self, note_type: Option<&str>) -> summarize::Prompt {
@@ -733,14 +742,16 @@ fn ends_work(event: &RunnerEvent) -> bool {
 
 /// True while a recording runs, or while the live worker saves its last
 /// part after Stop and holds the engine (KTD9): the audio stages and the
-/// conversion of an import wait. It locks the capture state, so a caller
+/// conversion of an import wait. They also wait while the live outline has
+/// not read the last text: the stages change the live rows. It locks the capture state, so a caller
 /// must not hold the store lock.
 fn suspended(
     capture: &Arc<CaptureManager>,
     live: &Arc<LiveManager>,
+    outline: &Arc<OutlineManager>,
 ) -> impl Fn() -> bool + Send + Sync + 'static {
-    let (capture, live) = (Arc::clone(capture), Arc::clone(live));
-    move || capture.is_capturing() || live.busy()
+    let (capture, live, outline) = (Arc::clone(capture), Arc::clone(live), Arc::clone(outline));
+    move || capture.is_capturing() || live.busy() || outline.reads_last_speech()
 }
 
 /// `summary` is true when the Summarize stage made the summary
@@ -783,6 +794,7 @@ fn readiness_of(missing: Vec<String>, downloading: impl Fn(&str) -> bool) -> Rea
 pub struct ProcessingManager {
     runner: Arc<Runner>,
     live: Arc<LiveManager>,
+    outline: Arc<OutlineManager>,
     app: AppHandle,
     /// The Transcribe Again check reads if the artifacts of a run are on
     /// disk (KTD2).
@@ -845,6 +857,7 @@ impl ProcessingManager {
         app: &AppHandle,
         capture: &Arc<CaptureManager>,
         live: &Arc<LiveManager>,
+        outline: &Arc<OutlineManager>,
         models: Arc<ModelsManager>,
         secrets: Arc<SecretStore>,
         liveness: session_core::jobs::Liveness,
@@ -858,7 +871,7 @@ impl ProcessingManager {
                 models: Arc::clone(&models),
                 secrets,
             }),
-            suspended: Box::new(suspended(capture, live)),
+            suspended: Box::new(suspended(capture, live, outline)),
             events: Box::new(move |event| {
                 if let RunnerEvent::Saved { path, summary, .. } = &event {
                     notify_saved(&events, path, *summary);
@@ -933,7 +946,7 @@ impl ProcessingManager {
         let imports = Arc::new(ImportManager::new(
             app,
             capture,
-            Box::new(suspended(capture, live)),
+            Box::new(suspended(capture, live, outline)),
             runner.claims().clone(),
             Arc::clone(&early_homes),
         ));
@@ -952,6 +965,7 @@ impl ProcessingManager {
             imports,
             runner,
             live: Arc::clone(live),
+            outline: Arc::clone(outline),
             app: app.clone(),
             models,
             store: capture.shared_store(),
@@ -1724,7 +1738,7 @@ impl ProcessingManager {
             }),
             open_sources: Box::new(move || sources.open_sources()),
             retry: Box::new(move || retry.retry()),
-            suspended: Box::new(suspended(&capture, &self.live)),
+            suspended: Box::new(suspended(&capture, &self.live, &self.outline)),
             free_space: Box::new(recorder::storage::available_space),
             dataless: Box::new(watched_folder::is_dataless),
             hash: Arc::new(audio_import::hash_file_counted),
@@ -1822,6 +1836,11 @@ impl ProcessingManager {
         self.live.shutdown();
         self.runner.shutdown();
         self.in_use.stop();
+    }
+
+    /// A job of the summary queue runs or waits.
+    pub fn summary_active(&self) -> bool {
+        self.runner.summary_active()
     }
 
     /// A session was queued or capture ended.

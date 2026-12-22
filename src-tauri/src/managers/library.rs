@@ -1407,13 +1407,24 @@ mod tests {
         // AE2: B shows A's change with no restart.
         let root = marked_root();
         let (a, b) = (computer(root.path()), computer(root.path()));
-        let id = a.manager.create_prompt().unwrap();
-        a.manager.rename_prompt(&id, "Recap").unwrap();
+        let id = a
+            .manager
+            .create_prompt(shared_settings::prompts::PromptKind::Summary)
+            .unwrap();
+        a.manager
+            .rename_prompt(shared_settings::prompts::PromptKind::Summary, &id, "Recap")
+            .unwrap();
         let (mut worker, _, reads) = worker_of(root.path(), &b);
         deliver(&mut worker, root.path(), ".longhand/prompts/Recap.md");
         assert_eq!(*reads.lock().unwrap(), [true]);
 
-        a.manager.set_prompt_text(&id, "New recap text.").unwrap();
+        a.manager
+            .set_prompt_text(
+                shared_settings::prompts::PromptKind::Summary,
+                &id,
+                "New recap text.",
+            )
+            .unwrap();
         deliver(&mut worker, root.path(), ".longhand/prompts/Recap.md");
         assert_eq!(*reads.lock().unwrap(), [true, true]);
         let prompts = b.manager.snapshot().view.prompts;
@@ -1447,8 +1458,13 @@ mod tests {
             .save(&[SharedValue::LiveTranscript(false)])
             .unwrap();
         deliver(&mut worker, root.path(), ".longhand/settings.json");
-        let id = b.manager.create_prompt().unwrap();
-        b.manager.set_prompt_text(&id, "Mine.").unwrap();
+        let id = b
+            .manager
+            .create_prompt(shared_settings::prompts::PromptKind::Summary)
+            .unwrap();
+        b.manager
+            .set_prompt_text(shared_settings::prompts::PromptKind::Summary, &id, "Mine.")
+            .unwrap();
         deliver(&mut worker, root.path(), ".longhand/prompts/New prompt.md");
         assert_eq!(*reads.lock().unwrap(), [false, false]);
     }

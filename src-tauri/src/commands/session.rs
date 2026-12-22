@@ -21,6 +21,7 @@ use library::status::LibraryStatus;
 use super::blocking;
 use crate::managers::capture::CaptureManager;
 use crate::managers::live::{LiveManager, LiveTranscript};
+use crate::managers::outline::{OutlineManager, OutlineView};
 use crate::managers::processing::{ProcessingManager, SpeakerProgressView, WaitView, stage_name};
 use crate::managers::settings;
 use crate::managers::watched_folder::WatchedFolderStatus;
@@ -1545,6 +1546,28 @@ pub async fn live_transcript(
 ) -> Result<LiveTranscript, String> {
     let (store, live) = (capture.shared_store(), Arc::clone(&live));
     blocking(move || live.transcript(&store, &note_id)).await
+}
+
+/// The outline of a note: the live outline while the note records, else the
+/// saved outline (R1, R19 of the live outline plan).
+#[tauri::command]
+pub async fn note_outline(
+    outline: State<'_, Arc<OutlineManager>>,
+    note_id: String,
+) -> Result<OutlineView, String> {
+    let outline = Arc::clone(&outline);
+    blocking(move || outline.view(&note_id)).await
+}
+
+/// Turn the live outline of the note that records on or off (R12).
+#[tauri::command]
+pub async fn set_live_outline(
+    outline: State<'_, Arc<OutlineManager>>,
+    note_id: String,
+    on: bool,
+) -> Result<OutlineView, String> {
+    let outline = Arc::clone(&outline);
+    blocking(move || outline.set_on(&note_id, on)).await
 }
 
 /// The saved transcript and summary, read from the session's folder.

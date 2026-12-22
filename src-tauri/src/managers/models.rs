@@ -1193,6 +1193,7 @@ mod tests {
             active_prompt: None,
             type_prompts: Vec::new(),
             background: String::new(),
+            outline: Default::default(),
         };
         let shared = crate::managers::shared::SharedSnapshot {
             view: view::cached(Some(&cache), Availability::Available),

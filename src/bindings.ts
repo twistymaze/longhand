@@ -204,29 +204,29 @@ export const commands = {
 	 * app running, so macOS refuses.
 	 */
 	setKeepRunningInTray: (enabled: boolean, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_keep_running_in_tray", { enabled }, options)),
-	/** The built-in summary prompts first, then the custom prompts (R1, R2). */
-	summaryPrompts: (options?: InvokeOptions) => __TAURI_INVOKE<SummaryPromptList>("summary_prompts", undefined, options),
-	/** Add a summary prompt named "New prompt" with the Topic summary text (R3). */
-	createSummaryPrompt: (options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("create_summary_prompt", undefined, options)),
+	/** The built-in prompts first, then the custom prompts (R1, R2). */
+	prompts: (kind: PromptKind, options?: InvokeOptions) => __TAURI_INVOKE<PromptList>("prompts", { kind }, options),
+	/** Add a prompt named "New prompt" with the text of the built-in default (R3). */
+	createPrompt: (kind: PromptKind, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("create_prompt", { kind }, options)),
 	/**
-	 * Add a summary prompt with a name and texts, in one write. The Settings
+	 * Add a prompt with a name and texts, in one write. The Settings
 	 * window keeps the unsaved texts of a prompt that another computer deleted
 	 * with it.
 	 */
-	restoreSummaryPrompt: (name: string, text: string, titleText: string, options?: InvokeOptions) => typedError<RestoredPrompt_Serialize, string>(__TAURI_INVOKE("restore_summary_prompt", { name, text, titleText }, options)),
-	/** Add a copy of a summary prompt, named "X copy" (R3). */
-	duplicateSummaryPrompt: (id: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("duplicate_summary_prompt", { id }, options)),
-	renameSummaryPrompt: (id: string, name: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("rename_summary_prompt", { id, name }, options)),
-	setSummaryPromptText: (id: string, text: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_summary_prompt_text", { id, text }, options)),
-	/** Save the title text of a custom summary prompt. It can be empty (R4). */
-	setSummaryPromptTitleText: (id: string, text: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_summary_prompt_title_text", { id, text }, options)),
+	restorePrompt: (kind: PromptKind, name: string, text: string, titleText: string, options?: InvokeOptions) => typedError<RestoredPrompt_Serialize, string>(__TAURI_INVOKE("restore_prompt", { kind, name, text, titleText }, options)),
+	/** Add a copy of a prompt, named "X copy" (R3). */
+	duplicatePrompt: (kind: PromptKind, id: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("duplicate_prompt", { kind, id }, options)),
+	renamePrompt: (kind: PromptKind, id: string, name: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("rename_prompt", { kind, id, name }, options)),
+	setPromptText: (kind: PromptKind, id: string, text: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_prompt_text", { kind, id, text }, options)),
+	/** Save the title text of a custom prompt. It can be empty (R4). */
+	setPromptTitleText: (kind: PromptKind, id: string, text: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_prompt_title_text", { kind, id, text }, options)),
 	/**
-	 * Delete a custom summary prompt. The Topic summary becomes active when the
+	 * Delete a custom prompt. The built-in default becomes active when the
 	 * deleted prompt was active (R4).
 	 */
-	deleteSummaryPrompt: (id: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("delete_summary_prompt", { id }, options)),
-	/** Make a summary prompt the one that the next summary uses (R1). */
-	activateSummaryPrompt: (id: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("activate_summary_prompt", { id }, options)),
+	deletePrompt: (kind: PromptKind, id: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("delete_prompt", { kind, id }, options)),
+	/** Make a prompt the default of its kind (R1). */
+	activatePrompt: (kind: PromptKind, id: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("activate_prompt", { kind, id }, options)),
 	/**
 	 * Save the Background text that each summary uses (R4, R5). An empty
 	 * text is a valid Background.
@@ -245,10 +245,15 @@ export const commands = {
 	/** Make a note type the default type, or General for `None` (R7, R23). */
 	setDefaultNoteType: (name: string | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_default_note_type", { name }, options)),
 	/**
-	 * Choose the summary prompt of a note type, or "Default" for `None` (R1,
+	 * Choose the prompt of a note type, or "Default" for `None` (R1,
 	 * R2). The name "General" is General.
 	 */
-	setNoteTypePrompt: (name: string, promptId: string | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_prompt", { name, promptId }, options)),
+	setNoteTypePrompt: (kind: PromptKind, name: string, promptId: string | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_prompt", { kind, name, promptId }, options)),
+	/**
+	 * Set whether the live outline is on when a note of the type starts. The
+	 * name "General" is General.
+	 */
+	setNoteTypeOutline: (name: string, on: boolean, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_outline", { name, on }, options)),
 	/**
 	 * Rename a note type (R6). A new name of another type merges the two
 	 * types: the notes go into the folder of that type. The default type
@@ -607,6 +612,13 @@ export const commands = {
 	 */
 	liveTranscript: (noteId: string, options?: InvokeOptions) => typedError<LiveTranscript_Serialize, string>(__TAURI_INVOKE("live_transcript", { noteId }, options)),
 	/**
+	 * The outline of a note: the live outline while the note records, else the
+	 * saved outline (R1, R19 of the live outline plan).
+	 */
+	noteOutline: (noteId: string, options?: InvokeOptions) => typedError<OutlineView_Serialize, string>(__TAURI_INVOKE("note_outline", { noteId }, options)),
+	/** Turn the live outline of the note that records on or off (R12). */
+	setLiveOutline: (noteId: string, on: boolean, options?: InvokeOptions) => typedError<OutlineView_Serialize, string>(__TAURI_INVOKE("set_live_outline", { noteId, on }, options)),
+	/**
 	 * Move the session's folder to the Trash and remove the session from
 	 * Longhand (R8). Refused while it records or is processed.
 	 */
@@ -748,6 +760,7 @@ export const events = {
 	modelDownloadEvent: makeEvent<ModelDownloadEvent, ModelDownloadEvent>("model-download-event"),
 	movePaused: makeEvent<MovePaused, MovePaused>("move-paused"),
 	moveProgress: makeEvent<MoveProgress, MoveProgress>("move-progress"),
+	outlineChanged: makeEvent<OutlineChanged_Serialize, OutlineChanged_Deserialize>("outline-changed"),
 	processingUpdate: makeEvent<ProcessingUpdate_Serialize, ProcessingUpdate_Deserialize>("processing-update"),
 	promisedFiles: makeEvent<PromisedFiles, PromisedFiles>("promised-files"),
 	quitRequested: makeEvent<QuitRequested, QuitRequested>("quit-requested"),
@@ -1979,6 +1992,15 @@ export type NoteTypeEntry_Deserialize = {
 	 *  chosen prompt, or the default prompt for "Default" (R3, KTD2).
 	 */
 	summary_prompt_id: string,
+	/**
+	 *  The live outline is on when a note of the type starts (R23 of the
+	 *  live outline plan).
+	 */
+	outline_on: boolean,
+	/**  The outline prompt that the type chooses, or `None` for "Default". */
+	outline_prompt_choice?: string | null,
+	/**  The name of the prompt of `outline_prompt_choice`. */
+	outline_prompt_name?: string | null,
 };
 
 /**  One note type of the effective type list, for the surface (R3, KTD9). */
@@ -2021,6 +2043,15 @@ export type NoteTypeEntry_Serialize = {
 	 *  chosen prompt, or the default prompt for "Default" (R3, KTD2).
 	 */
 	summary_prompt_id: string,
+	/**
+	 *  The live outline is on when a note of the type starts (R23 of the
+	 *  live outline plan).
+	 */
+	outline_on: boolean,
+	/**  The outline prompt that the type chooses, or `None` for "Default". */
+	outline_prompt_choice: string | null,
+	/**  The name of the prompt of `outline_prompt_choice`. */
+	outline_prompt_name: string | null,
 };
 
 /**  The effective type list and the default type (R2, R7, KTD9). */
@@ -2087,6 +2118,84 @@ export type OldNotes =
 "move" | 
 /**  Keep the notes in the old folder. The library forgets them (R7). */
 "leave";
+
+export type OutlineBullet = {
+	id: number,
+	text: string,
+	/**  The paragraphs of the detail. */
+	detail: string[],
+};
+
+/**  The outline of a note changed, or its live state. */
+export type OutlineChanged = OutlineChanged_Serialize | OutlineChanged_Deserialize;
+
+/**  The outline of a note changed, or its live state. */
+export type OutlineChanged_Deserialize = {
+	note_id: string,
+	view: OutlineView_Deserialize,
+};
+
+/**  The outline of a note changed, or its live state. */
+export type OutlineChanged_Serialize = {
+	note_id: string,
+	view: OutlineView_Serialize,
+};
+
+/**  The controls and the state of the outline while the note records. */
+export type OutlineLive = OutlineLive_Serialize | OutlineLive_Deserialize;
+
+/**  The controls and the state of the outline while the note records. */
+export type OutlineLive_Deserialize = {
+	on: boolean,
+	/**  Why the outline cannot run, as UI text (R14). */
+	unavailable?: string | null,
+	/**  The provider that receives the text (R17). */
+	provider?: Provider | null,
+	/**  Earlier speech is not in the outline yet (KTD5). */
+	catching_up: boolean,
+	/**  The updates continue to fail (R16). */
+	error?: string | null,
+};
+
+/**  The controls and the state of the outline while the note records. */
+export type OutlineLive_Serialize = {
+	on: boolean,
+	/**  Why the outline cannot run, as UI text (R14). */
+	unavailable: string | null,
+	/**  The provider that receives the text (R17). */
+	provider: Provider | null,
+	/**  Earlier speech is not in the outline yet (KTD5). */
+	catching_up: boolean,
+	/**  The updates continue to fail (R16). */
+	error: string | null,
+};
+
+export type OutlineTopic = {
+	id: number,
+	title: string,
+	bullets: OutlineBullet[],
+};
+
+/**  The outline of a note as the surface shows it. */
+export type OutlineView = OutlineView_Serialize | OutlineView_Deserialize;
+
+/**  The outline of a note as the surface shows it. */
+export type OutlineView_Deserialize = {
+	topics: OutlineTopic[],
+	/**  The bullet that the newest speech is about, while the note records. */
+	current?: number | null,
+	/**  `None` when the note does not record. */
+	live?: OutlineLive_Deserialize | null,
+};
+
+/**  The outline of a note as the surface shows it. */
+export type OutlineView_Serialize = {
+	topics: OutlineTopic[],
+	/**  The bullet that the newest speech is about, while the note records. */
+	current: number | null,
+	/**  `None` when the note does not record. */
+	live: OutlineLive_Serialize | null,
+};
 
 /**
  *  What the user can do about a file of a note folder that gives no note
@@ -2242,6 +2351,46 @@ export type PromisedFiles =
  *  settings snapshot of the recording.
  */
 export type Prompt = Prompt_Serialize | Prompt_Deserialize;
+
+/**  One row of the prompt list that the Settings window shows. */
+export type PromptEntry = {
+	id: string,
+	name: string,
+	text: string,
+	title_text: string,
+	/**  A built-in prompt cannot be renamed, edited or deleted (R2). */
+	built_in: boolean,
+	/**
+	 *  The prompt text or the title instructions are over their limit, for
+	 *  example after an edit outside Longhand (R21). A run uses the whole
+	 *  text. Rename and delete stay available.
+	 */
+	over_limit: boolean,
+	/**
+	 *  The file is over the size limit that Longhand reads, so the list has
+	 *  no texts of the prompt (R21). The texts are empty.
+	 */
+	too_large: boolean,
+};
+
+/**
+ *  What a prompt is for, for the surface: see
+ *  [`shared_settings::prompts::PromptKind`].
+ */
+export type PromptKind = "summary" | "outline";
+
+/**
+ *  The built-in prompts first, then the custom prompts, and the id of the
+ *  prompt that the next summary uses.
+ */
+export type PromptList = {
+	prompts: PromptEntry[],
+	active: string,
+	/**  The most characters a prompt text can have. */
+	text_limit: number,
+	/**  The most characters a title text can have. */
+	title_text_limit: number,
+};
 
 /**
  *  The prompt "Keep recording?" of the note that records (R5, R9). It
@@ -2881,16 +3030,16 @@ export type RemoveAudioFailure =
  */
 { kind: "failed"; message: string };
 
-/**  The prompt that `restore_summary_prompt` added, and the settings after it. */
+/**  The prompt that `restore_prompt` added, and the settings after it. */
 export type RestoredPrompt = RestoredPrompt_Serialize | RestoredPrompt_Deserialize;
 
-/**  The prompt that `restore_summary_prompt` added, and the settings after it. */
+/**  The prompt that `restore_prompt` added, and the settings after it. */
 export type RestoredPrompt_Deserialize = {
 	id: string,
 	settings: Settings_Deserialize,
 };
 
-/**  The prompt that `restore_summary_prompt` added, and the settings after it. */
+/**  The prompt that `restore_prompt` added, and the settings after it. */
 export type RestoredPrompt_Serialize = {
 	id: string,
 	settings: Settings_Serialize,
@@ -3294,7 +3443,7 @@ export type SettingsChanged_Serialize = {
  *  A pane of the Settings window. The values agree with `PaneId` in
  *  src/settings/Status.tsx.
  */
-export type SettingsPane = "status" | "recording" | "destination" | "types" | "provider" | "summarization" | "recognition" | "about";
+export type SettingsPane = "status" | "recording" | "destination" | "types" | "provider" | "background" | "summarization" | "outlines" | "recognition" | "about";
 
 /**
  *  An open Settings window must show this pane (KTD10). A new Settings
@@ -3914,47 +4063,13 @@ export type StorageFolderChange_Serialize = {
 };
 
 /**
- *  A summary prompt that the user made (R1, KTD6). The built-in prompts are
+ *  A summary prompt or an outline prompt that the user made (R1, KTD6). The built-in prompts are
  *  never saved: their text lives in `summarize::prompts`.
  */
 export type SummaryPrompt = SummaryPrompt_Serialize | SummaryPrompt_Deserialize;
 
-/**  One row of the prompt list that the Settings window shows. */
-export type SummaryPromptEntry = {
-	id: string,
-	name: string,
-	text: string,
-	title_text: string,
-	/**  A built-in prompt cannot be renamed, edited or deleted (R2). */
-	built_in: boolean,
-	/**
-	 *  The prompt text or the title instructions are over their limit, for
-	 *  example after an edit outside Longhand (R21). A run uses the whole
-	 *  text. Rename and delete stay available.
-	 */
-	over_limit: boolean,
-	/**
-	 *  The file is over the size limit that Longhand reads, so the list has
-	 *  no texts of the prompt (R21). The texts are empty.
-	 */
-	too_large: boolean,
-};
-
 /**
- *  The built-in prompts first, then the custom prompts, and the id of the
- *  prompt that the next summary uses.
- */
-export type SummaryPromptList = {
-	prompts: SummaryPromptEntry[],
-	active: string,
-	/**  The most characters a prompt text can have. */
-	text_limit: number,
-	/**  The most characters a title text can have. */
-	title_text_limit: number,
-};
-
-/**
- *  A summary prompt that the user made (R1, KTD6). The built-in prompts are
+ *  A summary prompt or an outline prompt that the user made (R1, KTD6). The built-in prompts are
  *  never saved: their text lives in `summarize::prompts`.
  */
 export type SummaryPrompt_Deserialize = {
@@ -3969,7 +4084,7 @@ export type SummaryPrompt_Deserialize = {
 };
 
 /**
- *  A summary prompt that the user made (R1, KTD6). The built-in prompts are
+ *  A summary prompt or an outline prompt that the user made (R1, KTD6). The built-in prompts are
  *  never saved: their text lives in `summarize::prompts`.
  */
 export type SummaryPrompt_Serialize = {

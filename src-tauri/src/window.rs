@@ -216,7 +216,9 @@ pub enum SettingsPane {
     Destination,
     Types,
     Provider,
+    Background,
     Summarization,
+    Outlines,
     Recognition,
     About,
 }
@@ -230,7 +232,9 @@ impl SettingsPane {
             Self::Destination => "destination",
             Self::Types => "types",
             Self::Provider => "provider",
+            Self::Background => "background",
             Self::Summarization => "summarization",
+            Self::Outlines => "outlines",
             Self::Recognition => "recognition",
             Self::About => "about",
         }

@@ -21,10 +21,10 @@ use shared_settings::cache::{self, Cache};
 use shared_settings::file::{self, SaveError, SharedValue, Unavailable};
 use shared_settings::join::{self, JoinKind};
 use shared_settings::note_types;
-use shared_settings::prompts::{self, PromptError};
+use shared_settings::prompts::{self, PromptError, PromptKind};
 use shared_settings::view::{self, Availability, MissingSince, SharedView};
 use specta::Type;
-use summarize::prompts::{TOPIC_SUMMARY_ID, topic_summary};
+use summarize::prompts::TOPIC_SUMMARY_ID;
 
 use crate::managers::agent_block::{self, AgentBlockStatus};
 
@@ -516,13 +516,19 @@ impl SharedSettingsManager {
     }
 
     /// Add a prompt named "New prompt", or a free name made from it, with
-    /// the Topic summary text and title text (R3). Returns its id.
-    pub fn create_prompt(&self) -> Result<String, String> {
-        let topic = topic_summary();
+    /// the texts of the built-in default (R3). Returns its id.
+    pub fn create_prompt(&self, kind: PromptKind) -> Result<String, String> {
+        let base = kind.fallback();
         self.change(|root| {
-            prompts::create_prompt_with_title(root, NEW_PROMPT_NAME, &topic.text, &topic.title_text)
-                .map(|p| p.id)
-                .map_err(Failure::from)
+            prompts::create_prompt_with_title(
+                kind,
+                root,
+                NEW_PROMPT_NAME,
+                &base.text,
+                &base.title_text,
+            )
+            .map(|p| p.id)
+            .map_err(Failure::from)
         })
     }
 
@@ -532,12 +538,13 @@ impl SharedSettingsManager {
     /// deleted. Returns the id of the new prompt.
     pub fn restore_prompt(
         &self,
+        kind: PromptKind,
         name: &str,
         text: &str,
         title_text: &str,
     ) -> Result<String, String> {
         self.change(|root| {
-            prompts::create_prompt_with_title(root, name, text, title_text)
+            prompts::create_prompt_with_title(kind, root, name, text, title_text)
                 .map(|p| p.id)
                 .map_err(Failure::from)
         })
@@ -546,10 +553,12 @@ impl SharedSettingsManager {
     /// Add a copy of the prompt `id`, named "X copy", or a free name made
     /// from it, with the texts of the source (R3). Returns the id of the
     /// copy.
-    pub fn duplicate_prompt(&self, id: &str) -> Result<String, String> {
+    pub fn duplicate_prompt(&self, kind: PromptKind, id: &str) -> Result<String, String> {
         self.change(|root| {
-            let source = find_prompt(root, id).ok_or(Failure::Refused(NO_SUCH_PROMPT.into()))?;
+            let source =
+                find_prompt(kind, root, id).ok_or(Failure::Refused(NO_SUCH_PROMPT.into()))?;
             prompts::create_prompt_with_title(
+                kind,
                 root,
                 &format!("{} copy", source.name),
                 &source.text,
@@ -560,42 +569,47 @@ impl SharedSettingsManager {
         })
     }
 
-    pub fn rename_prompt(&self, id: &str, name: &str) -> Result<(), String> {
+    pub fn rename_prompt(&self, kind: PromptKind, id: &str, name: &str) -> Result<(), String> {
         self.change(|root| {
-            prompts::rename_prompt(root, id, name)
+            prompts::rename_prompt(kind, root, id, name)
                 .map(drop)
                 .map_err(Failure::from)
         })
     }
 
-    pub fn set_prompt_text(&self, id: &str, text: &str) -> Result<(), String> {
+    pub fn set_prompt_text(&self, kind: PromptKind, id: &str, text: &str) -> Result<(), String> {
         self.change(|root| {
-            prompts::set_prompt_text(root, id, text)
+            prompts::set_prompt_text(kind, root, id, text)
                 .map(drop)
                 .map_err(Failure::from)
         })
     }
 
     /// Give a custom prompt a new title text. It can be empty (R4).
-    pub fn set_prompt_title_text(&self, id: &str, title_text: &str) -> Result<(), String> {
+    pub fn set_prompt_title_text(
+        &self,
+        kind: PromptKind,
+        id: &str,
+        title_text: &str,
+    ) -> Result<(), String> {
         self.change(|root| {
-            prompts::set_prompt_title_text(root, id, title_text)
+            prompts::set_prompt_title_text(kind, root, id, title_text)
                 .map(drop)
                 .map_err(Failure::from)
         })
     }
 
-    /// Remove a custom prompt. When it was active, the Topic summary becomes
+    /// Remove a custom prompt. When it was active, the built-in default becomes
     /// active in the same change (R4). Each type that chose it changes to
     /// "Default" in the same save (R5, KTD6).
-    pub fn delete_prompt(&self, id: &str) -> Result<(), String> {
+    pub fn delete_prompt(&self, kind: PromptKind, id: &str) -> Result<(), String> {
         self.change(|root| {
             // While the settings file does not parse, the settings that name
             // the prompt stay, and the prompt is missing (R20, R22).
-            let Some(settings) = prompts::delete_prompt(root, id)? else {
+            let Some(settings) = prompts::delete_prompt(kind, root, id)? else {
                 return Ok(());
             };
-            let patch = prompts::patch_without_prompts(&settings.fields, &[id]);
+            let patch = prompts::patch_without_prompts(kind, &settings.fields, &[id]);
             if !patch.is_empty() {
                 file::save_settings(root, &patch)?;
             }
@@ -611,12 +625,12 @@ impl SharedSettingsManager {
     }
 
     /// Make a prompt the one that the next summary uses (R1).
-    pub fn activate_prompt(&self, id: &str) -> Result<(), String> {
+    pub fn activate_prompt(&self, kind: PromptKind, id: &str) -> Result<(), String> {
         self.change(|root| {
-            if find_prompt(root, id).is_none() {
+            if find_prompt(kind, root, id).is_none() {
                 return Err(Failure::Refused(NO_SUCH_PROMPT.into()));
             }
-            file::save_settings(root, &[SharedValue::ActiveSummaryPrompt(id.into())])?;
+            file::save_settings(root, &[SharedValue::active_prompt(kind, id.into())])?;
             Ok(())
         })
     }
@@ -674,7 +688,13 @@ impl SharedSettingsManager {
     /// The caller holds the writer lock.
     fn repair(&self, root: &Path) {
         let due = self.lock().missing.due(Instant::now(), self.wait);
-        match prompts::repair_prompts(root, &due) {
+        for kind in PromptKind::ALL {
+            Self::repair_kind(kind, root, &due);
+        }
+    }
+
+    fn repair_kind(kind: PromptKind, root: &Path, due: &std::collections::BTreeSet<String>) {
+        match prompts::repair_prompts(kind, root, due) {
             Ok(repaired) if !repaired.is_empty() => log::info!(
                 "shared settings: wrote the id of {} prompt file(s), gave {} prompt file(s) the file name of their name, and cleared the settings of {} missing prompt(s)",
                 repaired.ids_written.len(),
@@ -821,6 +841,13 @@ pub struct NoteTypeEntry {
     /// The id of the prompt that a summary of the type uses now: the
     /// chosen prompt, or the default prompt for "Default" (R3, KTD2).
     pub summary_prompt_id: String,
+    /// The live outline is on when a note of the type starts (R23 of the
+    /// live outline plan).
+    pub outline_on: bool,
+    /// The outline prompt that the type chooses, or `None` for "Default".
+    pub outline_prompt_choice: Option<String>,
+    /// The name of the prompt of `outline_prompt_choice`.
+    pub outline_prompt_name: Option<String>,
 }
 
 /// The effective type list and the default type (R2, R7, KTD9).
@@ -948,20 +975,26 @@ fn edit_patch(
     if let Some(default) = note_types::default_after(default_type(fields).as_deref(), from, to) {
         patch.push(SharedValue::DefaultNoteType(default));
     }
-    patch.extend(prompts_patch(fields, from, to, merged));
+    patch.extend(choices_patch(fields, from, to, merged));
     patch
 }
 
-/// The type prompt choices after the edit of the type `from`, when the
-/// edit changes them (KTD6). See [`note_types::prompts_after_edit`].
-fn prompts_patch(
+/// The values of the type `from` after its edit, for each map with one
+/// entry for a type that the edit changes (KTD6). See
+/// [`note_types::map_after_edit`].
+fn choices_patch(
     fields: &file::SharedFields,
     from: &str,
     to: Option<&str>,
     merged: bool,
-) -> Option<SharedValue> {
-    note_types::prompts_after_edit(&fields.type_prompt_map(), from, to, merged)
-        .map(SharedValue::NoteTypePrompts)
+) -> Vec<SharedValue> {
+    let prompts = PromptKind::ALL.into_iter().filter_map(|kind| {
+        note_types::map_after_edit(&fields.type_prompt_map(kind), from, to, merged)
+            .map(|map| SharedValue::type_prompts(kind, map))
+    });
+    let outlines = note_types::map_after_edit(&fields.type_outline_map(), from, to, merged)
+        .map(SharedValue::NoteTypeOutlines);
+    prompts.chain(outlines).collect()
 }
 
 impl SharedSettingsManager {
@@ -979,50 +1012,41 @@ impl SharedSettingsManager {
             .active
             .prompt()
             .map_or(TOPIC_SUMMARY_ID, |p| p.id.as_str());
+        let outlines = fields.type_outline_map();
         // A type that is not valid uses the default prompt (R18). A folder
         // named "General" is such a type, and it does not get the choice of
         // the built-in General.
-        let prompt_of = |note_type: Option<&str>, valid: bool| {
-            let choice = fields
-                .note_type_prompts
+        let choice = |kind: PromptKind, note_type: Option<&str>, valid: bool| {
+            fields
+                .type_prompts(kind)
                 .known()
                 .and_then(|map| note_types::prompt_choice(map, note_type, valid))
-                .and_then(|id| view.type_prompts.get(id))
-                .and_then(|p| p.prompt());
-            let summary_prompt_id = choice.map_or_else(|| default_prompt.into(), |p| p.id.clone());
-            (
-                choice.map(|p| p.id.clone()),
-                choice.map(|p| p.name.clone()),
-                summary_prompt_id,
-            )
+                .and_then(|id| view.chosen_prompts(kind).get(id))
+                .and_then(|p| p.prompt())
         };
-        let (prompt_choice, prompt_name, summary_prompt_id) = prompt_of(None, true);
-        let general = NoteTypeEntry {
-            name: session_save::naming::GENERAL.to_string(),
-            valid: true,
-            shared: false,
-            notes: count(folders.homes.len()),
-            general: true,
-            prompt_choice,
-            prompt_name,
-            summary_prompt_id,
+        let entry = |note_type: Option<&str>, valid: bool, shared: bool, notes: usize| {
+            let summary = choice(PromptKind::Summary, note_type, valid);
+            let outline = choice(PromptKind::Outline, note_type, valid);
+            NoteTypeEntry {
+                name: note_type
+                    .unwrap_or(session_save::naming::GENERAL)
+                    .to_string(),
+                valid,
+                shared,
+                notes: count(notes),
+                general: note_type.is_none(),
+                prompt_choice: summary.map(|p| p.id.clone()),
+                prompt_name: summary.map(|p| p.name.clone()),
+                summary_prompt_id: summary.map_or_else(|| default_prompt.into(), |p| p.id.clone()),
+                outline_on: note_types::type_value(&outlines, note_type, valid) == Some(&true),
+                outline_prompt_choice: outline.map(|p| p.id.clone()),
+                outline_prompt_name: outline.map(|p| p.name.clone()),
+            }
         };
+        let general = entry(None, true, false, folders.homes.len());
         let entries: Vec<NoteTypeEntry> = types
             .iter()
-            .map(|t| {
-                let (prompt_choice, prompt_name, summary_prompt_id) =
-                    prompt_of(Some(&t.name), t.valid);
-                NoteTypeEntry {
-                    name: t.name.clone(),
-                    valid: t.valid,
-                    shared: t.shared,
-                    notes: count(t.notes),
-                    general: false,
-                    prompt_choice,
-                    prompt_name,
-                    summary_prompt_id,
-                }
-            })
+            .map(|t| entry(Some(&t.name), t.valid, t.shared, t.notes))
             .collect();
         NoteTypeList {
             default_type: note_types::effective_default(default.as_deref(), &types),
@@ -1043,7 +1067,7 @@ impl SharedSettingsManager {
             let mut patch = vec![SharedValue::NoteTypes(list)];
             // A new type starts with "Default", so an old choice with its
             // name goes (R1, KTD6).
-            patch.extend(prompts_patch(&fields, &name, None, false));
+            patch.extend(choices_patch(&fields, &name, None, false));
             file::save_settings(root, &patch)?;
             Ok(name)
         })
@@ -1068,16 +1092,53 @@ impl SharedSettingsManager {
         })
     }
 
-    /// Choose the summary prompt `prompt_id` for the note type `name`, or
-    /// "Default" for `None` (R1, R2). `None` and "General" as `name` are
-    /// General. The type must be a valid type of the effective list, and
-    /// the prompt must exist. A folder-only type goes into the shared list
-    /// in the same save (KTD6, KTD9).
+    /// Choose the prompt `prompt_id` of `kind` for the note type `name`, or
+    /// "Default" for `None` (R1, R2). "General" as `name` is General. The
+    /// type must be a valid type of the effective list, and the prompt must
+    /// exist. A folder-only type goes into the shared list in the same save
+    /// (KTD6, KTD9).
     pub fn set_note_type_prompt(
         &self,
+        kind: PromptKind,
         name: &str,
         prompt_id: Option<&str>,
         folders: &StorageFolders,
+    ) -> Result<NoteTypeList, String> {
+        self.change_type(name, folders, |root, fields, key| {
+            if let Some(id) = prompt_id
+                && find_prompt(kind, root, id).is_none()
+            {
+                return Err(Failure::Refused(NO_SUCH_PROMPT.into()));
+            }
+            let mut map = fields.type_prompt_map(kind);
+            note_types::set_prompt_choice(&mut map, key, prompt_id);
+            Ok(SharedValue::type_prompts(kind, map))
+        })
+    }
+
+    /// Set whether the live outline is on when a note of the type `name`
+    /// starts (R23 of the live outline plan), with the type rules of
+    /// [`Self::set_note_type_prompt`].
+    pub fn set_note_type_outline(
+        &self,
+        name: &str,
+        on: bool,
+        folders: &StorageFolders,
+    ) -> Result<NoteTypeList, String> {
+        self.change_type(name, folders, |_, fields, key| {
+            let mut map = fields.type_outline_map();
+            note_types::set_type_value(&mut map, key, on.then_some(true));
+            Ok(SharedValue::NoteTypeOutlines(map))
+        })
+    }
+
+    /// Save the value that `value` gives for the type `name`. It receives
+    /// the name with the spelling of the list.
+    fn change_type(
+        &self,
+        name: &str,
+        folders: &StorageFolders,
+        value: impl Fn(&Path, &file::SharedFields, &str) -> Result<SharedValue, Failure>,
     ) -> Result<NoteTypeList, String> {
         self.change(|root| {
             let fields = fields_in_file(root)?;
@@ -1087,14 +1148,7 @@ impl SharedSettingsManager {
                 note_types::default_to_save(&shared_types(&fields), &folders.types, Some(name))
                     .map_err(|e| Failure::Refused(e.to_string()))?;
             let key = chosen.unwrap_or_else(|| session_save::naming::GENERAL.to_string());
-            if let Some(id) = prompt_id
-                && find_prompt(root, id).is_none()
-            {
-                return Err(Failure::Refused(NO_SUCH_PROMPT.into()));
-            }
-            let mut map = fields.type_prompt_map();
-            note_types::set_prompt_choice(&mut map, &key, prompt_id);
-            let mut patch = vec![SharedValue::NoteTypePrompts(map)];
+            let mut patch = vec![value(root, &fields, &key)?];
             patch.extend(list.map(SharedValue::NoteTypes));
             file::save_settings(root, &patch)?;
             Ok(())
@@ -1185,7 +1239,7 @@ impl SharedSettingsManager {
                 !same_type_name(from, to)
                     && shared_types(&fields).iter().any(|t| same_type_name(t, to))
             });
-            patch.extend(prompts_patch(&fields, from, to, merged));
+            patch.extend(choices_patch(&fields, from, to, merged));
             if let Some(list) = note_types::list_after_edit(&shared_types(&fields), from, to) {
                 patch.push(SharedValue::NoteTypes(list));
             }
@@ -1204,9 +1258,9 @@ impl SharedSettingsManager {
 }
 
 /// The built-in or custom prompt `id`, from the files in `root`.
-fn find_prompt(root: &Path, id: &str) -> Option<summarize::Prompt> {
-    summarize::prompts::built_in(id).or_else(|| {
-        let scan = prompts::scan_prompts(root).ok()?;
+fn find_prompt(kind: PromptKind, root: &Path, id: &str) -> Option<summarize::Prompt> {
+    kind.built_in(id).or_else(|| {
+        let scan = prompts::scan_prompts(kind, root).ok()?;
         scan.get(id).map(summarize::Prompt::from)
     })
 }
@@ -1216,7 +1270,7 @@ mod tests {
     use std::path::{Path, PathBuf};
 
     use serde_json::{Value, json};
-    use summarize::prompts::PLAY_BY_PLAY_ID;
+    use summarize::prompts::{PLAY_BY_PLAY_ID, topic_summary};
     use tempfile::TempDir;
 
     use super::*;
@@ -1258,12 +1312,13 @@ mod tests {
     }
 
     fn prompt_files(root: &Path) -> Vec<String> {
-        let mut names: Vec<String> = match std::fs::read_dir(prompts::prompts_folder(root)) {
-            Ok(entries) => entries
-                .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
-                .collect(),
-            Err(_) => Vec::new(),
-        };
+        let mut names: Vec<String> =
+            match std::fs::read_dir(prompts::prompts_folder(PromptKind::Summary, root)) {
+                Ok(entries) => entries
+                    .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+                    .collect(),
+                Err(_) => Vec::new(),
+            };
         names.sort();
         names
     }
@@ -1301,9 +1356,13 @@ mod tests {
         manager
             .save(&[SharedValue::AsrModel("whisper-large-v3-turbo-q5km".into())])
             .unwrap();
-        let id = manager.create_prompt().unwrap();
-        manager.rename_prompt(&id, "Recap").unwrap();
-        manager.set_prompt_text(&id, "Recap text.").unwrap();
+        let id = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .rename_prompt(PromptKind::Summary, &id, "Recap")
+            .unwrap();
+        manager
+            .set_prompt_text(PromptKind::Summary, &id, "Recap text.")
+            .unwrap();
     }
 
     fn available(manager: &SharedSettingsManager) -> bool {
@@ -1380,7 +1439,10 @@ mod tests {
         let b = Computer::new();
         b.upgrade(&old_store());
         b.manager(Some(folder.path())).join_at_launch();
-        std::fs::remove_file(prompts::prompts_folder(folder.path()).join("Standup.md")).unwrap();
+        std::fs::remove_file(
+            prompts::prompts_folder(PromptKind::Summary, folder.path()).join("Standup.md"),
+        )
+        .unwrap();
         let before = std::fs::read(file::settings_path(folder.path())).unwrap();
 
         let manager = b.manager(Some(folder.path()));
@@ -1484,9 +1546,13 @@ mod tests {
             "parakeet-tdt-0.6b-v3-q80"
         );
 
-        let error = manager.create_prompt().unwrap_err();
+        let error = manager.create_prompt(PromptKind::Summary).unwrap_err();
         assert_eq!(error, ReadOnlyCause::FolderNotAvailable.message());
-        assert!(manager.activate_prompt(PLAY_BY_PLAY_ID).is_err());
+        assert!(
+            manager
+                .activate_prompt(PromptKind::Summary, PLAY_BY_PLAY_ID)
+                .is_err()
+        );
         assert!(manager.save(&[SharedValue::LiveTranscript(true)]).is_err());
         assert!(!folder.exists());
     }
@@ -1521,7 +1587,7 @@ mod tests {
         );
         assert!(manager.save(&[SharedValue::LiveTranscript(false)]).is_err());
         // R22: a prompt is in another file, so it still saves.
-        assert!(manager.create_prompt().is_ok());
+        assert!(manager.create_prompt(PromptKind::Summary).is_ok());
         assert_eq!(
             std::fs::read(file::settings_path(folder.path())).unwrap(),
             b"{\"asr_model\": \"par"
@@ -1649,7 +1715,7 @@ mod tests {
         );
         assert_eq!(names(&settings), ["Standup"]);
         assert_eq!(
-            manager.create_prompt().unwrap_err(),
+            manager.create_prompt(PromptKind::Summary).unwrap_err(),
             ReadOnlyCause::NoStorageFolder.message()
         );
     }
@@ -1693,11 +1759,18 @@ mod tests {
         let computer = Computer::new();
         let manager = computer.manager(Some(folder.path()));
         manager.join_at_launch();
-        let first = manager.create_prompt().unwrap();
-        manager.rename_prompt(&first, "Team sync").unwrap();
+        let first = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .rename_prompt(PromptKind::Summary, &first, "Team sync")
+            .unwrap();
 
         let id = manager
-            .restore_prompt("Team sync", "My recap text.", "My title text.")
+            .restore_prompt(
+                PromptKind::Summary,
+                "Team sync",
+                "My recap text.",
+                "My title text.",
+            )
             .unwrap();
         let settings = settings_of(&manager);
         let restored = settings
@@ -1710,7 +1783,11 @@ mod tests {
         assert_eq!(restored.title_text, "My title text.");
 
         // A text that a prompt can't have makes no prompt.
-        assert!(manager.restore_prompt("Empty", "  ", "").is_err());
+        assert!(
+            manager
+                .restore_prompt(PromptKind::Summary, "Empty", "  ", "")
+                .is_err()
+        );
         assert_eq!(settings_of(&manager).summary_prompts.len(), 2);
     }
 
@@ -1720,8 +1797,8 @@ mod tests {
         let computer = Computer::new();
         let manager = computer.manager(Some(folder.path()));
         manager.join_at_launch();
-        let first = manager.create_prompt().unwrap();
-        let second = manager.create_prompt().unwrap();
+        let first = manager.create_prompt(PromptKind::Summary).unwrap();
+        let second = manager.create_prompt(PromptKind::Summary).unwrap();
         assert_ne!(first, second);
         let topic = topic_summary();
         let settings = settings_of(&manager);
@@ -1734,14 +1811,24 @@ mod tests {
                 .all(|p| p.text == topic.text && p.title_text == topic.title_text)
         );
 
-        manager.duplicate_prompt(TOPIC_SUMMARY_ID).unwrap();
-        manager.duplicate_prompt(TOPIC_SUMMARY_ID).unwrap();
-        manager.rename_prompt(&first, "Team sync").unwrap();
-        manager.set_prompt_text(&first, "Write a recap.").unwrap();
         manager
-            .set_prompt_title_text(&first, "Name the team.")
+            .duplicate_prompt(PromptKind::Summary, TOPIC_SUMMARY_ID)
             .unwrap();
-        let copy = manager.duplicate_prompt(&first).unwrap();
+        manager
+            .duplicate_prompt(PromptKind::Summary, TOPIC_SUMMARY_ID)
+            .unwrap();
+        manager
+            .rename_prompt(PromptKind::Summary, &first, "Team sync")
+            .unwrap();
+        manager
+            .set_prompt_text(PromptKind::Summary, &first, "Write a recap.")
+            .unwrap();
+        manager
+            .set_prompt_title_text(PromptKind::Summary, &first, "Name the team.")
+            .unwrap();
+        let copy = manager
+            .duplicate_prompt(PromptKind::Summary, &first)
+            .unwrap();
         let settings = settings_of(&manager);
         let copy = settings
             .summary_prompts
@@ -1769,7 +1856,9 @@ mod tests {
             ]
         );
         assert_eq!(
-            manager.duplicate_prompt("missing").unwrap_err(),
+            manager
+                .duplicate_prompt(PromptKind::Summary, "missing")
+                .unwrap_err(),
             NO_SUCH_PROMPT
         );
     }
@@ -1780,28 +1869,74 @@ mod tests {
         let computer = Computer::new();
         let manager = computer.manager(Some(folder.path()));
         manager.join_at_launch();
-        let id = manager.create_prompt().unwrap();
-        let other = manager.create_prompt().unwrap();
-        manager.rename_prompt(&other, "One on one").unwrap();
+        let id = manager.create_prompt(PromptKind::Summary).unwrap();
+        let other = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .rename_prompt(PromptKind::Summary, &other, "One on one")
+            .unwrap();
 
-        assert!(manager.rename_prompt(&id, "  topic SUMMARY ").is_err());
-        assert!(manager.rename_prompt(&id, "one ON one").is_err());
-        assert!(manager.rename_prompt(&id, "   ").is_err());
-        assert!(manager.rename_prompt(TOPIC_SUMMARY_ID, "Mine").is_err());
-        assert!(manager.rename_prompt("missing", "Mine").is_err());
-        assert!(manager.set_prompt_text(&id, " \n ").is_err());
-        let too_long = "é".repeat(summarize::prompts::PROMPT_TEXT_LIMIT + 1);
-        assert!(manager.set_prompt_text(&id, &too_long).is_err());
         assert!(
             manager
-                .set_prompt_title_text(TOPIC_SUMMARY_ID, "Mine.")
+                .rename_prompt(PromptKind::Summary, &id, "  topic SUMMARY ")
                 .is_err()
         );
-        assert!(manager.set_prompt_title_text("missing", "Mine.").is_err());
+        assert!(
+            manager
+                .rename_prompt(PromptKind::Summary, &id, "one ON one")
+                .is_err()
+        );
+        assert!(
+            manager
+                .rename_prompt(PromptKind::Summary, &id, "   ")
+                .is_err()
+        );
+        assert!(
+            manager
+                .rename_prompt(PromptKind::Summary, TOPIC_SUMMARY_ID, "Mine")
+                .is_err()
+        );
+        assert!(
+            manager
+                .rename_prompt(PromptKind::Summary, "missing", "Mine")
+                .is_err()
+        );
+        assert!(
+            manager
+                .set_prompt_text(PromptKind::Summary, &id, " \n ")
+                .is_err()
+        );
+        let too_long = "é".repeat(summarize::prompts::PROMPT_TEXT_LIMIT + 1);
+        assert!(
+            manager
+                .set_prompt_text(PromptKind::Summary, &id, &too_long)
+                .is_err()
+        );
+        assert!(
+            manager
+                .set_prompt_title_text(PromptKind::Summary, TOPIC_SUMMARY_ID, "Mine.")
+                .is_err()
+        );
+        assert!(
+            manager
+                .set_prompt_title_text(PromptKind::Summary, "missing", "Mine.")
+                .is_err()
+        );
         let too_long = "é".repeat(summarize::prompts::TITLE_TEXT_LIMIT + 1);
-        assert!(manager.set_prompt_title_text(&id, &too_long).is_err());
-        assert!(manager.delete_prompt(PLAY_BY_PLAY_ID).is_err());
-        assert!(manager.delete_prompt("missing").is_err());
+        assert!(
+            manager
+                .set_prompt_title_text(PromptKind::Summary, &id, &too_long)
+                .is_err()
+        );
+        assert!(
+            manager
+                .delete_prompt(PromptKind::Summary, PLAY_BY_PLAY_ID)
+                .is_err()
+        );
+        assert!(
+            manager
+                .delete_prompt(PromptKind::Summary, "missing")
+                .is_err()
+        );
         assert_eq!(names(&settings_of(&manager)), ["New prompt", "One on one"]);
     }
 
@@ -1812,17 +1947,21 @@ mod tests {
         let computer = Computer::new();
         let manager = computer.manager(Some(folder.path()));
         manager.join_at_launch();
-        let id = manager.create_prompt().unwrap();
+        let id = manager.create_prompt(PromptKind::Summary).unwrap();
         let texts = |manager: &SharedSettingsManager| {
             let settings = settings_of(manager);
             let prompt = settings.summary_prompts.into_iter().find(|p| p.id == id);
             prompt.map(|p| (p.text, p.title_text)).unwrap()
         };
 
-        manager.set_prompt_title_text(&id, "").unwrap();
+        manager
+            .set_prompt_title_text(PromptKind::Summary, &id, "")
+            .unwrap();
         assert_eq!(texts(&manager), (topic_summary().text, String::new()));
         let at_limit = "é".repeat(summarize::prompts::TITLE_TEXT_LIMIT);
-        manager.set_prompt_title_text(&id, &at_limit).unwrap();
+        manager
+            .set_prompt_title_text(PromptKind::Summary, &id, &at_limit)
+            .unwrap();
         assert_eq!(texts(&manager).1, at_limit);
     }
 
@@ -1832,18 +1971,18 @@ mod tests {
         let computer = Computer::new();
         let manager = computer.manager(Some(folder.path()));
         manager.join_at_launch();
-        let kept = manager.create_prompt().unwrap();
-        let other = manager.create_prompt().unwrap();
-        manager.activate_prompt(&kept).unwrap();
+        let kept = manager.create_prompt(PromptKind::Summary).unwrap();
+        let other = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager.activate_prompt(PromptKind::Summary, &kept).unwrap();
 
-        manager.delete_prompt(&other).unwrap();
+        manager.delete_prompt(PromptKind::Summary, &other).unwrap();
         assert_eq!(settings_of(&manager).active_summary_prompt, kept);
         assert_eq!(
             file_of(folder.path())["active_summary_prompt"],
             kept.as_str()
         );
 
-        manager.delete_prompt(&kept).unwrap();
+        manager.delete_prompt(PromptKind::Summary, &kept).unwrap();
         let settings = settings_of(&manager);
         assert!(settings.summary_prompts.is_empty());
         assert_eq!(settings.active_summary_prompt, TOPIC_SUMMARY_ID);
@@ -1859,13 +1998,17 @@ mod tests {
         let computer = Computer::new();
         let manager = computer.manager(Some(folder.path()));
         manager.join_at_launch();
-        let id = manager.create_prompt().unwrap();
-        manager.activate_prompt(PLAY_BY_PLAY_ID).unwrap();
+        let id = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .activate_prompt(PromptKind::Summary, PLAY_BY_PLAY_ID)
+            .unwrap();
         assert_eq!(settings_of(&manager).active_summary_prompt, PLAY_BY_PLAY_ID);
-        manager.activate_prompt(&id).unwrap();
+        manager.activate_prompt(PromptKind::Summary, &id).unwrap();
         assert_eq!(settings_of(&manager).active_summary_prompt, id);
         assert_eq!(
-            manager.activate_prompt("missing").unwrap_err(),
+            manager
+                .activate_prompt(PromptKind::Summary, "missing")
+                .unwrap_err(),
             NO_SUCH_PROMPT
         );
         assert_eq!(file_of(folder.path())["active_summary_prompt"], id.as_str());
@@ -1880,11 +2023,17 @@ mod tests {
         let b = Computer::new();
         let manager = b.manager(Some(old.path()));
         manager.join_at_launch();
-        let id = manager.create_prompt().unwrap();
-        manager.rename_prompt(&id, "Recap").unwrap();
-        manager.set_prompt_text(&id, "B's recap.").unwrap();
-        let standup = manager.create_prompt().unwrap();
-        manager.rename_prompt(&standup, "Standup").unwrap();
+        let id = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .rename_prompt(PromptKind::Summary, &id, "Recap")
+            .unwrap();
+        manager
+            .set_prompt_text(PromptKind::Summary, &id, "B's recap.")
+            .unwrap();
+        let standup = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .rename_prompt(PromptKind::Summary, &standup, "Standup")
+            .unwrap();
 
         assert!(manager.change_folder(Some(shared.path().to_path_buf())));
         let settings = settings_of(&manager);
@@ -1926,13 +2075,14 @@ mod tests {
         let (a, b) = (Computer::new(), Computer::new());
         let a = a.manager(Some(folder.path()));
         a.join_at_launch();
-        let id = a.create_prompt().unwrap();
-        a.rename_prompt(&id, "Recap").unwrap();
+        let id = a.create_prompt(PromptKind::Summary).unwrap();
+        a.rename_prompt(PromptKind::Summary, &id, "Recap").unwrap();
         let b = b.manager(Some(folder.path()));
         b.join_at_launch();
         assert!(!b.reread(), "nothing changed since the join");
 
-        a.set_prompt_text(&id, "New recap text.").unwrap();
+        a.set_prompt_text(PromptKind::Summary, &id, "New recap text.")
+            .unwrap();
         let before = tree(folder.path());
         assert!(b.reread());
         assert_eq!(tree(folder.path()), before, "a read never writes");
@@ -1944,7 +2094,7 @@ mod tests {
             .unwrap();
         assert_eq!(recap.text, "New recap text.");
 
-        a.activate_prompt(&id).unwrap();
+        a.activate_prompt(PromptKind::Summary, &id).unwrap();
         assert!(b.reread());
         assert_eq!(settings_of(&b).active_summary_prompt, id);
         assert!(!b.reread());
@@ -1993,8 +2143,10 @@ mod tests {
         manager.join_at_launch();
         manager.save(&[SharedValue::LiveTranscript(false)]).unwrap();
         assert!(!manager.reread());
-        let id = manager.create_prompt().unwrap();
-        manager.set_prompt_text(&id, "Mine.").unwrap();
+        let id = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .set_prompt_text(PromptKind::Summary, &id, "Mine.")
+            .unwrap();
         assert!(!manager.reread());
     }
 
@@ -2007,8 +2159,10 @@ mod tests {
         let computer = Computer::new();
         let manager = computer.manager(Some(&folder));
         manager.join_at_launch();
-        let id = manager.create_prompt().unwrap();
-        manager.rename_prompt(&id, "Recap").unwrap();
+        let id = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .rename_prompt(PromptKind::Summary, &id, "Recap")
+            .unwrap();
 
         std::fs::rename(&folder, parent.path().join("Elsewhere")).unwrap();
         assert!(manager.reread());
@@ -2140,7 +2294,7 @@ mod tests {
         let manager = computer.manager(Some(old.path()));
         manager.join_at_launch();
         manager.save(&[SharedValue::LiveTranscript(false)]).unwrap();
-        manager.create_prompt().unwrap();
+        manager.create_prompt(PromptKind::Summary).unwrap();
 
         manager.change_folder(Some(new.path().to_path_buf()));
         assert!(available(&manager));
@@ -2386,6 +2540,9 @@ mod tests {
                 prompt_choice: None,
                 prompt_name: None,
                 summary_prompt_id: TOPIC_SUMMARY_ID.into(),
+                outline_on: false,
+                outline_prompt_choice: None,
+                outline_prompt_name: None,
             }
         );
         assert_eq!(
@@ -2399,6 +2556,9 @@ mod tests {
                 prompt_choice: None,
                 prompt_name: None,
                 summary_prompt_id: TOPIC_SUMMARY_ID.into(),
+                outline_on: false,
+                outline_prompt_choice: None,
+                outline_prompt_name: None,
             }
         );
         assert_eq!(list.default_type, None);
@@ -2780,10 +2940,64 @@ mod tests {
 
     /// A custom prompt named `name` with the text `text`.
     fn custom_prompt(manager: &SharedSettingsManager, name: &str, text: &str) -> String {
-        let id = manager.create_prompt().unwrap();
-        manager.rename_prompt(&id, name).unwrap();
-        manager.set_prompt_text(&id, text).unwrap();
+        let id = manager.create_prompt(PromptKind::Summary).unwrap();
+        manager
+            .rename_prompt(PromptKind::Summary, &id, name)
+            .unwrap();
+        manager
+            .set_prompt_text(PromptKind::Summary, &id, text)
+            .unwrap();
         id
+    }
+
+    #[test]
+    fn the_outline_choices_of_a_type_follow_its_rename_and_go_with_it() {
+        let (_folder, _computer, manager) = with_types(&["Pathfinder", "Board"]);
+        let folders = StorageFolders::default();
+        let scenes = manager.create_prompt(PromptKind::Outline).unwrap();
+        let state = |list: &NoteTypeList, name: &str| {
+            let e = entry(list, name);
+            (e.outline_on, e.outline_prompt_choice.clone())
+        };
+        manager
+            .set_note_type_outline("pathfinder", true, &folders)
+            .unwrap();
+        let list = manager
+            .set_note_type_prompt(PromptKind::Outline, "Pathfinder", Some(&scenes), &folders)
+            .unwrap();
+        assert_eq!(state(&list, "Pathfinder"), (true, Some(scenes.clone())));
+        assert_eq!(state(&list, "Board"), (false, None));
+        assert_eq!(state(&list, "General"), (false, None));
+        // The summary prompt of the type does not change.
+        assert_eq!(choice(&list, "Pathfinder").0, None);
+
+        manager
+            .rename_note_type("Pathfinder", "Starfinder", &folders, &|_| Ok(()))
+            .unwrap();
+        let list = manager.note_types(&folders);
+        assert_eq!(state(&list, "Starfinder"), (true, Some(scenes.clone())));
+        let settings = settings_of(&manager);
+        assert!(settings.outline.on_for_type(Some("Starfinder")));
+        assert!(!settings.outline.on_for_type(None));
+        assert_eq!(
+            settings.outline.prompt_for_type(Some("Starfinder")).id,
+            scenes
+        );
+        assert_eq!(
+            settings.outline.prompt_for_type(Some("Board")).id,
+            summarize::prompts::TOPIC_OUTLINE_ID
+        );
+
+        manager.delete_prompt(PromptKind::Outline, &scenes).unwrap();
+        let list = manager.note_types(&folders);
+        assert_eq!(state(&list, "Starfinder"), (true, None));
+        manager
+            .delete_note_type("Starfinder", &folders, &|_| Ok(()))
+            .unwrap();
+        let list = manager.add_note_type("Starfinder", &folders).unwrap();
+        assert_eq!(list, "Starfinder");
+        let list = manager.note_types(&folders);
+        assert_eq!(state(&list, "Starfinder"), (false, None));
     }
 
     fn type_prompts_on_disk(root: &Path) -> Value {
@@ -2799,7 +3013,12 @@ mod tests {
         let (folder, _computer, manager) = with_types(&["Pathfinder", "Board"]);
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
         let list = manager
-            .set_note_type_prompt("pathfinder", Some(&recap), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "pathfinder",
+                Some(&recap),
+                &StorageFolders::default(),
+            )
             .unwrap();
         let list_after = manager.note_types(&StorageFolders::default());
         assert_eq!(list, list_after);
@@ -2819,9 +3038,16 @@ mod tests {
         );
 
         manager
-            .set_note_type_prompt("General", Some(PLAY_BY_PLAY_ID), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "General",
+                Some(PLAY_BY_PLAY_ID),
+                &StorageFolders::default(),
+            )
             .unwrap();
-        manager.activate_prompt(&recap).unwrap();
+        manager
+            .activate_prompt(PromptKind::Summary, &recap)
+            .unwrap();
         let list = manager.note_types(&StorageFolders::default());
         assert_eq!(
             choice(&list, "General"),
@@ -2832,7 +3058,12 @@ mod tests {
 
         // "Default" removes the entry.
         manager
-            .set_note_type_prompt("Pathfinder", None, &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Pathfinder",
+                None,
+                &StorageFolders::default(),
+            )
             .unwrap();
         assert_eq!(
             type_prompts_on_disk(folder.path()),
@@ -2840,13 +3071,23 @@ mod tests {
         );
         assert_eq!(
             manager
-                .set_note_type_prompt("Pathfinder", Some("missing"), &StorageFolders::default())
+                .set_note_type_prompt(
+                    PromptKind::Summary,
+                    "Pathfinder",
+                    Some("missing"),
+                    &StorageFolders::default()
+                )
                 .unwrap_err(),
             NO_SUCH_PROMPT
         );
         assert_eq!(
             manager
-                .set_note_type_prompt("Gone", Some(PLAY_BY_PLAY_ID), &StorageFolders::default())
+                .set_note_type_prompt(
+                    PromptKind::Summary,
+                    "Gone",
+                    Some(PLAY_BY_PLAY_ID),
+                    &StorageFolders::default()
+                )
                 .unwrap_err(),
             "That type no longer exists."
         );
@@ -2861,7 +3102,12 @@ mod tests {
             homes: Vec::new(),
         };
         let list = manager
-            .set_note_type_prompt("customer calls", Some(PLAY_BY_PLAY_ID), &folders)
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "customer calls",
+                Some(PLAY_BY_PLAY_ID),
+                &folders,
+            )
             .unwrap();
         let on_disk = file_of(folder.path());
         assert_eq!(on_disk["note_types"], json!(["Board", "Customer Calls"]));
@@ -2915,15 +3161,27 @@ mod tests {
         // AE5, R5: one save resets the type and the active prompt.
         let (folder, _computer, manager) = with_types(&["Pathfinder", "Board"]);
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
-        manager.activate_prompt(&recap).unwrap();
         manager
-            .set_note_type_prompt("Pathfinder", Some(&recap), &StorageFolders::default())
+            .activate_prompt(PromptKind::Summary, &recap)
             .unwrap();
         manager
-            .set_note_type_prompt("Board", Some(PLAY_BY_PLAY_ID), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Pathfinder",
+                Some(&recap),
+                &StorageFolders::default(),
+            )
+            .unwrap();
+        manager
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Board",
+                Some(PLAY_BY_PLAY_ID),
+                &StorageFolders::default(),
+            )
             .unwrap();
 
-        manager.delete_prompt(&recap).unwrap();
+        manager.delete_prompt(PromptKind::Summary, &recap).unwrap();
         let on_disk = file_of(folder.path());
         assert_eq!(
             on_disk[file::KEY_NOTE_TYPE_PROMPTS],
@@ -2943,10 +3201,20 @@ mod tests {
         let (folder, _computer, manager) = with_types(&["Work", "Meetings", "Board"]);
         let decisions = custom_prompt(&manager, "Decisions", "Decisions text.");
         manager
-            .set_note_type_prompt("Work", Some(&decisions), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Work",
+                Some(&decisions),
+                &StorageFolders::default(),
+            )
             .unwrap();
         manager
-            .set_note_type_prompt("Board", Some(PLAY_BY_PLAY_ID), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Board",
+                Some(PLAY_BY_PLAY_ID),
+                &StorageFolders::default(),
+            )
             .unwrap();
 
         manager
@@ -3038,6 +3306,7 @@ mod tests {
         assert_eq!(
             manager
                 .set_note_type_prompt(
+                    PromptKind::Summary,
                     "Pathfinder",
                     Some(PLAY_BY_PLAY_ID),
                     &StorageFolders::default()
@@ -3057,12 +3326,24 @@ mod tests {
         let (folder, _computer, manager) = with_types(&["Pathfinder", "Board"]);
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
         let standup = custom_prompt(&manager, "Standup", "Standup text.");
-        manager.activate_prompt(&standup).unwrap();
         manager
-            .set_note_type_prompt("Pathfinder", Some(&recap), &StorageFolders::default())
+            .activate_prompt(PromptKind::Summary, &standup)
             .unwrap();
         manager
-            .set_note_type_prompt("General", Some(PLAY_BY_PLAY_ID), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Pathfinder",
+                Some(&recap),
+                &StorageFolders::default(),
+            )
+            .unwrap();
+        manager
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "General",
+                Some(PLAY_BY_PLAY_ID),
+                &StorageFolders::default(),
+            )
             .unwrap();
         let settings = settings_of(&manager);
         assert_eq!(
@@ -3082,7 +3363,10 @@ mod tests {
             .into_iter()
             .find(|name| name.starts_with("Recap"))
             .unwrap();
-        std::fs::remove_file(prompts::prompts_folder(folder.path()).join(file_name)).unwrap();
+        std::fs::remove_file(
+            prompts::prompts_folder(PromptKind::Summary, folder.path()).join(file_name),
+        )
+        .unwrap();
         manager.reread();
         let settings = settings_of(&manager);
         assert!(settings.summary_prompts.iter().all(|p| p.id != recap));
@@ -3104,13 +3388,21 @@ mod tests {
         let (folder, _computer, manager) = with_types(&["Pathfinder", "Board"]);
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
         manager
-            .set_note_type_prompt("Pathfinder", Some(&recap), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Pathfinder",
+                Some(&recap),
+                &StorageFolders::default(),
+            )
             .unwrap();
         let file_name = prompt_files(folder.path())
             .into_iter()
             .find(|name| name.starts_with("Recap"))
             .unwrap();
-        std::fs::remove_file(prompts::prompts_folder(folder.path()).join(file_name)).unwrap();
+        std::fs::remove_file(
+            prompts::prompts_folder(PromptKind::Summary, folder.path()).join(file_name),
+        )
+        .unwrap();
         manager.reread();
         let list = manager.note_types(&StorageFolders::default());
         assert_eq!(entry(&list, "Pathfinder").prompt_name, None);
@@ -3136,8 +3428,8 @@ mod tests {
 
     /// The file of the prompt `id`.
     fn prompt_file_of(root: &Path, id: &str) -> PathBuf {
-        let scan = prompts::scan_prompts(root).unwrap();
-        prompts::prompts_folder(root).join(&scan.get(id).unwrap().file_name)
+        let scan = prompts::scan_prompts(PromptKind::Summary, root).unwrap();
+        prompts::prompts_folder(PromptKind::Summary, root).join(&scan.get(id).unwrap().file_name)
     }
 
     #[test]
@@ -3148,9 +3440,16 @@ mod tests {
         let manager = computer.manager(Some(folder.path()));
         manager.join_at_launch();
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
-        manager.activate_prompt(&recap).unwrap();
         manager
-            .set_note_type_prompt("General", Some(&recap), &StorageFolders::default())
+            .activate_prompt(PromptKind::Summary, &recap)
+            .unwrap();
+        manager
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "General",
+                Some(&recap),
+                &StorageFolders::default(),
+            )
             .unwrap();
         std::fs::remove_file(prompt_file_of(folder.path(), &recap)).unwrap();
         manager.reread();
@@ -3169,9 +3468,16 @@ mod tests {
         let manager = manager_with_wait(&computer, folder.path(), Duration::ZERO);
         manager.join_at_launch();
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
-        manager.activate_prompt(&recap).unwrap();
         manager
-            .set_note_type_prompt("General", Some(&recap), &StorageFolders::default())
+            .activate_prompt(PromptKind::Summary, &recap)
+            .unwrap();
+        manager
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "General",
+                Some(&recap),
+                &StorageFolders::default(),
+            )
             .unwrap();
         std::fs::remove_file(prompt_file_of(folder.path(), &recap)).unwrap();
         let before = tree(folder.path());
@@ -3220,14 +3526,21 @@ mod tests {
         let computer = Computer::new();
         let manager = manager_with_wait(&computer, folder.path(), Duration::ZERO);
         manager.join_at_launch();
-        let prompts_dir = prompts::prompts_folder(folder.path());
+        let prompts_dir = prompts::prompts_folder(PromptKind::Summary, folder.path());
         std::fs::create_dir_all(&prompts_dir).unwrap();
         std::fs::write(prompts_dir.join("Recap.md"), "Recap text.").unwrap();
         manager.reread();
         let recap = settings_of(&manager).summary_prompts[0].id.clone();
-        manager.activate_prompt(&recap).unwrap();
         manager
-            .set_note_type_prompt("General", Some(&recap), &StorageFolders::default())
+            .activate_prompt(PromptKind::Summary, &recap)
+            .unwrap();
+        manager
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "General",
+                Some(&recap),
+                &StorageFolders::default(),
+            )
             .unwrap();
         (folder, computer, manager, recap)
     }
@@ -3281,7 +3594,7 @@ mod tests {
         let computer = Computer::new();
         let manager = manager_with_wait(&computer, folder.path(), Duration::ZERO);
         manager.join_at_launch();
-        let prompts_dir = prompts::prompts_folder(folder.path());
+        let prompts_dir = prompts::prompts_folder(PromptKind::Summary, folder.path());
         std::fs::create_dir_all(&prompts_dir).unwrap();
         std::fs::write(
             prompts_dir.join("Recap.md"),
@@ -3289,9 +3602,16 @@ mod tests {
         )
         .unwrap();
         manager.reread();
-        manager.activate_prompt("recap-id").unwrap();
         manager
-            .set_note_type_prompt("General", Some("recap-id"), &StorageFolders::default())
+            .activate_prompt(PromptKind::Summary, "recap-id")
+            .unwrap();
+        manager
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "General",
+                Some("recap-id"),
+                &StorageFolders::default(),
+            )
             .unwrap();
         let partial = "---\nid: recap-id\nname: Recap\n";
         std::fs::write(prompts_dir.join("Recap.md"), partial).unwrap();
@@ -3313,9 +3633,16 @@ mod tests {
         let manager = manager_with_wait(&computer, folder.path(), Duration::ZERO);
         manager.join_at_launch();
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
-        manager.activate_prompt(&recap).unwrap();
         manager
-            .set_note_type_prompt("General", Some(&recap), &StorageFolders::default())
+            .activate_prompt(PromptKind::Summary, &recap)
+            .unwrap();
+        manager
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "General",
+                Some(&recap),
+                &StorageFolders::default(),
+            )
             .unwrap();
         assert_eq!(
             settings_of(&manager).active_summary_prompt_snapshot().text,
@@ -3344,7 +3671,7 @@ mod tests {
     fn a_save_writes_the_id_of_a_prompt_with_no_id_and_a_type_keeps_it_after_a_rename() {
         // R18: an agent made a prompt file with no id, and a type uses it.
         let (folder, _computer, manager) = with_types(&["Pathfinder"]);
-        let prompts_dir = prompts::prompts_folder(folder.path());
+        let prompts_dir = prompts::prompts_folder(PromptKind::Summary, folder.path());
         std::fs::create_dir_all(&prompts_dir).unwrap();
         std::fs::write(prompts_dir.join("Recap.md"), "Recap text.").unwrap();
         manager.reread();
@@ -3353,7 +3680,12 @@ mod tests {
         manager.reread();
         assert_eq!(tree(folder.path()), before, "a read never writes");
         manager
-            .set_note_type_prompt("Pathfinder", Some(&id), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Pathfinder",
+                Some(&id),
+                &StorageFolders::default(),
+            )
             .unwrap();
         assert!(
             std::fs::read_to_string(prompts_dir.join("Recap.md"))
@@ -3375,7 +3707,7 @@ mod tests {
         // and later changed the name again.
         let (folder, _computer, manager) = with_types(&["Pathfinder"]);
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
-        let prompts_dir = prompts::prompts_folder(folder.path());
+        let prompts_dir = prompts::prompts_folder(PromptKind::Summary, folder.path());
         std::fs::write(
             prompts_dir.join("Recap copy.md"),
             prompts::render_prompt_file("agent-id", "Weekly", "Weekly text."),
@@ -3385,7 +3717,12 @@ mod tests {
         let settings = settings_of(&manager);
         assert_eq!(names(&settings), vec!["Recap", "Weekly"]);
         manager
-            .set_note_type_prompt("Pathfinder", Some("agent-id"), &StorageFolders::default())
+            .set_note_type_prompt(
+                PromptKind::Summary,
+                "Pathfinder",
+                Some("agent-id"),
+                &StorageFolders::default(),
+            )
             .unwrap();
         assert_eq!(prompt_files(folder.path()), vec!["Recap.md", "Weekly.md"]);
         std::fs::write(
@@ -3415,7 +3752,7 @@ mod tests {
         let computer = Computer::new();
         let manager = computer.manager(Some(folder.path()));
         manager.join_at_launch();
-        let prompts_dir = prompts::prompts_folder(folder.path());
+        let prompts_dir = prompts::prompts_folder(PromptKind::Summary, folder.path());
         std::fs::create_dir_all(&prompts_dir).unwrap();
         let text = "q".repeat(5000);
         std::fs::write(
@@ -3429,9 +3766,11 @@ mod tests {
         )
         .unwrap();
         manager.reread();
-        manager.activate_prompt("long-id").unwrap();
+        manager
+            .activate_prompt(PromptKind::Summary, "long-id")
+            .unwrap();
         let settings = settings_of(&manager);
-        let list = settings.summary_prompt_list();
+        let list = settings.prompt_list(settings::PromptKind::Summary);
         let long = list.prompts.iter().find(|p| p.id == "long-id").unwrap();
         assert!(long.over_limit && !long.too_large);
         assert_eq!(long.text, text);
@@ -3441,7 +3780,9 @@ mod tests {
         assert_eq!(settings.active_summary_prompt_snapshot().text, text);
         // A file over the size limit has no text for a run: the default
         // prompt applies.
-        manager.activate_prompt("huge-id").unwrap();
+        manager
+            .activate_prompt(PromptKind::Summary, "huge-id")
+            .unwrap();
         assert_eq!(
             settings_of(&manager).active_summary_prompt_snapshot().id,
             TOPIC_SUMMARY_ID
@@ -3482,7 +3823,7 @@ mod tests {
         );
         // The settings in other files still save, and the file stays.
         manager.set_background("Background.").unwrap();
-        assert!(manager.create_prompt().is_ok());
+        assert!(manager.create_prompt(PromptKind::Summary).is_ok());
         assert!(manager.save(&[SharedValue::LiveTranscript(false)]).is_err());
         assert_eq!(
             std::fs::read(file::settings_path(folder.path())).unwrap(),

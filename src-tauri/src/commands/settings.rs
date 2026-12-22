@@ -21,8 +21,8 @@ use crate::managers::models::ModelsManager;
 use crate::managers::processing::{MoveStatus, ProcessingManager};
 use crate::managers::secrets::SecretsManager;
 use crate::managers::settings::{
-    self, KeyLocation, ListedApp, MicrophoneChoice, Settings, SpeakerCountSetting,
-    SummaryPromptList,
+    self, KeyLocation, ListedApp, MicrophoneChoice, PromptKind, PromptList, Settings,
+    SpeakerCountSetting,
 };
 use crate::managers::shared::{NoteTypeList, SharedSettingsManager, StorageFolders};
 use crate::managers::{destination, watched_folder};
@@ -837,10 +837,10 @@ pub fn set_keep_running_in_tray(app: AppHandle, enabled: bool) -> Result<Setting
     })
 }
 
-/// The built-in summary prompts first, then the custom prompts (R1, R2).
+/// The built-in prompts first, then the custom prompts (R1, R2).
 #[tauri::command]
-pub fn summary_prompts(app: AppHandle) -> SummaryPromptList {
-    settings::get_settings(&app).summary_prompt_list()
+pub fn prompts(app: AppHandle, kind: PromptKind) -> PromptList {
+    settings::get_settings(&app).prompt_list(kind)
 }
 
 /// Run one change of the shared settings and give the settings after it.
@@ -860,36 +860,41 @@ async fn shared_change<T>(
     .await
 }
 
-/// Add a summary prompt named "New prompt" with the Topic summary text (R3).
+/// Add a prompt named "New prompt" with the text of the built-in default (R3).
 #[tauri::command]
-pub async fn create_summary_prompt(
+pub async fn create_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
 ) -> Result<Settings, String> {
-    shared_change(app, &shared, move |shared| shared.create_prompt()).await
+    shared_change(app, &shared, move |shared| {
+        shared.create_prompt(kind.into())
+    })
+    .await
 }
 
-/// The prompt that `restore_summary_prompt` added, and the settings after it.
+/// The prompt that `restore_prompt` added, and the settings after it.
 #[derive(Serialize, Type)]
 pub struct RestoredPrompt {
     pub id: String,
     pub settings: Settings,
 }
 
-/// Add a summary prompt with a name and texts, in one write. The Settings
+/// Add a prompt with a name and texts, in one write. The Settings
 /// window keeps the unsaved texts of a prompt that another computer deleted
 /// with it.
 #[tauri::command]
-pub async fn restore_summary_prompt(
+pub async fn restore_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
     name: String,
     text: String,
     title_text: String,
 ) -> Result<RestoredPrompt, String> {
     let shared = Arc::clone(&shared);
     blocking(move || {
-        let id = shared.restore_prompt(&name, &text, &title_text)?;
+        let id = shared.restore_prompt(kind.into(), &name, &text, &title_text)?;
         Ok(RestoredPrompt {
             id,
             settings: settings::get_settings(&app),
@@ -898,72 +903,90 @@ pub async fn restore_summary_prompt(
     .await
 }
 
-/// Add a copy of a summary prompt, named "X copy" (R3).
+/// Add a copy of a prompt, named "X copy" (R3).
 #[tauri::command]
-pub async fn duplicate_summary_prompt(
+pub async fn duplicate_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
     id: String,
 ) -> Result<Settings, String> {
-    shared_change(app, &shared, move |shared| shared.duplicate_prompt(&id)).await
+    shared_change(app, &shared, move |shared| {
+        shared.duplicate_prompt(kind.into(), &id)
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn rename_summary_prompt(
+pub async fn rename_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
     id: String,
     name: String,
 ) -> Result<Settings, String> {
-    shared_change(app, &shared, move |shared| shared.rename_prompt(&id, &name)).await
-}
-
-#[tauri::command]
-pub async fn set_summary_prompt_text(
-    app: AppHandle,
-    shared: State<'_, Arc<SharedSettingsManager>>,
-    id: String,
-    text: String,
-) -> Result<Settings, String> {
     shared_change(app, &shared, move |shared| {
-        shared.set_prompt_text(&id, &text)
+        shared.rename_prompt(kind.into(), &id, &name)
     })
     .await
 }
 
-/// Save the title text of a custom summary prompt. It can be empty (R4).
 #[tauri::command]
-pub async fn set_summary_prompt_title_text(
+pub async fn set_prompt_text(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
     id: String,
     text: String,
 ) -> Result<Settings, String> {
     shared_change(app, &shared, move |shared| {
-        shared.set_prompt_title_text(&id, &text)
+        shared.set_prompt_text(kind.into(), &id, &text)
     })
     .await
 }
 
-/// Delete a custom summary prompt. The Topic summary becomes active when the
+/// Save the title text of a custom prompt. It can be empty (R4).
+#[tauri::command]
+pub async fn set_prompt_title_text(
+    app: AppHandle,
+    shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
+    id: String,
+    text: String,
+) -> Result<Settings, String> {
+    shared_change(app, &shared, move |shared| {
+        shared.set_prompt_title_text(kind.into(), &id, &text)
+    })
+    .await
+}
+
+/// Delete a custom prompt. The built-in default becomes active when the
 /// deleted prompt was active (R4).
 #[tauri::command]
-pub async fn delete_summary_prompt(
+pub async fn delete_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
     id: String,
 ) -> Result<Settings, String> {
-    shared_change(app, &shared, move |shared| shared.delete_prompt(&id)).await
+    shared_change(app, &shared, move |shared| {
+        shared.delete_prompt(kind.into(), &id)
+    })
+    .await
 }
 
-/// Make a summary prompt the one that the next summary uses (R1).
+/// Make a prompt the default of its kind (R1).
 #[tauri::command]
-pub async fn activate_summary_prompt(
+pub async fn activate_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
     id: String,
 ) -> Result<Settings, String> {
-    shared_change(app, &shared, move |shared| shared.activate_prompt(&id)).await
+    shared_change(app, &shared, move |shared| {
+        shared.activate_prompt(kind.into(), &id)
+    })
+    .await
 }
 
 /// Save the Background text that each summary uses (R4, R5). An empty
@@ -1069,19 +1092,40 @@ pub async fn set_default_note_type(
     .await
 }
 
-/// Choose the summary prompt of a note type, or "Default" for `None` (R1,
+/// Choose the prompt of a note type, or "Default" for `None` (R1,
 /// R2). The name "General" is General.
 #[tauri::command]
 pub async fn set_note_type_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
+    kind: PromptKind,
     name: String,
     prompt_id: Option<String>,
 ) -> Result<NoteTypeList, String> {
     let shared = Arc::clone(&shared);
     blocking(move || {
         let folders = storage_folders(&app)?;
-        let list = shared.set_note_type_prompt(&name, prompt_id.as_deref(), &folders)?;
+        let list =
+            shared.set_note_type_prompt(kind.into(), &name, prompt_id.as_deref(), &folders)?;
+        settings::emit_settings_changed(&app);
+        Ok(list)
+    })
+    .await
+}
+
+/// Set whether the live outline is on when a note of the type starts. The
+/// name "General" is General.
+#[tauri::command]
+pub async fn set_note_type_outline(
+    app: AppHandle,
+    shared: State<'_, Arc<SharedSettingsManager>>,
+    name: String,
+    on: bool,
+) -> Result<NoteTypeList, String> {
+    let shared = Arc::clone(&shared);
+    blocking(move || {
+        let folders = storage_folders(&app)?;
+        let list = shared.set_note_type_outline(&name, on, &folders)?;
         settings::emit_settings_changed(&app);
         Ok(list)
     })

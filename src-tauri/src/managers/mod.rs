@@ -9,6 +9,7 @@ pub mod library;
 pub mod live;
 pub mod local_store;
 pub mod models;
+pub mod outline;
 pub mod processing;
 pub mod secrets;
 pub mod settings;

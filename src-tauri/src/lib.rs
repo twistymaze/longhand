@@ -88,20 +88,21 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::settings::transcript_removal_count,
             commands::settings::set_hide_from_dock,
             commands::settings::set_keep_running_in_tray,
-            commands::settings::summary_prompts,
-            commands::settings::create_summary_prompt,
-            commands::settings::restore_summary_prompt,
-            commands::settings::duplicate_summary_prompt,
-            commands::settings::rename_summary_prompt,
-            commands::settings::set_summary_prompt_text,
-            commands::settings::set_summary_prompt_title_text,
-            commands::settings::delete_summary_prompt,
-            commands::settings::activate_summary_prompt,
+            commands::settings::prompts,
+            commands::settings::create_prompt,
+            commands::settings::restore_prompt,
+            commands::settings::duplicate_prompt,
+            commands::settings::rename_prompt,
+            commands::settings::set_prompt_text,
+            commands::settings::set_prompt_title_text,
+            commands::settings::delete_prompt,
+            commands::settings::activate_prompt,
             commands::settings::set_background,
             commands::settings::note_types,
             commands::settings::add_note_type,
             commands::settings::set_default_note_type,
             commands::settings::set_note_type_prompt,
+            commands::settings::set_note_type_outline,
             commands::settings::rename_note_type,
             commands::settings::delete_note_type,
             commands::settings::rename_tag,
@@ -168,6 +169,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::session::list_tags,
             commands::session::session_document,
             commands::session::live_transcript,
+            commands::session::note_outline,
+            commands::session::set_live_outline,
             commands::session::delete_session,
             commands::session::delete_session_permanently,
             commands::session::leave_note,
@@ -212,6 +215,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             managers::live::LiveRecognitionEvent,
             managers::live::LivePartSaved,
             managers::live::LiveTranscriptStatus,
+            managers::outline::OutlineChanged,
             tray::ShowSession,
             shortcut::ShortcutFailed,
             widget::WidgetPointer,
@@ -384,10 +388,18 @@ fn setup_app(
         &models,
     )));
     app.manage(std::sync::Arc::clone(&live));
+    let outline = std::sync::Arc::new(managers::outline::OutlineManager::new(
+        &handle,
+        &capture,
+        &live,
+        std::sync::Arc::clone(&secret_store),
+    ));
+    app.manage(std::sync::Arc::clone(&outline));
     let processing = std::sync::Arc::new(managers::processing::ProcessingManager::new(
         &handle,
         &capture,
         &live,
+        &outline,
         models,
         secret_store,
         liveness,
@@ -398,6 +410,7 @@ fn setup_app(
     processing.start();
     let working = std::sync::Arc::clone(&processing);
     app.manage(processing);
+    outline.start();
     guard.start_thread(handle.clone(), std::sync::Arc::clone(&capture));
     // Busy means that a note records or processes (KTD7).
     let recording = std::sync::Arc::clone(&capture);

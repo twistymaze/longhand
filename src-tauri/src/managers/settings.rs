@@ -342,7 +342,91 @@ fn valid_apps<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<ListedApp>, 
     Ok(apps)
 }
 
-/// A summary prompt that the user made (R1, KTD6). The built-in prompts are
+/// What a prompt is for, for the surface: see
+/// [`shared_settings::prompts::PromptKind`].
+#[derive(Deserialize, Type, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum PromptKind {
+    Summary,
+    Outline,
+}
+
+impl From<PromptKind> for shared_settings::prompts::PromptKind {
+    fn from(kind: PromptKind) -> Self {
+        match kind {
+            PromptKind::Summary => Self::Summary,
+            PromptKind::Outline => Self::Outline,
+        }
+    }
+}
+
+/// The outline prompts and the outline choices of the note types.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutlineSettings {
+    prompts: Vec<SummaryPrompt>,
+    too_large: std::collections::BTreeSet<String>,
+    /// The default outline prompt. `None` is the built-in one.
+    active: Option<summarize::Prompt>,
+    /// The prompt id that each note type chooses, and the prompt of each id.
+    choices: std::collections::BTreeMap<String, String>,
+    chosen: std::collections::BTreeMap<String, summarize::Prompt>,
+    on: std::collections::BTreeMap<String, bool>,
+}
+
+impl From<&shared_settings::view::SharedView> for OutlineSettings {
+    fn from(view: &shared_settings::view::SharedView) -> Self {
+        let set = &view.outline;
+        Self {
+            prompts: set.prompts.iter().map(SummaryPrompt::from).collect(),
+            too_large: set.too_large_prompts.clone(),
+            active: match &set.active {
+                ActivePrompt::Custom { prompt, .. } => Some(prompt.clone()),
+                ActivePrompt::BuiltIn(_) | ActivePrompt::Missing(_) => None,
+            },
+            choices: view
+                .fields
+                .type_prompt_map(shared_settings::prompts::PromptKind::Outline),
+            chosen: set
+                .type_prompts
+                .iter()
+                .filter_map(|(id, prompt)| Some((id.clone(), prompt.prompt()?.clone())))
+                .collect(),
+            on: view.fields.type_outline_map(),
+        }
+    }
+}
+
+impl OutlineSettings {
+    fn default_prompt(&self) -> summarize::Prompt {
+        self.active
+            .clone()
+            .unwrap_or_else(summarize::prompts::topic_outline)
+    }
+
+    /// The prompt of the next outline update of a note of `note_type` (R22
+    /// of the live outline plan), with the rules of
+    /// [`Settings::summary_prompt_for_type`].
+    pub fn prompt_for_type(&self, note_type: Option<&str>) -> summarize::Prompt {
+        shared_settings::note_types::prompt_choice(&self.choices, note_type, valid_type(note_type))
+            .and_then(|id| self.chosen.get(id))
+            .cloned()
+            .unwrap_or_else(|| self.default_prompt())
+    }
+
+    /// Whether the outline is on when a note of `note_type` starts (R23).
+    pub fn on_for_type(&self, note_type: Option<&str>) -> bool {
+        shared_settings::note_types::type_value(&self.on, note_type, valid_type(note_type))
+            == Some(&true)
+    }
+}
+
+/// Whether the name of the type of a note passes the type name check. A type
+/// that does not has no choices (R18). `None` is General.
+fn valid_type(note_type: Option<&str>) -> bool {
+    note_type.is_none_or(|name| session_save::naming::check_type_name(name).as_deref() == Ok(name))
+}
+
+/// A summary prompt or an outline prompt that the user made (R1, KTD6). The built-in prompts are
 /// never saved: their text lives in `summarize::prompts`.
 #[derive(Serialize, Deserialize, Type, Debug, Clone, PartialEq, Eq)]
 pub struct SummaryPrompt {
@@ -381,7 +465,7 @@ impl From<&SummaryPrompt> for summarize::Prompt {
 
 /// One row of the prompt list that the Settings window shows.
 #[derive(Serialize, Type, Debug, Clone, PartialEq, Eq)]
-pub struct SummaryPromptEntry {
+pub struct PromptEntry {
     pub id: String,
     pub name: String,
     pub text: String,
@@ -400,8 +484,8 @@ pub struct SummaryPromptEntry {
 /// The built-in prompts first, then the custom prompts, and the id of the
 /// prompt that the next summary uses.
 #[derive(Serialize, Type, Debug, Clone, PartialEq, Eq)]
-pub struct SummaryPromptList {
-    pub prompts: Vec<SummaryPromptEntry>,
+pub struct PromptList {
+    pub prompts: Vec<PromptEntry>,
     pub active: String,
     /// The most characters a prompt text can have.
     pub text_limit: u32,
@@ -979,6 +1063,8 @@ pub struct Settings {
     /// that Longhand reads (R21).
     #[serde(skip)]
     pub too_large_prompts: std::collections::BTreeSet<String>,
+    #[serde(skip)]
+    pub outline: OutlineSettings,
 }
 
 /// The most characters the Background can have (R6).
@@ -1170,6 +1256,7 @@ impl Default for Settings {
             note_type_prompts: Default::default(),
             type_prompts: Default::default(),
             too_large_prompts: Default::default(),
+            outline: OutlineSettings::default(),
         }
     }
 }
@@ -1265,7 +1352,8 @@ impl Settings {
                 } => Some(prompt.clone()),
                 _ => None,
             },
-            note_type_prompts: fields.type_prompt_map(),
+            note_type_prompts: fields
+                .type_prompt_map(shared_settings::prompts::PromptKind::Summary),
             type_prompts: shared
                 .view
                 .type_prompts
@@ -1273,6 +1361,7 @@ impl Settings {
                 .filter_map(|(id, prompt)| Some((id.clone(), prompt.prompt()?.clone())))
                 .collect(),
             too_large_prompts: shared.view.too_large_prompts.clone(),
+            outline: (&shared.view).into(),
         }
     }
 
@@ -1538,21 +1627,30 @@ impl Settings {
     /// chosen prompt is missing or has a conflict copy, the last copy that
     /// this computer read applies (R7).
     pub fn summary_prompt_for_type(&self, note_type: Option<&str>) -> summarize::Prompt {
-        use session_save::naming::check_type_name;
         use shared_settings::note_types::prompt_choice;
-        // The type of a note is in the effective type list, so the type
-        // name check gives its validity.
-        let valid = note_type.is_none_or(|name| check_type_name(name).as_deref() == Ok(name));
-        prompt_choice(&self.note_type_prompts, note_type, valid)
+        prompt_choice(&self.note_type_prompts, note_type, valid_type(note_type))
             .and_then(|id| self.type_prompts.get(id))
             .cloned()
             .unwrap_or_else(|| self.active_summary_prompt_snapshot())
     }
 
-    pub fn summary_prompt_list(&self) -> SummaryPromptList {
-        let built_ins = summarize::prompts::built_ins()
+    pub fn prompt_list(&self, kind: PromptKind) -> PromptList {
+        let (custom, too_large, active) = match kind {
+            PromptKind::Summary => (
+                &self.summary_prompts,
+                &self.too_large_prompts,
+                self.active_summary_prompt_snapshot(),
+            ),
+            PromptKind::Outline => (
+                &self.outline.prompts,
+                &self.outline.too_large,
+                self.outline.default_prompt(),
+            ),
+        };
+        let built_ins = shared_settings::prompts::PromptKind::from(kind)
+            .built_ins()
             .into_iter()
-            .map(|p| SummaryPromptEntry {
+            .map(|p| PromptEntry {
                 id: p.id,
                 name: p.name,
                 text: p.text,
@@ -1561,9 +1659,9 @@ impl Settings {
                 over_limit: false,
                 too_large: false,
             });
-        let custom = self.summary_prompts.iter().map(|p| {
-            let too_large = self.too_large_prompts.contains(&p.id);
-            SummaryPromptEntry {
+        let custom = custom.iter().map(|p| {
+            let too_large = too_large.contains(&p.id);
+            PromptEntry {
                 id: p.id.clone(),
                 name: p.name.clone(),
                 text: p.text.clone(),
@@ -1575,9 +1673,9 @@ impl Settings {
                 too_large,
             }
         });
-        SummaryPromptList {
+        PromptList {
             prompts: built_ins.chain(custom).collect(),
-            active: self.active_summary_prompt_snapshot().id,
+            active: active.id,
             text_limit: summarize::prompts::PROMPT_TEXT_LIMIT as u32,
             title_text_limit: summarize::prompts::TITLE_TEXT_LIMIT as u32,
         }
@@ -1975,6 +2073,7 @@ impl LegacyShared {
             type_prompts: Vec::new(),
             // A local store from before shared settings has no Background.
             background: String::new(),
+            outline: Default::default(),
         }
     }
 }
@@ -2465,7 +2564,10 @@ fn apply_shared(settings: &mut Settings, value: &SharedValue) {
         SharedValue::StopCountdownMinutes(minutes) => settings.stop_countdown_minutes = *minutes,
         SharedValue::NoteTypes(_)
         | SharedValue::DefaultNoteType(_)
-        | SharedValue::NoteTypePrompts(_) => {}
+        | SharedValue::NoteTypePrompts(_)
+        | SharedValue::ActiveOutlinePrompt(_)
+        | SharedValue::NoteTypeOutlinePrompts(_)
+        | SharedValue::NoteTypeOutlines(_) => {}
     }
 }
 
@@ -2961,6 +3063,7 @@ mod tests {
             active_prompt: None,
             type_prompts: Vec::new(),
             background: String::new(),
+            outline: Default::default(),
         };
         let shared = SharedSnapshot {
             view: view::cached(Some(&cache), Availability::Available),
@@ -3705,7 +3808,7 @@ mod tests {
             title_text: "Name the team.".into(),
             ..custom("g", "Team sync")
         });
-        let list = settings.summary_prompt_list();
+        let list = settings.prompt_list(PromptKind::Summary);
         assert_eq!(
             list.title_text_limit,
             summarize::prompts::TITLE_TEXT_LIMIT as u32
@@ -3819,6 +3922,7 @@ mod tests {
             active_prompt: None,
             type_prompts: Vec::new(),
             background: String::new(),
+            outline: Default::default(),
         };
         let shared = SharedSnapshot {
             view: view::cached(Some(&cache), Availability::Available),
@@ -3887,6 +3991,7 @@ mod tests {
             active_prompt: None,
             type_prompts: Vec::new(),
             background: String::new(),
+            outline: Default::default(),
         };
         let shared = SharedSnapshot {
             view: view::cached(Some(&cache), Availability::Available),
@@ -3975,6 +4080,7 @@ mod tests {
             active_prompt: None,
             type_prompts: Vec::new(),
             background: String::new(),
+            outline: Default::default(),
         };
         let shared = SharedSnapshot {
             view: view::cached(Some(&cache), Availability::Available),
@@ -4345,6 +4451,7 @@ mod tests {
             active_prompt: None,
             type_prompts: Vec::new(),
             background: String::new(),
+            outline: Default::default(),
         };
         let shared = SharedSnapshot {
             view: view::cached(Some(&cache), Availability::Available),
@@ -4366,7 +4473,7 @@ mod tests {
         let mut settings = Settings::default();
         settings.summary_prompts.push(custom("g", "Team sync"));
         settings.active_summary_prompt = "g".into();
-        let list = settings.summary_prompt_list();
+        let list = settings.prompt_list(PromptKind::Summary);
         let rows: Vec<_> = list
             .prompts
             .iter()
@@ -4384,7 +4491,10 @@ mod tests {
         assert_eq!(list.active, "g");
 
         settings.active_summary_prompt = "gone".into();
-        assert_eq!(settings.summary_prompt_list().active, TOPIC_SUMMARY_ID);
+        assert_eq!(
+            settings.prompt_list(PromptKind::Summary).active,
+            TOPIC_SUMMARY_ID
+        );
     }
 
     #[test]

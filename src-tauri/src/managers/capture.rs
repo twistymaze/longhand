@@ -1267,6 +1267,15 @@ impl Inner {
             || self.paused.as_deref() == Some(id)
     }
 
+    /// The note that is open here ([`Self::holds`]).
+    fn open_id(&self) -> Option<String> {
+        self.active
+            .as_ref()
+            .map(|a| a.note_id.clone())
+            .or_else(|| self.recovering.as_ref().map(|p| p.note_id.clone()))
+            .or_else(|| self.paused.clone())
+    }
+
     /// The part of the status that [`CaptureManager::status`] reads under
     /// the inner lock.
     fn snapshot(&self) -> StatusSnapshot {
@@ -2340,6 +2349,11 @@ impl CaptureManager {
     /// paused (KTD3).
     pub fn is_capturing(&self) -> bool {
         self.inner().note_open()
+    }
+
+    /// The note that records or is paused.
+    pub fn open_id(&self) -> Option<String> {
+        self.inner().open_id()
     }
 
     /// Claim a restart for an update (KD6). The claim fails while a note
