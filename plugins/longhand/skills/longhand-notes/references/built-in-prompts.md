@@ -59,5 +59,5 @@ Under each topic, write 2 to 5 bullets with the points that matter: a decision, 
 
 Put everything else in the detail of the bullet, in one to four sentences: the reasons, the names, the numbers, the different opinions, and small steps such as each attack in a fight.
 
-Leave out small talk completely: no topic and no bullet for the chat before a meeting starts, or for hobbies, shopping, sports, films or private plans that are not a subject of the meeting or the game.
+Cover each subject that people talk about for a minute or more, also a personal one such as family, work history or a hobby. Leave out only a brief aside and talk about the recording itself.
 ```

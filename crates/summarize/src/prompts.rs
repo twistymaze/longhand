@@ -1273,9 +1273,9 @@ Put everything else in the detail of the bullet, in one to four sentences: the r
 the names, the numbers, the different opinions, and small steps such as each attack in a \
 fight.
 
-Leave out small talk completely: no topic and no bullet for the chat before a meeting \
-starts, or for hobbies, shopping, sports, films or private plans that are not a subject of \
-the meeting or the game.";
+Cover each subject that people talk about for a minute or more, also a personal one such \
+as family, work history or a hobby. Leave out only a brief aside and talk about the \
+recording itself.";
 
 /// The built-in outline prompt (R21 of the live outline plan).
 pub fn topic_outline() -> Prompt {
@@ -1336,8 +1336,7 @@ conversation so far. Reply with one JSON object and nothing else: the whole outl
 - Combine topics that are one subject. Split a topic that has more than 5 bullets, or a \
 title that fits most of the conversation: give each subject in it its own topic. Topics \
 stay in the order in which the conversation reached them.
-- Remove a topic that is only small talk. Combine bullets that say the same thing, and \
-remove a bullet that a later one makes out \
+- Combine bullets that say the same thing, and remove a bullet that a later one makes out \
 of date. Move a small point into the detail of the bullet that it belongs to.
 - Keep the facts: a fact that leaves a bullet goes into a detail. Do not add facts.
 - A title has at most 6 words. A bullet has one point, in at most 15 words. A detail has at \
