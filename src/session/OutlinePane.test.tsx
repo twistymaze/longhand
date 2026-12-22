@@ -124,6 +124,7 @@ describe("the live outline", () => {
     await user.click(bar());
     expect(screen.queryByText("Hiring")).toBeNull();
     // Collapsed is not off.
+    expect(screen.getByText("Sends the transcript to Anthropic")).toBeTruthy();
     expect(toggle().getAttribute("aria-checked")).toBe("true");
     expect(onSwitch).not.toHaveBeenCalled();
     unmount();

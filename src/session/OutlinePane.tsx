@@ -239,7 +239,7 @@ export const OutlinePane = memo(function OutlinePane({
         </button>
         <p role="status" className={`min-w-0 flex-1 truncate text-[0.85rem] ${live.error || failure ? "text-caution" : "text-label-secondary"}`} title={message ?? undefined}>
           {/* The user sees where the text goes before the outline is on. */}
-          {message ?? (endpoint && (!on || (!open && !endpoint.encrypted)) && <Destination endpoint={endpoint} />)}
+          {message ?? (endpoint && (!on || !open) && <Destination endpoint={endpoint} />)}
         </p>
         <SheetSwitch checked={on} disabled={live.unavailable !== null} onChange={(next) => void onSwitch(next).then(setFailure)} />
       </div>
