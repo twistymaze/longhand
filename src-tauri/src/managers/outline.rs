@@ -6,8 +6,8 @@
 //! transcript from a saved position, and starts an update when a minute
 //! passed and enough new speech exists. One update of a note runs at a time.
 //! An update that fails changes nothing: its speech goes with the next one
-//! (R16). Each 15 minutes of recording, a tidy-up gives the whole outline
-//! better topics.
+//! (R16). Each 15 minutes of recording, and after the last update, a tidy-up
+//! gives the whole outline better topics.
 //!
 //! The state of each outline is in the store, so a quit does not lose it.
 //! At Stop, the thread reads the speech that is left before the processing
@@ -354,15 +354,27 @@ impl Note {
     }
 
     /// Whether a tidy-up runs now: each 15 minutes of recording, when no
-    /// backlog waits.
+    /// backlog waits, and one time after the last update.
     fn tidy_due(&self, now: Instant) -> bool {
-        self.recording
+        let since = self.saved.covers_ms.saturating_sub(self.saved.tidied_ms);
+        let wanted = if self.recording {
+            self.saved.waiting.len() <= BACKLOG && since >= TIDY_EVERY_MS
+        } else {
+            self.wants_last_tidy()
+        };
+        wanted
             && self.saved.on
             && !self.running
             && self.may_try(now)
             && !self.saved.outline.is_empty()
-            && self.saved.waiting.len() <= BACKLOG
-            && self.saved.covers_ms.saturating_sub(self.saved.tidied_ms) >= TIDY_EVERY_MS
+    }
+
+    fn wants_last_tidy(&self) -> bool {
+        !self.recording
+            && self.saved.on
+            && self.saved.waiting.trim().is_empty()
+            && !self.saved.outline.is_empty()
+            && self.saved.covers_ms > self.saved.tidied_ms
     }
 
     /// Apply the result of the update that ran. The result of an update that
@@ -457,9 +469,12 @@ impl Note {
         }
     }
 
-    /// No update of this note comes any more.
+    /// No update and no tidy-up of this note comes any more.
     fn complete(&self) -> bool {
-        !self.recording && !self.running && self.saved.waiting.trim().is_empty()
+        !self.recording
+            && !self.running
+            && self.saved.waiting.trim().is_empty()
+            && !self.wants_last_tidy()
     }
 
     /// Whether the outline goes to `outline.md` now: at Stop, and again after
@@ -815,6 +830,7 @@ impl OutlineManager {
             n.stop();
             if !available {
                 n.give_up();
+                n.saved.tidied_ms = n.saved.covers_ms;
             }
         });
         self.store_state(id);
@@ -1428,6 +1444,21 @@ mod tests {
             (1, "All")
         );
         assert!(!note.tidy_due(start));
+    }
+
+    #[test]
+    fn a_last_tidy_up_runs_after_the_last_update() {
+        let start = Instant::now();
+        let mut note = on();
+        note.saved.waiting = "Bye.".into();
+        note.saved.heard_ms = 60_000;
+        note.stop();
+        assert!(!note.tidy_due(start));
+        note.finish_update(ok(4), start);
+        assert!(note.tidy_due(start) && !note.complete());
+        // A tidy-up that fails is not tried again.
+        note.finish_tidy(failed(), start);
+        assert!(!note.tidy_due(start) && note.complete());
     }
 
     #[test]

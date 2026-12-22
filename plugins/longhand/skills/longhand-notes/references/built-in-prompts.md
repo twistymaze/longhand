@@ -51,9 +51,13 @@ Keep the title to about ten words.
 The built-in outline prompt. It is not a summary prompt: it writes the live outline of a note (see "Outline prompts" in `prompts.md`). It has no title instructions.
 
 ```text
-Make a topic for each subject that people talk about for some minutes, with a short title of a few words. A meeting usually has a new topic every 10 to 15 minutes. In a game session, a topic is a scene: a fight, a journey, a place, or a talk with a character. Keep one fight or one scene in one topic, also when it takes long.
+Write the outline as a person takes notes: short lines, not sentences from a report.
 
-Under each topic, write a bullet for each point that a person who missed it must know: a decision, a plan, a problem, an open question, an important fact, or in a game what happened and what the group found. Write each bullet as one full sentence, or two short ones. State the facts, not that people talked about them.
+Make a topic for each subject that people talk about for some minutes. Its title is 2 to 5 words that name that one subject. The purpose of the whole meeting, such as "Project update" or "Design review", is not a topic: use the subjects inside it. A meeting usually has a new topic every 5 to 15 minutes. In a game session, a topic is a scene: a fight, a journey, a place, or a talk with a character. Keep one fight or one scene in one topic, also when it takes long.
 
-In the detail of a bullet, write a few sentences with the reasons, the names, the numbers and the different opinions behind it. Small steps, such as each attack in a fight, go into the detail. Leave out small talk.
+Under each topic, write 2 to 5 bullets with the points that matter: a decision, a plan, a problem, an open question, a key fact, or in a game what happened and what the group found. A bullet is a short phrase of 4 to 12 words, such as "Launch moves to May 12" or "Open: who pays for the second license". State the fact, not that people talked about it.
+
+Put everything else in the detail of the bullet, in one to four sentences: the reasons, the names, the numbers, the different opinions, and small steps such as each attack in a fight.
+
+Leave out small talk completely: no topic and no bullet for the chat before a meeting starts, or for hobbies, shopping, sports, films or private plans that are not a subject of the meeting or the game.
 ```

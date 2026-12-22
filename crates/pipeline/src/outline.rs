@@ -261,7 +261,16 @@ impl Outline {
         let detail = change.detail.as_deref().map(paragraphs);
         // A bullet stays in its topic, also when the reply names it under
         // another one.
-        let id = match change.id.and_then(|id| self.bullet_at(id)) {
+        // A new bullet with the text of a bullet in the topic is that bullet.
+        let same_text = || {
+            let bullets = &self.topics[topic].bullets;
+            let b = bullets
+                .iter()
+                .position(|b| Some(&b.text) == text.as_ref())?;
+            Some((topic, b))
+        };
+        let known = change.id.and_then(|id| self.bullet_at(id));
+        let id = match known.or_else(same_text) {
             Some((t, b)) => {
                 let bullet = &mut self.topics[t].bullets[b];
                 if let Some(text) = text {
@@ -321,6 +330,9 @@ impl Outline {
                 let Some(text) = one_line(bullet.text.as_deref()) else {
                     continue;
                 };
+                if topic.bullets.iter().any(|b| b.text == text) {
+                    continue;
+                }
                 let id = match old.iter().position(|b| b.text == text) {
                     Some(at) => old.swap_remove(at).id,
                     None => next.new_id(),
@@ -833,6 +845,12 @@ mod tests {
             .unwrap();
         assert_eq!(after.topics.len(), 2);
         assert_eq!(after.topics[0].bullets[1].text, "Dana asks finance.");
+        // The same holds for a bullet with the text of a bullet in the topic.
+        let again = after
+            .merge(r#"{"topics": [{"id": 1, "bullets": [{"text": "Dana asks finance.", "detail": "By Friday."}]}]}"#)
+            .unwrap();
+        assert_eq!(again.topics[0].bullets.len(), 2);
+        assert_eq!(again.topics[0].bullets[1].detail, "By Friday.");
     }
 
     #[test]
