@@ -343,7 +343,7 @@ struct Note {
     /// The note type at the last look, for a type change (KTD10).
     note_type: Option<String>,
     tidies: u32,
-    /// The user asked for an update now.
+    /// Update now, including the last short part of a split request.
     asked: bool,
     /// The last update that the user asked for failed.
     asked_failed: bool,
@@ -499,6 +499,10 @@ impl Note {
                 self.saved.earlier = tail(&self.saved.earlier, CONTEXT_BYTES).to_string();
                 if self.saved.waiting.trim().is_empty() {
                     self.saved.covers_ms = self.saved.heard_ms;
+                } else if self.recording && self.saved.waiting.chars().count() < MIN_SPEECH_CHARS {
+                    // The provider took only part of the batch. Finish it even
+                    // if the speaker says nothing else.
+                    self.ask();
                 }
                 self.saved.unwritten = true;
                 self.current_at_ms = Some(now_ms());
@@ -1770,6 +1774,18 @@ mod tests {
             transcript_text(home.path(), 120_001, None, false),
             Ok((String::new(), 0))
         );
+    }
+
+    #[test]
+    fn a_short_last_step_does_not_need_new_speech() {
+        let start = Instant::now();
+        let mut note = on();
+        note.saved.waiting = "word ".repeat(2400) + "Last point.";
+        note.finish_update(ok(12_000), start);
+        assert!(note.due(start));
+        note.answering = note.asked;
+        note.finish_update(ok(11), start);
+        assert!(!note.asked && !note.due(start));
     }
 
     #[test]
