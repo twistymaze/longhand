@@ -434,25 +434,107 @@ fn unescape(text: &str) -> String {
     out
 }
 
-/// The outline of the note in the folder `home`, or `None` when the note
-/// has none.
-pub fn read(home: &Path) -> Result<Option<Outline>, String> {
-    match read_timed(home.join(OUTLINE_FILE), READ_TIMEOUT) {
-        Read::Bytes(bytes) => {
-            let outline = Outline::parse(&String::from_utf8_lossy(&bytes));
-            Ok((!outline.is_empty()).then_some(outline))
+/// The `outline.md` file of a note: the outline, and the facts that a
+/// Resume on any computer needs (KTD7 of the live outline plan).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct OutlineFile {
+    pub outline: Outline,
+    /// The note time, in milliseconds, up to which the outline has the speech.
+    pub covers_ms: u64,
+    /// The outline was on at the last Stop.
+    pub on: bool,
+    /// The user used the outline control on the note, so the switch of the
+    /// note type does not apply any more.
+    pub user_set: bool,
+    /// The last update after Stop did not succeed: the end of the recording
+    /// is not in the outline.
+    pub end_missing: bool,
+    /// Text before the first topic, which a person wrote. It stays.
+    pub preamble: String,
+}
+
+impl OutlineFile {
+    pub fn render(&self) -> String {
+        let mut out = format!(
+            "---\ncovers_ms: {}\non: {}\nuser_set: {}\nend_missing: {}\n---\n\n",
+            self.covers_ms, self.on, self.user_set, self.end_missing
+        );
+        if !self.preamble.trim().is_empty() {
+            out.push_str(self.preamble.trim_end());
+            out.push_str("\n\n");
         }
+        out.push_str(&self.outline.render());
+        out
+    }
+
+    /// Read [`Self::render`] back. A file with no front matter, or with
+    /// values that do not parse, has the defaults for them.
+    pub fn parse(text: &str) -> Self {
+        let mut file = Self::default();
+        let mut body = text.strip_prefix('\u{feff}').unwrap_or(text);
+        if let Some(rest) = body
+            .strip_prefix("---\n")
+            .or_else(|| body.strip_prefix("---\r\n"))
+            && let Some(end) = rest.find("\n---")
+        {
+            for line in rest[..end].lines() {
+                let Some((key, value)) = line.split_once(':') else {
+                    continue;
+                };
+                let value = value.trim();
+                match key.trim() {
+                    "covers_ms" => file.covers_ms = value.parse().unwrap_or(0),
+                    "on" => file.on = value == "true",
+                    "user_set" => file.user_set = value == "true",
+                    "end_missing" => file.end_missing = value == "true",
+                    _ => {}
+                }
+            }
+            body = rest[end + 4..].trim_start_matches(['\r', '\n']);
+        }
+        let first = body
+            .lines()
+            .position(|line| line.starts_with("## "))
+            .unwrap_or(body.lines().count());
+        file.preamble = body
+            .lines()
+            .take(first)
+            .collect::<Vec<_>>()
+            .join("\n")
+            .trim()
+            .to_string();
+        file.outline = Outline::parse(&body.lines().skip(first).collect::<Vec<_>>().join("\n"));
+        file
+    }
+}
+
+/// The `outline.md` of the note in the folder `home`, or `None` when the note
+/// has none.
+pub fn read(home: &Path) -> Result<Option<OutlineFile>, String> {
+    match read_timed(home.join(OUTLINE_FILE), READ_TIMEOUT) {
+        Read::Bytes(bytes) => Ok(Some(OutlineFile::parse(&String::from_utf8_lossy(&bytes)))),
         Read::Missing => Ok(None),
         Read::Failed(why) => Err(why.to_string()),
     }
 }
 
-/// Write `outline` into the folder `home`. An empty outline writes nothing.
-pub fn write(home: &Path, outline: &Outline) -> std::io::Result<()> {
-    if outline.is_empty() {
-        return Ok(());
+/// The fingerprint of the `outline.md` in `home`, or `None` when it has
+/// none. A write compares it with the fingerprint of its own last write, so
+/// that it does not replace a file that another computer wrote.
+pub fn fingerprint(home: &Path) -> Result<Option<String>, String> {
+    match read_timed(home.join(OUTLINE_FILE), READ_TIMEOUT) {
+        Read::Bytes(bytes) => Ok(Some(session_core::folder::fingerprint(&bytes))),
+        Read::Missing => Ok(None),
+        Read::Failed(why) => Err(why.to_string()),
     }
-    home_write::write_atomic(home, OUTLINE_FILE, outline.render().as_bytes())
+}
+
+/// Write `file` into the folder `home`, and return the fingerprint of what
+/// it wrote.
+pub fn write(home: &Path, file: &OutlineFile) -> std::io::Result<String> {
+    let text = file.render();
+    home_write::write_atomic(home, OUTLINE_FILE, text.as_bytes())?;
+    Ok(session_core::folder::fingerprint(text.as_bytes()))
 }
 
 /// Why an update did not change the outline.
@@ -821,10 +903,31 @@ mod tests {
     fn the_file_is_written_and_read_in_the_home_folder() {
         let dir = tempfile::tempdir().unwrap();
         assert_eq!(read(dir.path()).unwrap(), None);
-        write(dir.path(), &Outline::default()).unwrap();
-        assert!(!dir.path().join(OUTLINE_FILE).exists());
-        let outline = outline(&[HIRING, RELEASE]);
-        write(dir.path(), &outline).unwrap();
-        assert_eq!(read(dir.path()).unwrap().unwrap().topics, outline.topics);
+        assert_eq!(fingerprint(dir.path()).unwrap(), None);
+        let file = OutlineFile {
+            outline: outline(&[HIRING, RELEASE]),
+            covers_ms: 2_712_000,
+            on: true,
+            user_set: true,
+            end_missing: true,
+            preamble: String::new(),
+        };
+        let written = write(dir.path(), &file).unwrap();
+        assert_eq!(fingerprint(dir.path()).unwrap(), Some(written));
+        let read = read(dir.path()).unwrap().unwrap();
+        assert_eq!(read.outline.topics, file.outline.topics);
+        assert_eq!(
+            (read.covers_ms, read.on, read.user_set, read.end_missing),
+            (2_712_000, true, true, true)
+        );
+    }
+
+    #[test]
+    fn a_file_that_a_person_changed_keeps_its_text() {
+        let file = OutlineFile::parse("My own line.\n\n## Plan\n\n- One\n");
+        assert_eq!(file.preamble, "My own line.");
+        assert_eq!((file.covers_ms, file.on), (0, false));
+        assert_eq!(file.outline.topics[0].bullets[0].text, "One");
+        assert!(file.render().contains("My own line.\n\n## Plan"));
     }
 }
