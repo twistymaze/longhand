@@ -56,7 +56,7 @@ const wording: Record<
     title: "Outlines",
     label: "Outline prompts",
     footer:
-      "The default prompt writes the live outline of each type set to “Default”. To turn the outline on for a type, open the type in Types and Tags.",
+      "The default prompt writes the live outline of each type set to “Default”. To turn the outline on for a type, open the type in Types and Tags. The outline needs a capable AI model. Small local models may not work well.",
     detail: "What to put in the outline, and how to write it. An outline always has topics, bullets and detail.",
     users: "Outlines",
     notUsed: "Outlines use the default prompt instead.",

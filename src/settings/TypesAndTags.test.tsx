@@ -249,6 +249,7 @@ describe("TypesAndTags", () => {
     await openType("Pathfinder");
     const outline = () => screen.getByRole("switch", { name: "Live outline" });
     expect(outline().getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByText(/The outline needs a capable AI model. Small local models may not work well./)).toBeTruthy();
     await user.click(outline());
     await waitFor(() => expect(outline().getAttribute("aria-checked")).toBe("true"));
     await user.selectOptions(promptPopup("Outline prompt"), "Play-by-play summary");

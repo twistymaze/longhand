@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { commands, events, type OutlineView_Serialize as OutlineView } from "../bindings";
 
-const none: OutlineView = { topics: [], current: null, live: null };
+const none: OutlineView = { topics: [], current: null, tidies: 0, end_missing: false, live: null };
 
 /// `synced` moves when a sync changed the folder of the note.
 export function useOutline(noteId: string, synced: number) {

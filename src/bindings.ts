@@ -2149,8 +2149,8 @@ export type OutlineLive_Deserialize = {
 	on: boolean,
 	/**  Why the outline cannot run, as UI text (R14). */
 	unavailable?: string | null,
-	/**  The provider that receives the text (R17). */
-	provider?: Provider | null,
+	/**  Where the text goes (R17). */
+	endpoint?: EndpointView | null,
 	/**  Earlier speech is not in the outline yet (KTD5). */
 	catching_up: boolean,
 	/**  The updates continue to fail (R16). */
@@ -2162,8 +2162,8 @@ export type OutlineLive_Serialize = {
 	on: boolean,
 	/**  Why the outline cannot run, as UI text (R14). */
 	unavailable: string | null,
-	/**  The provider that receives the text (R17). */
-	provider: Provider | null,
+	/**  Where the text goes (R17). */
+	endpoint: EndpointView | null,
 	/**  Earlier speech is not in the outline yet (KTD5). */
 	catching_up: boolean,
 	/**  The updates continue to fail (R16). */
@@ -2184,6 +2184,10 @@ export type OutlineView_Deserialize = {
 	topics: OutlineTopic[],
 	/**  The bullet that the newest speech is about, while the note records. */
 	current?: number | null,
+	/**  The number of tidy-ups: the items got new ids. */
+	tidies: number,
+	/**  The last update after Stop did not succeed. */
+	end_missing: boolean,
 	/**  `None` when the note does not record. */
 	live?: OutlineLive_Deserialize | null,
 };
@@ -2193,6 +2197,10 @@ export type OutlineView_Serialize = {
 	topics: OutlineTopic[],
 	/**  The bullet that the newest speech is about, while the note records. */
 	current: number | null,
+	/**  The number of tidy-ups: the items got new ids. */
+	tidies: number,
+	/**  The last update after Stop did not succeed. */
+	end_missing: boolean,
 	/**  `None` when the note does not record. */
 	live: OutlineLive_Serialize | null,
 };

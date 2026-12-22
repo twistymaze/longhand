@@ -122,7 +122,7 @@ function listNumbers(blocks: SpeakerBlock[], numbers: NumberMap): Map<string, nu
   return out;
 }
 
-function DownArrow() {
+export function DownArrow() {
   return (
     <svg aria-hidden viewBox="0 0 12 12" className="size-[11px]">
       <path d="M6 1.5v8.5M2 6.5L6 10.5l4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />

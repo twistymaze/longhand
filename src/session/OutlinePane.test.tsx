@@ -15,10 +15,18 @@ const topics: OutlineTopic[] = [
     ],
   },
 ];
-const live: OutlineLive = { on: true, unavailable: null, provider: "anthropic", catching_up: false, error: null };
+const live: OutlineLive = {
+  on: true,
+  unavailable: null,
+  endpoint: { provider: "anthropic", host: "api.anthropic.com", model: "m", encrypted: true },
+  catching_up: false,
+  error: null,
+};
 const view = (over: Partial<OutlineView> = {}, state: Partial<OutlineLive> = {}): OutlineView => ({
   topics,
   current: 4,
+  tidies: 0,
+  end_missing: false,
   live: { ...live, ...state },
   ...over,
 });
@@ -117,12 +125,33 @@ describe("the live outline", () => {
 
   test("the bar names the provider, and shows an error only when the updates continue to fail", () => {
     const { show } = renderPane(view({ topics: [], current: null }));
-    expect(screen.getByText("Text goes to Anthropic")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("Sends the transcript to Anthropic");
     expect(screen.getByText(/shows here after a minute or two/)).toBeTruthy();
     show(view({ topics: [], current: null }, { catching_up: true }));
     expect(screen.getByText("Reading what was said so far…")).toBeTruthy();
     show(view({}, { error: "The model did not reply." }));
     expect(screen.getByText("The outline can’t update. The model did not reply.")).toBeTruthy();
     expect(screen.getByText("Hiring")).toBeTruthy();
+    show(view({}, { on: false, error: null, endpoint: { provider: "custom", host: "10.0.0.5", model: "m", encrypted: false } }));
+    expect(screen.getByRole("status").textContent).toBe("Sends the transcript to 10.0.0.5, unencrypted");
+  });
+
+  test("a reader who scrolled up keeps the place, and a tidy-up waits for the end (AE7)", async () => {
+    const user = userEvent.setup();
+    const { show } = renderPane(view());
+    const box = document.querySelector<HTMLElement>("section[aria-label='Outline'] .overflow-y-auto")!;
+    Object.defineProperty(box, "scrollHeight", { configurable: true, value: 1000 });
+    Object.defineProperty(box, "clientHeight", { configurable: true, value: 200 });
+    expect(screen.queryByRole("button", { name: "Scroll to bottom" })).toBeNull();
+    box.scrollTop = 100;
+    fireEvent.scroll(box);
+    expect(screen.getByRole("button", { name: "Scroll to bottom" })).toBeTruthy();
+    const tidied = [{ id: 9, title: "Plans", bullets: [{ id: 10, text: "All of it.", detail: [] }] }];
+    show(view({ topics: tidied, current: 10, tidies: 1 }));
+    expect(screen.getByText("Hiring")).toBeTruthy();
+    expect(screen.queryByText("Plans")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Scroll to bottom" }));
+    expect(screen.getByText("Plans")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Scroll to bottom" })).toBeNull();
   });
 });

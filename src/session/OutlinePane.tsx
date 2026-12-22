@@ -3,14 +3,18 @@
 // its bar. The height and the collapsed state apply to the next note too.
 // A collapsed outline continues to update; the switch turns the updates off.
 //
-// An update keeps the first visible line in its place. A reader who is at the
-// end stays at the end.
+// The outline scrolls in its own area. A reader who is at the end stays at
+// the end, as in the live transcript. A reader who scrolled up keeps the
+// first visible line in its place, and a button scrolls to the end. A
+// tidy-up gives the items new ids, so it waits until the reader is at the
+// end, or the pane is collapsed.
 
-import { type PointerEvent as ReactPointerEvent, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { OutlineView_Serialize as OutlineView } from "../bindings";
-import { providerName } from "../settings/ProviderForm";
 import { Switch } from "../settings/ui";
+import { DownArrow } from "./LiveTranscript";
 import { Outline } from "./Outline";
+import { destination } from "./ProcessingStatus";
 
 const HEIGHT_KEY = "outline-height";
 const COLLAPSED_KEY = "outline-collapsed";
@@ -68,6 +72,9 @@ export function OutlinePane({
   const [height, setHeight] = useState<number>(() => Number(stored(HEIGHT_KEY)) || 260);
   const [collapsed, setCollapsed] = useState(() => stored(COLLAPSED_KEY) === "true");
   const [failure, setFailure] = useState<string | null>(null);
+  // The view that shows. It is `view`, except for a tidy-up that waits.
+  const [shown, setShown] = useState(view);
+  const [away, setAway] = useState(false);
 
   const live = view.live;
   const on = live !== null && live.on && live.unavailable === null;
@@ -112,13 +119,20 @@ export function OutlinePane({
   // The first visible line and its offset, and whether the end shows, as the
   // reader left them.
   const place = useRef<{ key: string; top: number } | "end" | null>("end");
+  useEffect(() => {
+    if (view.tidies !== shown.tidies && open && place.current !== "end") return;
+    setShown(view);
+  }, [view, shown.tidies, open]);
   const keepPlace = () => {
     const box = scroller.current;
     if (!box) return;
     if (box.scrollHeight - box.scrollTop - box.clientHeight < END_SLACK_PX) {
       place.current = "end";
+      setAway(false);
+      if (shown !== view) setShown(view);
       return;
     }
+    setAway(true);
     const top = box.getBoundingClientRect().top;
     const first = [...box.querySelectorAll<HTMLElement>("[data-bullet], [data-topic]")].find(
       (el) => el.getBoundingClientRect().bottom > top,
@@ -139,10 +153,19 @@ export function OutlinePane({
     }
     const line = box.querySelector(place.current.key);
     if (line) box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - place.current.top;
-  }, [view, open]);
+  }, [shown, open]);
+
+  const toEnd = () => {
+    place.current = "end";
+    setAway(false);
+    setShown(view);
+    const box = scroller.current;
+    if (box) box.scrollTop = box.scrollHeight;
+  };
 
   if (!live) return null;
   const message = live.unavailable ?? failure ?? (live.error ? `The outline can’t update. ${live.error}` : null);
+  const endpoint = live.unavailable === null ? live.endpoint : null;
   return (
     <section
       ref={pane}
@@ -180,7 +203,13 @@ export function OutlinePane({
           Outline
         </button>
         <p role="status" className={`min-w-0 flex-1 truncate text-[0.85rem] ${live.error || failure ? "text-caution" : "text-label-secondary"}`} title={message ?? undefined}>
-          {message ?? (on && live.provider ? `Text goes to ${providerName(live.provider)}` : null)}
+          {message ??
+            (endpoint && (
+              <>
+                Sends the transcript to {destination(endpoint)}
+                {!endpoint.encrypted && <span className="text-caution">, unencrypted</span>}
+              </>
+            ))}
         </p>
         <Switch
           label="Live outline"
@@ -196,12 +225,26 @@ export function OutlinePane({
           className="min-h-0 flex-1 overflow-y-auto select-text"
         >
           <div className="note-column pt-1 pb-4">
-            {emptyLine(view) ? (
-              <p className="text-label-secondary">{emptyLine(view)}</p>
+            {emptyLine(shown) ? (
+              <p className="text-label-secondary">{emptyLine(shown)}</p>
             ) : (
-              <Outline noteId={noteId} topics={view.topics} current={view.current} />
+              <Outline noteId={noteId} topics={shown.topics} current={shown.current} />
             )}
           </div>
+          {away && (
+            // No layout height: the button floats over the text at the
+            // bottom of the view.
+            <div className="pointer-events-none sticky bottom-3 flex h-0 items-end justify-center">
+              <button
+                type="button"
+                onClick={toEnd}
+                className="pointer-events-auto flex items-center gap-1.5 rounded-full bg-group px-3 py-1 text-[0.85rem] text-label shadow-[0_0_0_0.5px_var(--separator),0_2px_8px_rgb(0_0_0/0.12)] hover:bg-[linear-gradient(var(--row-hover),var(--row-hover))] active:bg-[linear-gradient(var(--fill-pressed),var(--fill-pressed))] outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent dark:shadow-[0_0_0_0.5px_var(--separator),0_2px_8px_rgb(0_0_0/0.4)]"
+              >
+                <DownArrow />
+                Scroll to bottom
+              </button>
+            </div>
+          )}
         </div>
       )}
     </section>

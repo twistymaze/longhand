@@ -376,7 +376,7 @@ export function TypesAndTags({
             />
           </Row>
         </Group>
-        <Group footer="While a note records, the outline shows the topics so far below My Notes. Each update sends the new text of the live transcript to your AI provider, about once a minute.">
+        <Group footer="While a note records, the outline shows the topics so far below My Notes. Each update sends the new text of the live transcript to your AI provider, about once a minute. The outline needs a capable AI model. Small local models may not work well.">
           <Row label="Live outline" detail="Starts with each new note of this type. You can also turn it on or off in the note.">
             <Switch label="Live outline" checked={page.outline_on} disabled={locked} onChange={(on) => setOutline(page, on)} />
           </Row>

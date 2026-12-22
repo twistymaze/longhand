@@ -844,7 +844,16 @@ export function SessionPage({
   const content = (which: "summary" | "transcript" | "outline") => {
     // A deleted note says so in the line under its title.
     if (deleted) return null;
-    if (which === "outline") return <Outline noteId={id} topics={outline.topics} />;
+    if (which === "outline") {
+      return (
+        <>
+          <Outline noteId={id} topics={outline.topics} />
+          {outline.end_missing && (
+            <p className="mt-4 text-label-secondary">The end of the recording is not in the outline. The AI provider did not reply.</p>
+          )}
+        </>
+      );
+    }
     if (phase === "missing") return <AfterStop>This note is no longer in the list.</AfterStop>;
     if (phase === "recording") {
       // The pause is checked first: a paused note also counts as recording.

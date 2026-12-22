@@ -260,7 +260,7 @@ const common = (notesMarkdown: string): Record<string, CommandHandler> => ({
   list_tags: () => tags(),
   app_audio_available: () => true,
   list_running_apps: () => [],
-  note_outline: () => ({ topics: [], current: null, live: null }),
+  note_outline: () => ({ topics: [], current: null, tidies: 0, end_missing: false, live: null }),
   load_session_notes: () => ({ markdown: notesMarkdown, fingerprint: "f0" }),
   save_session_notes: () => ({ kind: "saved", fingerprint: "f1" }),
 });
