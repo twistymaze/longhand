@@ -16,7 +16,7 @@
 use std::path::Path;
 
 use library::scan::{READ_TIMEOUT, Read, read_timed};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 use session_save::home_write;
 use summarize::client::{Completion, Label, RequestKind};
@@ -32,6 +32,10 @@ pub const OUTLINE_FILE: &str = "outline.md";
 /// The number of bullets whose detail goes with a request: the bullets that
 /// changed last, the current one included.
 const RECENT: usize = 6;
+
+/// A topic with this many bullets is marked as full in a request. Without the
+/// mark, models put a whole meeting into its first topic.
+const FULL_TOPIC: usize = 5;
 
 /// The most characters of speech in one request. About 15 minutes of talk:
 /// a longer backlog runs in steps (KTD5).
@@ -77,10 +81,8 @@ pub struct Bullet {
 pub enum ReplyError {
     #[error("the reply is not an outline update: {0}")]
     Shape(String),
-    #[error("the reply names item {0}, which the outline does not have")]
-    UnknownId(u32),
-    #[error("the reply adds a {0} with no text")]
-    NoText(&'static str),
+    #[error("the reply changes a {0} that the outline does not have")]
+    UnknownItem(&'static str),
 }
 
 #[derive(Deserialize)]
@@ -88,8 +90,17 @@ struct Reply {
     topics: Vec<TopicChange>,
 }
 
+/// The id of an item that exists. Models also number the items that they add,
+/// some with a word or a fraction, so an id that is not in the outline is a
+/// new item when it has text.
+fn known_id<'de, D: Deserializer<'de>>(id: D) -> Result<Option<u32>, D::Error> {
+    let id = serde_json::Value::deserialize(id)?;
+    Ok(id.as_u64().and_then(|id| u32::try_from(id).ok()))
+}
+
 #[derive(Deserialize)]
 struct TopicChange {
+    #[serde(default, deserialize_with = "known_id")]
     id: Option<u32>,
     title: Option<String>,
     #[serde(default)]
@@ -98,6 +109,7 @@ struct TopicChange {
 
 #[derive(Deserialize)]
 struct BulletChange {
+    #[serde(default, deserialize_with = "known_id")]
     id: Option<u32>,
     text: Option<String>,
     detail: Option<String>,
@@ -151,7 +163,11 @@ impl Outline {
                         item
                     })
                     .collect();
-                json!({"id": topic.id, "title": topic.title, "bullets": bullets})
+                let mut item = json!({"id": topic.id, "title": topic.title, "bullets": bullets});
+                if topic.bullets.len() >= FULL_TOPIC {
+                    item["full"] = json!(true);
+                }
+                item
             })
             .collect();
         json!({ "topics": topics }).to_string()
@@ -160,12 +176,14 @@ impl Outline {
     /// The outline after the changes in `reply`. The reply can have text or
     /// a code fence around its JSON object.
     pub fn merge(&self, reply: &str) -> Result<Self, ReplyError> {
-        let json = match (reply.find('{'), reply.rfind('}')) {
-            (Some(start), Some(end)) if start < end => &reply[start..=end],
-            _ => return Err(ReplyError::Shape("it has no JSON object".into())),
-        };
-        let reply: Reply =
-            serde_json::from_str(json).map_err(|e| ReplyError::Shape(e.to_string()))?;
+        let start = reply
+            .find('{')
+            .ok_or_else(|| ReplyError::Shape("it has no JSON object".into()))?;
+        let reply: Reply = serde_json::Deserializer::from_str(&reply[start..])
+            .into_iter()
+            .next()
+            .ok_or_else(|| ReplyError::Shape("it has no JSON object".into()))?
+            .map_err(|e| ReplyError::Shape(e.to_string()))?;
         let mut next = self.clone();
         for change in reply.topics {
             next.apply_topic(change, &self.recent)?;
@@ -182,20 +200,26 @@ impl Outline {
             .as_deref()
             .map(one_line)
             .filter(|t| !t.is_empty());
-        let at = match change.id {
-            Some(id) => {
-                let at = self
-                    .topics
-                    .iter()
-                    .position(|t| t.id == id)
-                    .ok_or(ReplyError::UnknownId(id))?;
+        // A new topic with the title of a topic that exists is that topic.
+        let same_title = |t: &Topic| {
+            title
+                .as_ref()
+                .is_some_and(|new| new.to_lowercase() == t.title.to_lowercase())
+        };
+        let known = self
+            .topics
+            .iter()
+            .position(|t| change.id == Some(t.id))
+            .or_else(|| self.topics.iter().position(same_title));
+        let at = match known {
+            Some(at) => {
                 if let Some(title) = title {
                     self.topics[at].title = title;
                 }
                 at
             }
             None => {
-                let title = title.ok_or(ReplyError::NoText("topic"))?;
+                let title = title.ok_or(ReplyError::UnknownItem("topic"))?;
                 let id = self.new_id();
                 self.topics.push(Topic {
                     id,
@@ -223,14 +247,14 @@ impl Outline {
             .map(one_line)
             .filter(|t| !t.is_empty());
         let detail = change.detail.as_deref().map(paragraphs);
-        let removed = self.remove_combined(topic, &change)?;
-        let id = match change.id {
-            Some(id) => {
-                let bullet = self.topics[topic]
-                    .bullets
-                    .iter_mut()
-                    .find(|b| b.id == id)
-                    .ok_or(ReplyError::UnknownId(id))?;
+        let removed = self.remove_combined(topic, &change);
+        let known = self.topics[topic]
+            .bullets
+            .iter_mut()
+            .find(|b| change.id == Some(b.id));
+        let id = match known {
+            Some(bullet) => {
+                let id = bullet.id;
                 if let Some(text) = text {
                     bullet.text = text;
                 }
@@ -248,7 +272,7 @@ impl Outline {
                 id
             }
             None => {
-                let text = text.ok_or(ReplyError::NoText("bullet"))?;
+                let text = text.ok_or(ReplyError::UnknownItem("bullet"))?;
                 let id = self.new_id();
                 self.topics[topic].bullets.push(Bullet {
                     id,
@@ -276,7 +300,8 @@ impl Outline {
                 bullet.combined.extend(old.combined);
             }
         }
-        self.recent.retain(|r| *r != id);
+        self.recent
+            .retain(|r| *r != id && !change.combine.contains(r));
         self.recent.push(id);
         if change.current == Some(true) || was_current {
             self.current = Some(id);
@@ -285,22 +310,15 @@ impl Outline {
     }
 
     /// Take out the bullets that `change` combines into its bullet.
-    fn remove_combined(
-        &mut self,
-        topic: usize,
-        change: &BulletChange,
-    ) -> Result<Vec<Bullet>, ReplyError> {
+    fn remove_combined(&mut self, topic: usize, change: &BulletChange) -> Vec<Bullet> {
         let bullets = &mut self.topics[topic].bullets;
         let mut removed = Vec::new();
         for id in change.combine.iter().filter(|id| change.id != Some(**id)) {
-            let at = bullets
-                .iter()
-                .position(|b| b.id == *id)
-                .ok_or(ReplyError::UnknownId(*id))?;
-            removed.push(bullets.remove(at));
+            if let Some(at) = bullets.iter().position(|b| b.id == *id) {
+                removed.push(bullets.remove(at));
+            }
         }
-        self.recent.retain(|r| !change.combine.contains(r));
-        Ok(removed)
+        removed
     }
 
     /// The outline as Markdown (KTD7): a heading for each topic, a list item
@@ -620,6 +638,45 @@ mod tests {
     }
 
     #[test]
+    fn a_new_item_can_have_an_id_that_the_model_made_up() {
+        let after = outline(&[HIRING])
+            .merge(
+                r#"{"topics": [
+                    {"id": 1, "bullets": [{"id": 2.5, "text": "Dana asks finance."}]},
+                    {"id": "new", "title": "Release", "bullets": [
+                        {"id": 12, "text": "It moves to May.", "current": true}]}]} Done."#,
+            )
+            .unwrap();
+        assert_eq!(after.topics[0].bullets[1].text, "Dana asks finance.");
+        assert_eq!(after.topics[1].title, "Release");
+        assert_eq!(after.current, Some(after.topics[1].bullets[0].id));
+        assert_eq!(after.current, Some(5));
+    }
+
+    #[test]
+    fn a_topic_with_a_title_that_exists_is_not_made_again() {
+        let after = outline(&[HIRING, RELEASE])
+            .merge(
+                r#"{"topics": [{"title": "hiring", "bullets": [{"text": "Dana asks finance."}]}]}"#,
+            )
+            .unwrap();
+        assert_eq!(after.topics.len(), 2);
+        assert_eq!(after.topics[0].bullets[1].text, "Dana asks finance.");
+    }
+
+    #[test]
+    fn a_request_marks_a_topic_that_has_many_bullets() {
+        let mut outline = outline(&[HIRING]);
+        assert!(!outline.for_request().contains("full"));
+        for i in 1..FULL_TOPIC {
+            let more =
+                format!(r#"{{"topics": [{{"id": 1, "bullets": [{{"text": "Point {i}."}}]}}]}}"#);
+            outline = outline.merge(&more).unwrap();
+        }
+        assert!(outline.for_request().contains(r#""full":true"#));
+    }
+
+    #[test]
     fn bullets_of_a_topic_combine_and_keep_the_detail_that_the_model_did_not_see() {
         let before = outline(&[
             HIRING,
@@ -643,11 +700,11 @@ mod tests {
         assert_eq!(after.topics[0].bullets[0].detail, "Both.");
 
         // A bullet of another topic is not in reach.
-        assert_eq!(
-            outline(&[HIRING, RELEASE])
-                .merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "combine": [4]}]}]}"#),
-            Err(ReplyError::UnknownId(4))
-        );
+        let two = outline(&[HIRING, RELEASE]);
+        let after = two
+            .merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 2, "combine": [4]}]}]}"#)
+            .unwrap();
+        assert_eq!(after.topics, two.topics);
     }
 
     #[test]
@@ -662,12 +719,12 @@ mod tests {
             Err(ReplyError::Shape(_))
         ));
         assert_eq!(
-            outline.merge(r#"{"topics": [{"id": 9, "title": "Gone"}]}"#),
-            Err(ReplyError::UnknownId(9))
+            outline.merge(r#"{"topics": [{"id": 9, "bullets": []}]}"#),
+            Err(ReplyError::UnknownItem("topic"))
         );
         assert_eq!(
-            outline.merge(r#"{"topics": [{"id": 1, "bullets": [{"detail": "x"}]}]}"#),
-            Err(ReplyError::NoText("bullet"))
+            outline.merge(r#"{"topics": [{"id": 1, "bullets": [{"id": 9, "detail": "x"}]}]}"#),
+            Err(ReplyError::UnknownItem("bullet"))
         );
         assert_eq!(
             outline.merge("```json\n{\"topics\": []}\n```").unwrap(),

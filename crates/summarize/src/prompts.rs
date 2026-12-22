@@ -1253,14 +1253,15 @@ pub fn revise<'a>(
 /// The id of the built-in outline prompt.
 pub const TOPIC_OUTLINE_ID: &str = "topic-outline";
 
-const TOPIC_OUTLINE: &str = "Make one topic for each main subject of the \
-conversation, with a short title of a few words. Under it, write a bullet for each \
+const TOPIC_OUTLINE: &str = "Make one topic for each subject that people \
+talk about for some minutes, with a short title of a few words. The whole meeting is \
+not a topic: a meeting usually has a new topic each 5 to 10 minutes. Under it, write a bullet for each \
 point that matters: a decision, a plan, a problem, an open question or an important \
 fact. In a game session, use the scenes and events as topics, and write what \
 happened, who took part and what the group found.
 
-Write each bullet as one or two full sentences that make sense to a person who missed \
-that part of the conversation. State the facts, not that people talked about them.
+Write each bullet as one full sentence, or two short ones, that make sense to a person \
+who missed that part of the conversation. Give each bullet one point. State the facts, not that people talked about them.
 
 In the detail, write a few sentences with the reasons, the names, the numbers and the \
 different opinions behind the bullet. Leave out small talk.";
@@ -1295,15 +1296,22 @@ the items that you add or change:
 - To change an item, give its id from the outline and only the fields that change. To add \
 an item, leave out its id.
 - To add a bullet to a topic that exists, give the id of the topic and the new bullet.
-- When the new speech is about a topic or a bullet that exists, change that item. Add a \
-bullet only for a new point, and a topic only for a new subject. Keep the outline short \
-enough to read at a glance.
+- The outline must stay short enough to read at a glance. Most updates change one or two \
+bullets and add at most one or two. First look for a bullet that the new speech is about, \
+and change it. Add a bullet only for a point that a person who missed the conversation \
+must know. Small steps, examples and arguments go into the detail of a bullet.
+- Add a topic when people start to talk about another subject. Do not put the new subject \
+under an old title.
+- A topic with \"full\" gets no new bullet. Change or combine its bullets, or add a topic \
+with a more specific title.
+- A bullet has one point, in at most 30 words.
 - When two bullets of one topic say the same thing, and the new speech is about them, \
 combine them: change the one that stays, with \"combine\": [the ids of the others].
 - Do not repeat an item that does not change.
 - Set \"current\" to true on the one bullet that the end of the new speech is about. Give \
 that bullet also when nothing else in it changes.
-- \"detail\" is the whole new detail of the bullet. When the outline shows \
+- \"detail\" is the whole new detail of the bullet: at most 5 sentences. When it gets \
+longer, keep what matters most. When the outline shows \
 \"detail_hidden\", give only the new information: it is added to the detail that you do \
 not see.
 - Write plain text in each field, with no Markdown and no times.
