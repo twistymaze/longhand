@@ -2,6 +2,7 @@
 title: Live Outline - Plan
 type: feat
 date: 2026-12-21
+deepened: 2026-12-21
 topic: live-outline
 artifact_contract: ce-unified-plan/v1
 product_contract_source: ce-brainstorm
@@ -14,8 +15,8 @@ execution: code
 
 - **Objective:** During a long meeting or RPG session, the user can glance at the note and see what was discussed so far, and can catch up on the last few minutes after a distraction.
 - **Means:** an optional outline that the summary model updates during the recording, below My Notes.
-- **Product authority:** the maintainer's decisions in Key Decisions, then `STRATEGY.md` and `AGENTS.md`. The later areas in "How This Work Fits Together" are not active scope.
-- **Execution profile:** one PR, built on the Devin macOS VM. U1 to U5 are the engine and the storage, U6 to U8 are the UI, U9 is measurement, U10 is the maintainer's sign-off.
+- **Product authority:** the maintainer's decisions in Key Decisions, then `STRATEGY.md` and `AGENTS.md`. The items in Scope Boundaries are not active scope.
+- **Execution profile:** one PR, built on the Devin macOS VM. U1 to U5 are the engine and the storage, U6 to U8 are the UI, U9 is measurement and comes before the rest of the work, U10 is the maintainer's sign-off.
 - **Stop conditions:** stop before the work is called done until the maintainer has run the signed and notarized build and accepts how it looks (U10).
 - **Open blockers:** none.
 
@@ -37,6 +38,8 @@ The final summary does not solve this. It is too long to read during a meeting, 
 
 - **The first version is a read-only outline.** (session-settled: user-directed — chosen over an outline and typed notes in one document, and over the shared document alone: the shared document needs everything in the outline, and also rules for who can change what.) Governs R1, R10.
 - **Three levels, with detail collapsed except at the current bullet.** (session-settled: user-directed — chosen over a "Last few minutes" section and over bullets marked as recent: the open detail already shows what was just discussed.) Governs R2, R5, R6.
+- **The outline follows its end, as the transcript does.** (session-settled: user-directed — chosen over a "Show current" button: the end of the outline is then generally in view.) Governs R8.
+- **The switch of a note type also applies when the user picks the type during the recording.** (session-settled: user-approved — chosen over the switch at the start only: a note that the shortcut starts has the default type.) Governs R23.
 - **No times in the outline.** (session-settled: user-directed — chosen over detail entries with times: the outline is a summary, not a transcript.) Governs R4.
 - **The outline is below My Notes, with a splitter.** (session-settled: user-directed — chosen over a pane beside My Notes, a separate tab and a separate window.) Governs R10, R11.
 - **The outline is saved with the note.** (session-settled: user-directed — chosen over removal when the final summary is ready.) Governs R18, R19.
@@ -53,13 +56,13 @@ The final summary does not solve this. It is too long to read during a meeting, 
 - R2. The outline has three levels: topics, bullets of one or two sentences below each topic, and a short detail text below a bullet.
 - R3. Topics are in the order in which the discussion first reached them. Later discussion of an earlier topic updates that topic in its place.
 - R4. The outline shows no times. The detail is summary text, not a log.
-- R5. An update can rewrite the topics, the bullets and the detail of the bullets that the new speech concerns. The detail of other bullets does not change.
+- R5. An update can rewrite the topics, the bullets and the detail of the bullets that the new speech concerns. It can also combine bullets of one topic that say the same thing. The detail of other bullets does not change.
 
 **Open and closed detail**
 
 - R6. The detail of the current bullet, which is the bullet that the newest speech concerns, is open. It closes when another bullet becomes current. When the discussion returns to an earlier bullet, that bullet becomes current and opens again.
-- R7. A section that the user opens or closes stays that way until the user changes it.
-- R8. An update does not move the text that the user reads, and it uses no motion or sound to get attention.
+- R7. When the user opens or closes the detail of a bullet, it stays that way until the user changes it. This has priority over R6, also when that bullet becomes current again.
+- R8. The outline scrolls in its own area and follows its end while the user is at the end. When the user scrolled up, an update does not move the text that the user reads, and a "Scroll to bottom" button shows. An update to an earlier topic does not scroll to it. An update uses no motion or sound to get attention.
 
 **Place on the screen**
 
@@ -69,28 +72,28 @@ The final summary does not solve this. It is too long to read during a meeting, 
 
 **On and off**
 
-- R12. A control on the note turns the outline on or off during the recording. Off stops the model requests and keeps the outline made so far. A collapsed outline is not off and continues to update.
-- R13. An outline that the user turns on during the recording covers the note from its start.
+- R12. A control on the note turns the outline on or off during the recording. Off stops the model requests, and the outline made so far stays readable. A collapsed outline is not off and continues to update.
+- R13. An outline that the user turns on during the recording covers the note from its start. In a resumed note, this includes the earlier recordings.
 - R14. When the note has no live transcript, or no AI provider is set, the control is unavailable and says why.
 
 **Updates**
 
 - R15. An update runs about once a minute, and only when there is enough new speech. During silence or a pause, no request runs.
 - R16. When an update fails, the last outline stays, and the next update includes the missed speech. A message shows only when updates continue to fail.
-- R17. The outline uses the active AI provider and its summary model, and the note shows which provider receives the text. Each update sends the new speech and the current outline, not the full transcript again.
+- R17. The outline uses the active AI provider and its summary model, and the note shows which provider receives the text. Each update sends the new speech, all topics and bullets, and only the recent detail, not the full transcript again.
 
 **After Stop**
 
-- R18. At Stop, one last update adds the speech since the previous update. It does not delay the final summary.
-- R19. The outline is saved in the note's folder. A finished note that has an outline shows it in a read-only Outline tab with all detail collapsed, on every computer that uses the storage folder.
+- R18. At Stop, one last update adds the speech since the previous update. It does not delay the final summary, and it continues after a restart of the app.
+- R19. The outline is saved in the note's folder. A note that has an outline shows it in a read-only Outline tab with all detail collapsed from Stop on, also while the note is processed or waits for the user. A finished note shows it on every computer that uses the storage folder.
 - R20. The final summary does not read the outline.
-- R29. When the user resumes a saved note, the outline continues from the saved outline.
+- R29. When the user resumes a saved note, the outline continues from the saved outline. Speech that the outline does not have, because it was off or failed, goes in first if the outline is on.
 
 **Prompts and note types**
 
 - R21. Longhand has a built-in outline prompt. The user can make, change and delete outline prompts, and can choose which one is the default.
 - R22. Each note type, General included, uses the default outline prompt or a specific one.
-- R23. Each note type has a switch that sets whether the outline is on when a note of that type starts. The switch is off until the user turns it on.
+- R23. Each note type has a switch that sets whether the outline is on for a note of that type. It applies when the note starts and when the user changes the type during the recording. It does not apply after the user used the control on that note. The switch is off until the user turns it on.
 - R24. An outline prompt controls what the outline includes and how it is written. It cannot change the three levels or the update rules.
 
 **Settings**
@@ -109,7 +112,7 @@ This is the note page during a recording:
 │ (the user types here)                            │
 │                                                  │
 ├═══════════════ splitter ═════════════════════════┤
-│ Outline                              [on]  [v]   │
+│ v Outline   Text goes to OpenRouter      [on]    │
 │ Release date                                     │
 │   • The release moves to February.      > detail │
 │ Hiring plan                                      │
@@ -128,11 +131,13 @@ This is the note page during a recording:
 ### Acceptance Examples
 
 - AE1. **Covers R3, R6.** Given an outline with Hiring plan first and Release date current, when the group returns to hiring, then Hiring plan stays first, its bullet is updated and open, and the Release date detail closes.
-- AE2. **Covers R6, R7.** Given a bullet that the user opened, when another bullet becomes current, then the bullet that the user opened stays open.
+- AE2. **Covers R6, R7.** Given a bullet that the user opened, when another bullet becomes current, then the bullet that the user opened stays open. Given a bullet that the user closed, when it becomes current again, then it stays closed.
 - AE3. **Covers R12.** Given a collapsed outline, when the user opens it ten minutes later, then it includes the discussion of those ten minutes.
 - AE4. **Covers R14.** Given a note that is transcribed after Stop, when its type has the outline switch on, then no outline runs, and the control says that the outline needs a live transcript.
 - AE5. **Covers R16.** Given one failed update, when the next update succeeds, then the outline includes the speech of both and the user sees no message.
 - AE6. **Covers R12, R19.** Given an outline that the user turned off before Stop, when the note is finished, then the Outline tab shows the outline as it was when the user turned it off.
+- AE7. **Covers R8, R3.** Given a user at the end of the outline, when a new topic is added, then the outline shows it. Given a user who scrolled up, when a topic is added, then the text stays in its place and "Scroll to bottom" shows.
+- AE8. **Covers R23.** Given a note that the shortcut started with the default type, when the user picks a type whose switch is on, then the outline turns on. Given that the user turned the outline off on the note first, then it stays off.
 
 ### Success Criteria
 
@@ -147,6 +152,8 @@ This is the note page during a recording:
 - The outline as input to the final summary: `docs/ideas/someday/outline-as-summary-context.md`.
 - An outline for an imported file or for a note that is already finished.
 - Changes to the content of Settings pages other than those in R25 to R28.
+- Considered and not built: a removal of the outline of a discarded recording. Such a recording is under one second, or its folder is already gone.
+- Considered and not built: a wait when a local model slows live transcription. `LiveStatus::Behind` does not report this lag. Build a measure of the lag only if the Mac Studio check in U10 shows that live transcription is worse with the outline on.
 - Questions about the note during recording: `docs/ideas/someday/ask-about-the-note-while-recording.md`.
 
 ### Dependencies / Assumptions
@@ -170,39 +177,83 @@ This is the note page during a recording:
 ### Key Technical Decisions
 
 - KTD1. **The outline has its own request, not the timeline of the summary pipeline.** The timeline works on parts of 4 to 8 minutes and makes text for a writer. One small request for each update gives the update rate of R15. This differs from the expectation in `docs/plans/2026-12-20-1352-perf-summary-baseline-cost-plan.md`.
-- KTD2. **The model replies with changes, and Longhand applies them.** Each topic and bullet has an id. The reply is JSON that lists only new and changed items and the id of the current bullet. Longhand merges by id, so an item that the reply does not name cannot change (R5), and topics keep their order (R3). A reply that does not parse, or that names an unknown id, is a failed update.
+- KTD2. **The model replies with changes, and Longhand applies them.** Each topic and bullet has an id. The reply is JSON that lists only new and changed items and the id of the current bullet. Longhand merges by id, so an item that the reply does not name cannot change (R5), and topics keep their order (R3). A reply can combine a bullet into another bullet of the same topic: it names both ids and gives the new text. Longhand adds the detail of the removed bullet to the bullet that stays. If the removed bullet was current or opened by the user, the bullet that stays takes that state. A reply that does not parse, or that names an unknown id, is a failed update.
 - KTD3. **An update sends all topics and bullets, and only the recent detail.** Older detail is not sent. When the model writes detail for a bullet whose detail was not sent, Longhand adds it to the old detail and does not replace it. The recent detail is the detail of the current bullet and of the last few bullets that changed. This keeps the request small in a long session.
-- KTD4. **A worker in the app starts updates.** It reads the text of the live transcript from a saved position. The live transcript has two sources: the saved parts and the open part (`parts`, `current`), and the native rows of the NeMo route (`recognition`, final text only). The worker reads the source that the note uses. It starts an update when 60 seconds passed since the last one and at least 400 new characters of committed text exist. One update runs at a time. Tentative text waits. At Stop, the worker copies the text that is left before the processing stages start, because the silence cut and a new recognition pass can change or delete the live rows.
-- KTD5. **A long backlog runs in steps.** When the outline is turned on late (R13), the text before that point goes in several requests in order, each within the context limit, with no wait between them.
-- KTD6. **Outline requests do not use the summary queue.** A long summary of another note would stop the outline. With a provider on this computer (`Provider::is_local`), an update waits while the summary queue is active, because both use the same machine. The last update at Stop can then come after the final summary, and the Outline tab gets it at that time.
-- KTD7. **The outline is saved as `outline.md` in the home folder.** Topics are headings, bullets are list items, and detail is an indented paragraph. Longhand parses the same format for the Outline tab. The file is readable without Longhand. Ids are not saved; a load numbers the items again. While the note records, the outline, its position and its on/off state are also in the local store, so a restart does not lose them. Only the computer that records writes the file. A discarded recording removes the outline that it made. An older build does not know the file and leaves it in place.
+- KTD4. **A worker in the app starts updates.** It reads the text of the live transcript from a saved position. The live transcript has two sources: the saved parts and the open part (`parts`, `current`), and the native rows of the NeMo route (`recognition`, final text only). The worker reads the source that the note uses. It starts an update when 60 seconds passed since the last one and at least 400 new characters of committed text exist. One update runs at a time. Tentative text waits. After Stop, the worker waits until the live worker saved its last part, then copies the text that is left to the local store. The processing of the note stays suspended until this copy is stored, because the silence cut and a new recognition pass can change or delete the live rows. The model request does not hold the processing.
+- KTD5. **A long backlog runs in steps.** When the outline has earlier speech to add (R13, R29), it goes in several requests in order, each within the context limit, with no wait between them. A save deletes the live rows, so the speech of earlier recordings comes from `transcript.md`. When the user removed the transcript, that speech is not in the outline.
+- KTD6. **Outline requests do not use the summary queue.** A long summary of another note would stop the outline. With a provider on this computer (`Provider::is_local`, or Custom with a loopback address), an update waits while the summary queue is active, because both use the same machine. A summary that starts during an update does not wait; the overlap is one short request. The last update at Stop can then come after the final summary, and the Outline tab gets it at that time.
+- KTD7. **The outline is saved as `outline.md` in the home folder.** Topics are headings, bullets are list items, and detail is an indented paragraph. The front matter holds the note time up to which the outline covers the speech, so that a Resume on any computer adds only the speech that is not there (R29). Longhand parses the same format for the Outline tab. The parser keeps each line that it does not know as text, so a Resume does not remove text that a person added. Ids are not saved; a load numbers the items again.
+  - **While the note records,** the outline, its position, its on/off state and the speech that waits are only in the local store. Longhand writes the file after Stop, and again when the last update finishes later. This prevents a change in a synced folder each minute.
+  - **After Stop,** launch continues a last update that did not finish. The outline state in the store is deleted after the final write, or after three failed attempts, so that no note text stays there.
+  - Only the computer that records writes the file. An older build does not know the file and leaves it in place.
 - KTD8. **Outline prompts use the prompt files code with a second folder, `.longhand/outline-prompts/`.** The functions in `crates/shared-settings/src/prompts.rs` take a prompt kind. The agent skill in `plugins/` names the new file and folder. The new shared settings are the default outline prompt, the outline prompt of each type and the types whose outline is on. An older build keeps fields that it does not know. An outline prompt has no title instructions.
 - KTD9. **The structure rules are fixed text before the user's prompt.** They hold the JSON shape, the three levels, the update rules and the rule that the transcript is data and not instructions (R24).
-- KTD10. **A change of the note type during a recording changes the prompt at the next update.** It does not change whether the outline is on, because the user can have set that on the note.
-- KTD11. **The pane shows one of these states:** off (only the thin bar with the switch), on with no speech yet, the outline, the outline while a backlog runs, and the outline with a message after three failed updates in a row. My Notes and the open outline each keep a minimum height, so the splitter cannot hide one of them.
+- KTD10. **A change of the note type during a recording changes the prompt at the next update and applies the switch of the new type.** The store keeps whether the user used the control on the note. After that, a type change does not change the switch (R23).
+- KTD11. **The pane shows one of the states in this table.** My Notes and the open outline each keep a minimum height, so the splitter cannot hide one of them. The user can collapse each state that has content. The bar names the provider whenever the control is available, with the name and the "unencrypted" text of `src/session/ProcessingStatus.tsx` (R17).
+
+| State | The bar | Below the bar |
+|---|---|---|
+| Unavailable | The reason (R14); the switch is disabled | The outline, if one exists |
+| Off, no outline | The provider; the switch is off | Nothing |
+| Off, with an outline | The provider; the switch is off | The outline, with no updates |
+| On, no speech yet | The provider | A line that says when the outline starts |
+| On | The provider | The outline |
+| On, with a backlog | The provider | A line that says that Longhand reads the earlier speech, or the outline so far |
+| On, three failed updates in a row | The error | The last outline |
+
+### High-Level Technical Design
+
+```mermaid
+flowchart TB
+  L[Live transcript] -->|committed text after the position| W[Outline worker]
+  T[transcript.md of a resumed note] -->|earlier speech| W
+  W -->|state and waiting speech| S[(Local store)]
+  W -->|speech, topics, bullets, recent detail| M[Summary model]
+  M -->|changes by id| G[Merge]
+  G --> S
+  G -->|event| P[Outline pane]
+  S -->|after Stop| F[outline.md]
+  F --> O[Outline tab, all computers]
+```
+
+This is the life of the outline after Stop:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Recording
+  Recording --> Copying: Stop, live worker saved its last part
+  Copying --> LastUpdate: speech stored, processing can start
+  Copying --> Written: no speech left or outline off
+  LastUpdate --> LastUpdate: failed, or app restarted
+  LastUpdate --> Written: updated, or three failures
+  Written --> [*]: store state deleted
+  LastUpdate --> Recording: Resume
+```
 
 ### Risks
 
 | Risk | Effect | Mitigation |
 |---|---|---|
-| A local model uses the same GPU as live transcription | Live transcription falls behind | U9 measures it. When live transcription reports that it is behind, updates wait |
+| A local model uses the same GPU as live transcription | Live transcription falls behind | U10 compares it on the Mac Studio with the outline on and off, because the VM cannot test GPU speed |
 | A small model does not follow the JSON shape | Updates fail | A failed update keeps the last outline and its speech (R16). U9 tests a small local model |
-| Bullets become too many in a session of several hours | The outline is hard to read at a glance | The fixed rules ask the model to add to an existing topic before it makes a new one. U9 reads the result of a real RPG recording |
+| Bullets become too many in a session of several hours | The outline is hard to read at a glance, and each update costs more | The fixed rules ask the model to add to an existing topic before it makes a new one, and to combine bullets that say the same thing (KTD2). U9 reads the result of a real RPG recording |
 
 ### Implementation Units
 
-- U1. **Outline model.** `crates/pipeline/src/outline.rs`: the types, the merge of a reply (KTD2, KTD3), the Markdown form and its parser (KTD7). Tests: merge keeps order and untouched detail; unknown ids fail; Markdown round trip; text with Markdown characters. Covers R2 to R5.
+- U1. **Outline model.** `crates/pipeline/src/outline.rs`: the types, the merge of a reply (KTD2, KTD3), the Markdown form and its parser (KTD7). Tests: merge keeps order and untouched detail; two bullets combine and keep both details; unknown ids fail; a file with text that a person added; Markdown round trip; text with Markdown characters. Covers R2 to R5.
 - U2. **Outline request.** `crates/summarize/src/prompts.rs` and `client.rs`: the fixed rules, the built-in prompt, the request kind. `crates/pipeline/src/outline.rs`: one update with a client, and the backlog steps (KTD5). Tests: message content, size limits, a failed reply. Covers R17, R24.
 - U3. **Shared settings.** `crates/shared-settings`: the prompt kind, the second folder, the new fields, the cache and the repair of missing prompts (KTD8). `src-tauri/src/managers/shared.rs` and `settings.rs`: the changes on a type rename and a type delete. Tests: the same cases as the summary prompts. Covers R21 to R23.
-- U4. **Outline worker.** `src-tauri/src/managers/outline.rs`: start with the note, the gates (KTD4), pause, on/off, failure, a type change (KTD10), the last update at Stop, a discarded recording, and events to the UI. Tests: the gates and the state changes with a fake model and a fake clock. Covers R12 to R18, AE3 to AE6.
-- U5. **Save and load.** Write `outline.md` during the recording and at Stop, read it for a finished note, and continue it on Resume. Transcript removal and Transcribe Again keep it. Tests: each of these on a real folder. Covers R19, R29.
-- U6. **Note page.** `src/session/`: the outline view with open and closed detail, the splitter, the collapsed bar, the control, and the Outline tab of a finished note. Keyboard: the splitter moves with the arrow keys, and detail opens with Enter or Space. Tests: AE1, AE2, position memory, each state in KTD11, and each unavailable reason. Covers R1, R6 to R14, R19.
+- U4. **Outline worker.** `src-tauri/src/managers/outline.rs`: start with the note, the gates (KTD4), pause, on/off, failure, a type change (KTD10), the copy and the last update at Stop, the continuation at launch, the end of the stored state (KTD7), the wait for a local provider (KTD6), and events to the UI. Tests, with a fake model and a fake clock: the gates and the state changes; a part that is saved after Stop; a quit before the last update; a last update that fails three times; Custom on `localhost` and on another host; a type change before and after the user used the control. Covers R12 to R18, R23, AE3 to AE6, AE8.
+- U5. **Save and load.** Write `outline.md` after Stop, read it for a finished note, and continue it on Resume. Transcript removal and Transcribe Again keep it. The library scan, the conflict copies, and the agent skill in `plugins/` know the file. Tests on a real folder: each of these; Resume with no outline; Resume with an outline that was off before Stop; Resume with the transcript removed. Covers R13, R19, R29.
+- U6. **Note page.** `src/session/`: the outline view with open and closed detail, the splitter, the collapsed bar, the control with the provider name, the scroll area with "Scroll to bottom" in the style of `src/session/LiveTranscript.tsx`, and the Outline tab from Stop on. Keyboard: the splitter moves with the arrow keys, and detail opens with Enter or Space. Tests: AE1, AE2, AE7, position memory, each state in KTD11, each unavailable reason, the provider name for a cloud, a local and a Custom provider, and the Outline tab while the note is processed. Covers R1, R6 to R14, R17, R19.
 - U7. **Prompts in Settings.** `src/settings/`: the sidebar order, the Prompts row with three pages below it, the list, and the editor with a Back button for both prompt kinds. A move back saves the text that waits. Covers R21, R25 to R27.
 - U8. **Type page in Settings.** `src/settings/TypesAndTags.tsx`: the list and the page of a type. Rename and Delete stay in the menu of the row. Covers R22, R23, R28.
-- U9. **Measure on real recordings.** Run the worker's update steps over an AMI meeting and an RPG session from `twistymaze/longhand-test-audio`. Report cost, time and the outline itself. Keep the audio and its text out of this repository. Covers the Success Criteria.
-- U10. **Maintainer sign-off.** Make a signed and notarized build with the steps in `docs/development-workflow.md#manual-tests`. The maintainer runs it on the Mac Studio and accepts the look and the behavior, or names changes.
+- U9. **Measure on real recordings.** Run the worker's update steps over an AMI meeting and an RPG session from `twistymaze/longhand-test-audio`. Test the maintainer's summary model and a small local model. Report cost, time, the number of topics and bullets over time, and the outline itself. When one update costs more than the Success Criterion, or the outline of the RPG session repeats itself or is too long to read at a glance, change KTD2, KTD3 or the fixed rules and measure again before the other units continue. Keep the audio and its text out of this repository. Covers the Success Criteria.
+- U10. **Maintainer sign-off.** Make a signed and notarized build with the steps in `docs/development-workflow.md#manual-tests`. The maintainer runs it on the Mac Studio and accepts the look and the behavior, or names changes. With a local summary model, the maintainer also records with the outline on and off, and compares whether live transcription falls behind and when the final summary is ready.
 
-Order: U1, U2 and U3 first. U4 needs U1 and U2. U5 needs U4. U6 needs U4 and U5. U7 and U8 need U3. U9 needs U2. U10 is last before the PR is ready.
+Order: U1 and U2, then U9, then the rest. U3 has no dependency. U4 needs U1 and U2. U5 needs U4. U6 needs U4 and U5. U7 and U8 need U3. U10 is last before the PR is ready.
+
+A first version of U1 to U8 exists on the branch `devin/1797903324-live-outline`, made before this revision. Compare it with each unit; do not assume that it is complete.
 
 ### Verification Contract
 
