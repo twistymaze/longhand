@@ -99,9 +99,8 @@ export function Background({
     return saving.current.then(() => !failed.current);
   }, [cancel]);
 
-  // A pane change unmounts the pane, and the save of the pending text then
-  // starts. The registration stays until all saves that started are
-  // complete, also a save that waits behind a running save, so that a window
+  // Hiding the pane starts the pending save. The registration stays until
+  // all saves complete, including any that wait behind a running save. A window
   // close during the saves waits for them. A window close and the page
   // events go through the close coordinator (KTD9).
   useEffect(() => {

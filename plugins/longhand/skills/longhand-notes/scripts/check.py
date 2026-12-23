@@ -551,7 +551,21 @@ def check_setting(report, key, value, settings, after_state):
                 report.warnings.append("%s: %r is not a note type, so Longhand does not use it." % (where, name))
 
 
-def check_definitions(report, settings, ids):
+def setting_changed(old, new, key):
+    # Python equality treats false as 0 and an integer as equal to its float.
+    return key not in old or json.dumps(old[key], sort_keys=True) != json.dumps(new[key], sort_keys=True)
+
+
+def previous_definition(settings, name):
+    definitions = settings.get("note_type_definitions")
+    if isinstance(definitions, list):
+        for entry in definitions:
+            if isinstance(entry, dict) and isinstance(entry.get("name"), str) and lh.same_type_name(entry["name"], name):
+                return entry
+    return {}
+
+
+def check_definitions(report, old, settings, ids):
     where = "settings.json: note_type_definitions"
     definitions = settings["note_type_definitions"]
     if not isinstance(definitions, list):
@@ -568,10 +582,23 @@ def check_definitions(report, settings, ids):
         if any(lh.same_type_name(name, other) for other in names):
             report.problems.append("%s: duplicate name %r." % (where, name))
         names.append(name)
+        previous = previous_definition(old, name)
+        known = {"name", "prompt_id", "live_summary", "live_prompt_id"}
+        for key in sorted(set(previous) - known - set(entry)):
+            report.problems.append("%s: %r lost the property %s. Keep it." % (where, name, key))
+        for key in sorted(set(entry) - known):
+            if setting_changed(previous, entry, key):
+                report.not_checked.append("%s: %r has an unknown property %s." % (where, name, key))
         if "live_summary" in entry and not isinstance(entry["live_summary"], bool):
             report.problems.append("%s: %r needs true or false for live_summary." % (where, name))
         for key in ("prompt_id", "live_prompt_id"):
-            if key in entry and (not isinstance(entry[key], str) or entry[key] not in ids):
+            if key not in entry or (isinstance(entry[key], str) and entry[key] in ids):
+                continue
+            if key == "live_prompt_id" and isinstance(entry[key], str) and entry[key] == previous.get(key):
+                report.not_checked.append(
+                    "%s: %r still names a missing live_prompt_id. Let prompts sync and check again." % (where, name)
+                )
+            else:
                 report.problems.append("%s: %r needs a known prompt id for %s." % (where, name, key))
         if "prompt_id" in entry:
             prompts[name] = entry["prompt_id"]
@@ -628,13 +655,13 @@ def compare_settings(report, before_state, after_state):
             "%s has keys that this skill does not know: %s. Update the Longhand plugin, "
             "or remove a key that the agent added." % (path, ", ".join(unknown))
         )
-    changed = sorted(key for key in set(new) & lh.SETTINGS_KEYS if key not in old or old[key] != new[key])
+    changed = sorted(key for key in set(new) & lh.SETTINGS_KEYS if setting_changed(old, new, key))
     if changed:
         report.changes[-1] += " (%s)" % ", ".join(changed)
     for key in changed:
         check_setting(report, key, new[key], new, after_state)
     if "note_type_definitions" in new and set(changed) & {"note_types", "note_type_prompts", "note_type_definitions"}:
-        check_definitions(report, new, valid_prompt_ids(after_state["prompts"]))
+        check_definitions(report, old, new, valid_prompt_ids(after_state["prompts"]))
 
 
 def compare_prompts(report, before_state, after_state):

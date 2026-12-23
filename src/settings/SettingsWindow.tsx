@@ -2,7 +2,7 @@
 // selected pane on the right, as in a standard macOS settings window. It
 // holds settings only; the notes are in the main window.
 
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { Activity, type KeyboardEvent, type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { commands, events, type DownloadUpdate, type Readiness_Serialize as Readiness, type Settings_Serialize as Settings } from "../bindings";
 import { DestinationPicker } from "./DestinationPicker";
 import { ProviderForm } from "./ProviderForm";
@@ -93,6 +93,17 @@ const badgeClass: Record<Tone, string> = {
 export function initialPane(search: string): PaneId {
   const asked = new URLSearchParams(search).get("pane");
   return paneOrder.find((id) => id === asked) ?? "status";
+}
+
+// Mount an editor on its first visit. Hiding it runs its save cleanup but
+// keeps its drafts and save queue for the next visit.
+function PromptPane({ active, children }: { active: boolean; children: ReactNode }) {
+  const [visited, setVisited] = useState(active);
+  useEffect(() => {
+    if (active) setVisited(true);
+  }, [active]);
+  if (!active && !visited) return null;
+  return <Activity mode={active ? "visible" : "hidden"}>{children}</Activity>;
 }
 
 export function SettingsWindow() {
@@ -244,19 +255,19 @@ export function SettingsWindow() {
           )}
           {pane === "types" && <TypesAndTags liveDefault={settings.live_summary} readOnly={readOnlyReason(settings)} onPage={toTop} />}
           {pane === "provider" && <ProviderForm settings={settings} onSettings={onSettings} />}
-          {pane === "background" && (
+          <PromptPane active={pane === "background"}>
             <Pane title="Background">
               <Background settings={settings} onSettings={onSettings} />
             </Pane>
-          )}
-          {pane === "summarization" && (
+          </PromptPane>
+          <PromptPane active={pane === "summarization"}>
             <Prompts
               onSettings={onSettings}
               readOnly={filesReadOnlyReason(settings)}
               settingsReadOnly={readOnlyReason(settings)}
               onPage={toTop}
             />
-          )}
+          </PromptPane>
           {pane === "recognition" && (
             <Models models={models} live={live} actions={actions} settings={settings} defaults={defaults} />
           )}

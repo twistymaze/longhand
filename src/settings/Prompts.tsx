@@ -318,14 +318,15 @@ export function Prompts({
     [cancel, load],
   );
 
-  // A pane change unmounts the pane, and the save of the pending text then
-  // starts. The registration stays until all saves that started are
+  // Leaving Summaries starts the pending save and returns to the list.
+  // The registration stays until all saves that started are
   // complete, also a save that waits behind a running save, so that a window
   // close during the saves waits for them. A window close and the page
   // events go through the close coordinator (KTD9).
   useEffect(() => {
     const remove = registerCloseSave(() => flush(), closeSaveLimit);
     return () => {
+      setSelectedId(null);
       void flush().finally(remove);
     };
   }, [flush, closeSaveLimit]);
@@ -477,20 +478,11 @@ export function Prompts({
     if (newest) show(newest.id);
   };
 
-  // Text that is not valid is not saved, and Back drops it.
-  // Valid text stays until its save is complete. If the save fails, the text
-  // and the error stay with their prompt and field.
+  // Only valid edits enter the queue. Keep other drafts for correction.
   const back = () => {
     if (!selected) return;
-    const from = selected.id;
-    const dropped = (["text", "title"] as const)
-      .map((f) => [f, keyOf(from, f)] as const)
-      .filter(([f, key]) => key in drafts && !valid(f, drafts[key]))
-      .map(([, key]) => key);
-    for (const key of dropped) failed.current.delete(key);
-    if (dropped.length > 0) setDrafts((m) => withoutAll(m, dropped));
     void flush();
-    focusRow.current = from;
+    focusRow.current = selected.id;
     show(null);
   };
   // The row of the prompt that closed takes the focus.

@@ -318,10 +318,12 @@ describe("Prompts", () => {
     expect(textCalls(tauri)).toEqual([]);
     expect(textArea().textContent).toBe("   ");
 
-    // A change of prompt drops the text that is not valid.
+    // Back keeps the draft for correction without saving it.
     await openPrompt("Topic summary", user);
     await openPrompt("Team sync", user);
-    await waitFor(() => expect(textArea().textContent).toBe("Sync text"));
+    expect(textArea().textContent?.trim()).toBe("");
+    expect(screen.getByText("A prompt can’t be empty.")).toBeTruthy();
+    expect(textCalls(tauri)).toEqual([]);
   });
 
   test("a save error shows inline and keeps the edit", async () => {
@@ -1071,7 +1073,7 @@ describe("Prompts", () => {
     expect(textCalls(tauri)).toEqual([{ id: "c1", text: "New summary text" }]);
   });
 
-  test("a change of prompt drops a title text over the limit and saves a valid one", async () => {
+  test("Back keeps title instructions over the limit and saves a later correction", async () => {
     const user = fakeClock();
     const tauri = backend();
     renderPrompts();
@@ -1079,7 +1081,7 @@ describe("Prompts", () => {
     await setText(titleArea(), "a".repeat(1001), user);
     await openPrompt("Topic summary", user);
     await openPrompt("Team sync", user);
-    await waitFor(() => expect(titleArea().textContent).toBe("Sync title"));
+    expect(titleArea().textContent).toBe("a".repeat(1001));
     expect(titleCalls(tauri)).toEqual([]);
 
     await setText(titleArea(), "Changed title", user);
@@ -1206,14 +1208,18 @@ describe("Prompts", () => {
 });
 
 
+const windowCommands = {
+  get_settings: () => baseSettings,
+  readiness: () => readiness,
+  shortcut_status: () => shortcutStatuses,
+  login_item_status: () => "disabled",
+  model_statuses: () => [],
+};
+
 test("a pane change in the Settings window saves the prompt text and asks nothing", async () => {
   mockWindows("settings");
   const tauri = backend({
-    get_settings: () => baseSettings,
-    readiness: () => readiness,
-    shortcut_status: () => shortcutStatuses,
-    login_item_status: () => "disabled",
-    model_statuses: () => [],
+    ...windowCommands,
     speaker_models_status: () => ({ ids: [], size_bytes: 0, state: { state: "present" } }),
   });
   const user = fakeClock();
@@ -1229,9 +1235,30 @@ test("a pane change in the Settings window saves the prompt text and asks nothin
   expect(textCalls(tauri)).toEqual([{ id: "c1", text: "Changed" }]);
 });
 
+test("Background keeps a failed edit across sidebar navigation", async () => {
+  mockWindows("settings");
+  const user = fakeClock();
+  const tauri = backend({
+    ...windowCommands,
+    set_background: () => {
+      throw "The Background could not be written.";
+    },
+  });
+  render(<SettingsWindow />);
+  await user.click(await screen.findByRole("tab", { name: "Background" }));
+  const box = () => screen.getByRole("textbox", { name: "Background" });
+  await setText(box(), "Keep this draft", user);
+  fireEvent.click(screen.getByRole("tab", { name: "Summaries" }));
+  await settle();
+  expect(called(tauri, "set_background")).toBe(1);
+  await user.click(screen.getByRole("tab", { name: "Background" }));
+  expect(box().textContent).toBe("Keep this draft");
+  expect(screen.getByText("The Background could not be written.")).toBeTruthy();
+});
+
 test("a click on Prompts in the sidebar opens Background", async () => {
   mockWindows("settings");
-  backend({ get_settings: () => baseSettings, readiness: () => readiness, model_statuses: () => [], shortcut_status: () => shortcutStatuses, login_item_status: () => "disabled" });
+  backend(windowCommands);
   render(<SettingsWindow />);
   const user = userEvent.setup();
   const group = await screen.findByRole("group", { name: "Prompts" });
@@ -1445,6 +1472,7 @@ describe("own saves of prompts", () => {
       title_text_limit: 1000,
     });
     const tauri = backend({
+      ...windowCommands,
       // The list is made when the read starts, as the backend reads the
       // files then.
       summary_prompts: async () => {
@@ -1609,6 +1637,34 @@ describe("own saves of prompts", () => {
 
   // Types into the editor that has the focus, after the pasted text.
   const typeAtEnd = (text: string, user = userEvent.setup()) => user.keyboard(text);
+
+  test("sidebar navigation keeps prompt edits in order during a slow reload", async () => {
+    mockWindows("settings");
+    const user = fakeClock();
+    const b = heldBackend();
+    render(<SettingsWindow />);
+    await user.click(await screen.findByRole("tab", { name: "Summaries" }));
+    await selectCustom(user);
+    await setText(textArea(), "First", user);
+    b.reads.holdNext = true;
+    await advance(saveDelay);
+    expect(b.state.text).toBe("First");
+    await setText(textArea(), "Second", user);
+    await user.click(screen.getByRole("tab", { name: "Background" }));
+    await user.click(screen.getByRole("tab", { name: "Summaries" }));
+    await user.click(row("Team sync"));
+    const reopened = textArea().textContent;
+    await setText(textArea(), "Third", user);
+    await user.click(back()!);
+    await b.releaseRead();
+    expect(textCalls(b.tauri).map((args) => args.text)).toEqual(["First", "Second", "Third"]);
+    expect(reopened).toBe("Second");
+    expect(b.state.text).toBe("Third");
+    await user.click(screen.getByRole("tab", { name: "Background" }));
+    await user.click(screen.getByRole("tab", { name: "Summaries" }));
+    await user.click(row("Team sync"));
+    expect(textArea().textContent).toBe("Third");
+  });
 
   test("text typed while the list is read again after a save is saved", async () => {
     const user = fakeClock();
