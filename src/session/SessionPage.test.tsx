@@ -2809,7 +2809,7 @@ describe("Live Summary", () => {
     const user = userEvent.setup();
     toggle.focus();
     await user.keyboard(" ");
-    expect(sheet().getByRole("status").textContent).toContain("Waiting for speech");
+    expect(sheet().getByRole("status").textContent).toContain("Waiting for the first update");
     expect(shown).toHaveBeenCalledWith({ noteId: rec.id, instance: 3, generation: 5 });
     const collapse = sheet().getByRole("button", { name: "Live Summary" });
     await user.click(collapse);

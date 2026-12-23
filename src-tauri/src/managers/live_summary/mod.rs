@@ -46,7 +46,7 @@ struct Draft {
     view: LiveSummaryView,
     offset: u64,
     inputs: Option<Inputs>,
-    accepted: Vec<source::Row>,
+    accepted: Arc<[source::Row]>,
     notes: String,
     paused: bool,
     override_on: Option<bool>,
@@ -67,7 +67,7 @@ impl Draft {
             },
             offset,
             inputs: None,
-            accepted: vec![],
+            accepted: Arc::default(),
             notes: String::new(),
             paused: false,
             override_on: None,
@@ -118,7 +118,7 @@ impl Draft {
             self.invalidate();
             self.view.recording = false;
             self.inputs = None;
-            self.accepted.clear();
+            self.accepted = Arc::default();
             self.notes.clear();
         }
     }

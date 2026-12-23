@@ -1,14 +1,3 @@
-// The Types and Tags pane (R12-R20, KTD7): the default type for new notes,
-// the note types, and the tags with their counts. A click on a type opens a
-// page with its prompts and its Live Summary settings.
-// The rows follow the macOS System Settings lists: each name is
-// plain text, and only the popups and the ⋯ buttons are controls. Rename…
-// and Delete… are in the ⋯ menu of a row. A rename applies on Return, and
-// Escape or a click elsewhere cancels it. A delete asks for one
-// confirmation that says how many notes change. A rename onto another type
-// or tag merges the two, and the pane says so. A popup choice applies at
-// once. Each change is one backend command.
-
 import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
 import {
   commands,

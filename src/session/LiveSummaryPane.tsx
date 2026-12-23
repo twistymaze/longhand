@@ -11,7 +11,7 @@ const HEIGHT_KEY = "live-summary-height";
 const COLLAPSED_KEY = "live-summary-collapsed";
 const MIN_HEIGHT = 150;
 /// The height that My Notes keeps.
-const MIN_NOTES = 160;
+const MIN_NOTES_HEIGHT = 160;
 const KEY_STEP = 24;
 
 function stored(key: string): string | null {
@@ -111,7 +111,7 @@ function statusText({ view, paused, interrupted }: Props, failure: string | null
   else if (paused) parts.push("Paused");
   else if (interrupted) parts.push("Recording interrupted");
   else if (view.updating) parts.push("Updating…");
-  else if (!view.markdown && !view.unavailable && !view.error) parts.push("Waiting for speech");
+  else if (!view.markdown && !view.unavailable && !view.error) parts.push("Waiting for the first update");
   if (view.updated_at_ms != null) {
     const time = new Date(view.updated_at_ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     parts.push("Updated " + time);
@@ -146,7 +146,7 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
     if (!sheet || !notes) return;
     const measure = () => {
       const room = notes.clientHeight + sheet.offsetHeight;
-      if (room) setMaxHeight(Math.max(MIN_HEIGHT, room - MIN_NOTES));
+      if (room) setMaxHeight(Math.max(MIN_HEIGHT, room - MIN_NOTES_HEIGHT));
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -261,7 +261,7 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
             className="rounded px-1 text-[0.85rem] text-accent enabled:hover:underline outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:text-label-tertiary"
             onClick={() => void run(commands.updateLiveSummary(note_id, instance)).then(report)}
           >
-            Update now
+            {view.updating ? "Updating…" : "Update now"}
           </button>
         </span>
         <SheetSwitch

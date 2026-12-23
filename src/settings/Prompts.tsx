@@ -471,7 +471,7 @@ export function Prompts({
 
   // A new prompt is the one that the list did not have before. The list is
   // in name order, so a new prompt is not always the last one.
-  const showNewest = (next: SummaryPromptList | null) => {
+  const showAddedPrompt = (next: SummaryPromptList | null) => {
     const before = new Set(list?.prompts.map((p) => p.id));
     const newest = next?.prompts.find((p) => !before.has(p.id));
     if (newest) show(newest.id);
@@ -502,7 +502,7 @@ export function Prompts({
     focusRow.current = null;
   }, [selectedId]);
 
-  const create = () => run(() => commands.createSummaryPrompt(), setListError, showNewest);
+  const create = () => run(() => commands.createSummaryPrompt(), setListError, showAddedPrompt);
 
   const updateDeleted = (gid: string, change: Partial<DeletedPrompt> | null) =>
     setDeleted((d) =>
@@ -626,7 +626,7 @@ export function Prompts({
   // The copy gets the texts that the editor shows.
   const duplicate = async () => {
     if (!(await flush(id))) return;
-    await run(() => commands.duplicateSummaryPrompt(id), setEditorError, showNewest);
+    await run(() => commands.duplicateSummaryPrompt(id), setEditorError, showAddedPrompt);
   };
   // A save of the same prompt that already started completes first.
   const remove = async () => {
@@ -747,14 +747,14 @@ export function Prompts({
         )}
         <PromptField {...fieldProps("text")} label="Prompt text" detail={words.detail} rows={14} />
         {empty && <ErrorText>A prompt can’t be empty.</ErrorText>}
-        {!tooLarge && <OverLimitText field="text" text={draftOf(selected, "text")} limit={limits.text} users={words.users} />}
+        {!tooLarge && <OverLimitText field="text" text={draftOf(selected, "text")} limit={limits.text} />}
             <PromptField
               {...fieldProps("title")}
               label="Title instructions"
               detail="How to write the note title. This can be empty."
               rows={5}
             />
-            {!tooLarge && <OverLimitText field="title" text={draftOf(selected, "title")} limit={limits.title} users={words.users} />}
+            {!tooLarge && <OverLimitText field="title" text={draftOf(selected, "title")} limit={limits.title} />}
         <div className="settings-row px-4">
           <div className="flex min-h-[3.25rem] items-center gap-2 py-2.5">
             {selected.built_in ? (
@@ -783,12 +783,12 @@ export function Prompts({
 
 /// What to do with a text over its limit (R21). A save is possible only at or
 /// under the limit, and the whole text applies until then.
-function OverLimitText({ field, text, limit, users }: { field: Field; text: string; limit: number; users: string }) {
+function OverLimitText({ field, text, limit }: { field: Field; text: string; limit: number }) {
   if ([...text].length <= limit) return null;
   const what = field === "text" ? "The prompt text is" : "The title instructions are";
   return (
     <ErrorText>
-      {`${what} over the limit. ${users} use the whole text. To save a change, use ${format(limit)} characters or fewer.`}
+      {`${what} over the limit. ${words.users} use the whole text. To save a change, use ${format(limit)} characters or fewer.`}
     </ErrorText>
   );
 }

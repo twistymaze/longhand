@@ -1079,9 +1079,9 @@ impl SharedSettingsManager {
         self.change(|root| {
             let fields = fields_in_file(root)?;
             let shared = shared_types(&fields);
-            let (default, _) = note_types::default_to_save(&shared, &folders.types, name)
+            let (default, list) = note_types::default_to_save(&shared, &folders.types, name)
                 .map_err(|e| Failure::Refused(e.to_string()))?;
-            let names = note_types::list_to_save(&shared, &folders.types);
+            let names = list.unwrap_or_else(|| note_types::list_to_save(&shared, &folders.types));
             let mut patch = note_types::definition_patch(fields.definitions_for(&names));
             patch.push(SharedValue::DefaultNoteType(default));
             file::save_settings(root, &patch)?;

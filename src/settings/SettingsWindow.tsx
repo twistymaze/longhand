@@ -251,7 +251,6 @@ export function SettingsWindow() {
           )}
           {pane === "summarization" && (
             <Prompts
-              key={pane}
               onSettings={onSettings}
               readOnly={filesReadOnlyReason(settings)}
               settingsReadOnly={readOnlyReason(settings)}

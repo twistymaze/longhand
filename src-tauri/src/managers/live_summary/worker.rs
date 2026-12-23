@@ -25,7 +25,7 @@ struct Work {
     prompt: summarize::Prompt,
     notes: String,
     rows: Vec<Row>,
-    prior: Vec<Row>,
+    prior: Arc<[Row]>,
     previous: Option<String>,
     overlap: u32,
 }
@@ -94,7 +94,7 @@ fn poll(
     let note_type = pipeline::type_move::shown_type(&record).0;
     let settings = settings::get_settings(app);
     let mut prompt = settings.live_summary_prompt_for_type(note_type.as_deref());
-    prompt.background = settings::get_background(app);
+    prompt.background = settings.background.clone();
     let inputs = Inputs {
         provider: settings
             .active_provider
@@ -144,6 +144,9 @@ fn poll(
         });
         Ok(None)
     };
+    if finished.is_none() && app.state::<Arc<ProcessingManager>>().summary_active() {
+        return Ok(None);
+    }
     let live = app.state::<Arc<LiveManager>>();
     let Ok(transcript) = live.transcript(&store, id) else {
         return fail("Longhand couldn’t read the transcript. It will retry.");
@@ -171,25 +174,15 @@ fn poll(
             }
             if let Some((work, result)) = finished
                 && work.generation == generation
+                && let Err(reason) = d.finish(work, result, &rows)
             {
-                d.view.updating = false;
-                if !source::extends(&rows, &work.rows) {
-                    d.rebuild();
-                    d.manual = true;
-                } else {
-                    match result {
-                        Ok(markdown) => d.accept(work, markdown),
-                        Err(reason) => {
-                            d.failed(now, reason);
-                            return false;
-                        }
-                    }
-                }
+                d.failed(now, reason);
+                return false;
             }
             if !source::extends(&rows, &d.accepted) {
                 d.rebuild();
             }
-            d.view.behind = d.view.revising || rows != d.accepted;
+            d.view.behind = d.view.revising || rows.as_slice() != d.accepted.as_ref();
             if rows.is_empty() || (!d.view.behind && !d.manual) {
                 d.next = now + d.interval();
                 d.manual = false;
@@ -218,7 +211,7 @@ fn poll(
         .map_err(|_| ())?
         .ok_or(())?;
     let mut current_prompt = current.live_summary_prompt_for_type(inputs.note_type.as_deref());
-    current_prompt.background = settings::get_background(app);
+    current_prompt.background = current.background.clone();
     if pipeline::type_move::shown_type(&current_record).0 != inputs.note_type
         || current_record.live_transcript == Some(false)
         || current_prompt != inputs.prompt
@@ -294,17 +287,31 @@ impl Draft {
         };
     }
     fn rebuild(&mut self) {
-        self.accepted.clear();
+        self.accepted = Arc::default();
         self.view.revising = !self.view.markdown.is_empty();
     }
-    fn accept(&mut self, work: Work, markdown: String) {
+
+    fn finish(
+        &mut self,
+        work: Work,
+        result: Result<String, &'static str>,
+        rows: &[Row],
+    ) -> Result<(), &'static str> {
+        self.view.updating = false;
+        if !source::extends(rows, &work.rows) {
+            self.rebuild();
+            self.manual = true;
+            return Ok(());
+        }
+        let markdown = result?;
         self.view.coverage_ms = work.rows.iter().map(|r| r.end).max().unwrap_or_default();
-        self.accepted = work.rows;
+        self.accepted = work.rows.into();
         self.notes = work.notes;
         self.view.markdown = markdown;
         self.view.updated_at_ms = Some(chrono::Utc::now().timestamp_millis());
         self.view.revising = false;
         self.failures = 0;
         self.view.error = None;
+        Ok(())
     }
 }
