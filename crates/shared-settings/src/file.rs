@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::inside::{OUTSIDE_FILE, check_write_folder, inside_file};
+use crate::note_types::{Definition, valid_definitions};
 
 /// The hidden folder in the storage folder that holds Longhand's own
 /// files. It is the same folder as `library::scan::LONGHAND_FOLDER`.
@@ -31,6 +32,9 @@ pub const SETTINGS_FILE: &str = "settings.json";
 /// The schema version that this build writes. A save never writes a lower
 /// version than the version in the file (R17).
 pub const SCHEMA_VERSION: u64 = 1;
+
+pub const DEFAULT_LIVE_SUMMARY_REFRESH_MINUTES: u32 = 2;
+pub const DEFAULT_LIVE_SUMMARY_OVERLAP_MINUTES: u32 = 15;
 
 pub const KEY_SCHEMA_VERSION: &str = "schema_version";
 pub const KEY_ACTIVE_SUMMARY_PROMPT: &str = "active_summary_prompt";
@@ -47,6 +51,10 @@ pub const KEY_NOTE_TYPES: &str = "note_types";
 pub const KEY_DEFAULT_NOTE_TYPE: &str = "default_note_type";
 pub const KEY_NOTE_TYPE_PROMPTS: &str = "note_type_prompts";
 pub const KEY_SHOW_RECORDING_WIDGET: &str = "show_recording_widget";
+pub const KEY_NOTE_TYPE_DEFINITIONS: &str = "note_type_definitions";
+pub const KEY_LIVE_SUMMARY: &str = "live_summary";
+pub const KEY_LIVE_SUMMARY_REFRESH_MINUTES: &str = "live_summary_refresh_minutes";
+pub const KEY_LIVE_SUMMARY_OVERLAP_MINUTES: &str = "live_summary_overlap_minutes";
 pub const KEY_NEW_NOTE_RECORDS: &str = "new_note_records";
 pub const KEY_SILENCE_CHECK_MINUTES: &str = "silence_check_minutes";
 pub const KEY_RECORDING_TIME_LIMIT_HOURS: &str = "recording_time_limit_hours";
@@ -355,6 +363,10 @@ pub struct SharedFields {
     /// Whether a new note shows the recording widget. An absent field is
     /// on.
     pub show_recording_widget: Field<bool>,
+    pub note_type_definitions: Field<Vec<Definition>>,
+    pub live_summary: Field<bool>,
+    pub live_summary_refresh_minutes: Field<u32>,
+    pub live_summary_overlap_minutes: Field<u32>,
     /// Whether New Note and the recording shortcut start a note that
     /// records. An absent field is on.
     pub new_note_records: Field<bool>,
@@ -375,7 +387,7 @@ pub struct SharedFields {
 impl SharedFields {
     /// Parse each known field of `raw` on its own.
     pub fn from_raw(raw: &Map<String, Value>) -> Self {
-        Self {
+        let mut fields = Self {
             schema_version: raw.get(KEY_SCHEMA_VERSION).and_then(Value::as_u64),
             active_summary_prompt: parse(raw, KEY_ACTIVE_SUMMARY_PROMPT, |_: &String| true),
             default_speaker_count: parse(
@@ -401,6 +413,18 @@ impl SharedFields {
             default_note_type: parse(raw, KEY_DEFAULT_NOTE_TYPE, |_| true),
             note_type_prompts: parse(raw, KEY_NOTE_TYPE_PROMPTS, |_| true),
             show_recording_widget: parse(raw, KEY_SHOW_RECORDING_WIDGET, |_| true),
+            note_type_definitions: parse(
+                raw,
+                KEY_NOTE_TYPE_DEFINITIONS,
+                |defs: &Vec<Definition>| valid_definitions(defs),
+            ),
+            live_summary: parse(raw, KEY_LIVE_SUMMARY, |_| true),
+            live_summary_refresh_minutes: parse(
+                raw,
+                KEY_LIVE_SUMMARY_REFRESH_MINUTES,
+                |minutes: &u32| *minutes > 0,
+            ),
+            live_summary_overlap_minutes: parse(raw, KEY_LIVE_SUMMARY_OVERLAP_MINUTES, |_| true),
             new_note_records: parse(raw, KEY_NEW_NOTE_RECORDS, |_| true),
             silence_check_minutes: parse(raw, KEY_SILENCE_CHECK_MINUTES, |time: &CheckTime| {
                 time.valid_in(&SILENCE_CHECK_MINUTES_RANGE)
@@ -418,7 +442,34 @@ impl SharedFields {
             stop_countdown_minutes: parse(raw, KEY_STOP_COUNTDOWN_MINUTES, |minutes: &u32| {
                 STOP_COUNTDOWN_MINUTES_RANGE.contains(minutes)
             }),
+        };
+        if let Some(defs) = fields.note_type_definitions.known() {
+            if fields.note_types == Field::Absent {
+                fields.note_types = Field::Known(
+                    defs.iter()
+                        .filter(|d| d.name != session_save::naming::GENERAL)
+                        .map(|d| d.name.clone())
+                        .collect(),
+                );
+            }
+            if fields.note_type_prompts == Field::Absent {
+                fields.note_type_prompts = Field::Known(
+                    defs.iter()
+                        .filter_map(|d| Some((d.name.clone(), d.prompt_id.clone()?)))
+                        .collect(),
+                );
+            }
+            // A legacy rename or delete also removes the old live
+            // selection from prompt resolution and the next cache.
+            fields.note_type_definitions = Field::Known(fields.definitions());
         }
+        fields
+    }
+
+    pub fn can_edit_types(&self) -> bool {
+        !matches!(self.note_type_definitions, Field::Unknown(_))
+            && !matches!(self.note_types, Field::Unknown(_))
+            && !matches!(self.note_type_prompts, Field::Unknown(_))
     }
 
     /// The type prompt choices (KTD1). A map of a form that this build does
@@ -474,6 +525,19 @@ impl SharedFields {
             (
                 KEY_SHOW_RECORDING_WIDGET,
                 unknown(&self.show_recording_widget),
+            ),
+            (
+                KEY_NOTE_TYPE_DEFINITIONS,
+                unknown(&self.note_type_definitions),
+            ),
+            (KEY_LIVE_SUMMARY, unknown(&self.live_summary)),
+            (
+                KEY_LIVE_SUMMARY_REFRESH_MINUTES,
+                unknown(&self.live_summary_refresh_minutes),
+            ),
+            (
+                KEY_LIVE_SUMMARY_OVERLAP_MINUTES,
+                unknown(&self.live_summary_overlap_minutes),
             ),
             (KEY_NEW_NOTE_RECORDS, unknown(&self.new_note_records)),
             (
@@ -544,6 +608,10 @@ pub enum SharedValue {
     DefaultNoteType(Option<String>),
     NoteTypePrompts(BTreeMap<String, String>),
     ShowRecordingWidget(bool),
+    NoteTypeDefinitions(Vec<Definition>),
+    LiveSummary(bool),
+    LiveSummaryRefreshMinutes(u32),
+    LiveSummaryOverlapMinutes(u32),
     NewNoteRecords(bool),
     SilenceCheckMinutes(CheckTime),
     RecordingTimeLimitHours(CheckTime),
@@ -569,6 +637,10 @@ impl SharedValue {
             SharedValue::DefaultNoteType(_) => KEY_DEFAULT_NOTE_TYPE,
             SharedValue::NoteTypePrompts(_) => KEY_NOTE_TYPE_PROMPTS,
             SharedValue::ShowRecordingWidget(_) => KEY_SHOW_RECORDING_WIDGET,
+            SharedValue::NoteTypeDefinitions(_) => KEY_NOTE_TYPE_DEFINITIONS,
+            SharedValue::LiveSummary(_) => KEY_LIVE_SUMMARY,
+            SharedValue::LiveSummaryRefreshMinutes(_) => KEY_LIVE_SUMMARY_REFRESH_MINUTES,
+            SharedValue::LiveSummaryOverlapMinutes(_) => KEY_LIVE_SUMMARY_OVERLAP_MINUTES,
             SharedValue::NewNoteRecords(_) => KEY_NEW_NOTE_RECORDS,
             SharedValue::SilenceCheckMinutes(_) => KEY_SILENCE_CHECK_MINUTES,
             SharedValue::RecordingTimeLimitHours(_) => KEY_RECORDING_TIME_LIMIT_HOURS,
@@ -594,6 +666,10 @@ impl SharedValue {
             SharedValue::DefaultNoteType(name) => serde_json::to_value(name),
             SharedValue::NoteTypePrompts(map) => serde_json::to_value(map),
             SharedValue::ShowRecordingWidget(on) => serde_json::to_value(on),
+            SharedValue::NoteTypeDefinitions(value) => serde_json::to_value(value),
+            SharedValue::LiveSummary(value) => serde_json::to_value(value),
+            SharedValue::LiveSummaryRefreshMinutes(value) => serde_json::to_value(value),
+            SharedValue::LiveSummaryOverlapMinutes(value) => serde_json::to_value(value),
             SharedValue::NewNoteRecords(on) => serde_json::to_value(on),
             SharedValue::SilenceCheckMinutes(time)
             | SharedValue::RecordingTimeLimitHours(time)
@@ -794,6 +870,17 @@ pub fn save_settings(root: &Path, patch: &[SharedValue]) -> Result<SettingsFile,
         FileRead::Missing => return Err(SaveError::Missing),
         FileRead::NotAvailable(cause) => return Err(SaveError::NotAvailable(cause)),
     };
+    if patch
+        .iter()
+        .any(|value| matches!(value, SharedValue::NoteTypeDefinitions(_)))
+        && !current.fields.can_edit_types()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "This version cannot edit these note types.",
+        )
+        .into());
+    }
     let raw = apply_patch(&current.raw, patch);
     write_settings(root, &raw)?;
     Ok(SettingsFile::from_raw(raw))
@@ -805,7 +892,14 @@ pub(crate) fn write_settings(root: &Path, raw: &Map<String, Value>) -> io::Resul
     let folder = longhand_folder(root);
     check_write_folder(root, &folder)?;
     std::fs::create_dir_all(&folder)?;
-    session_save::home_write::write_atomic(&folder, SETTINGS_FILE, &settings_bytes(raw))
+    let bytes = settings_bytes(raw);
+    if bytes.len() as u64 > MAX_SETTINGS_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "The shared settings would exceed the 1 MiB read limit.",
+        ));
+    }
+    session_save::home_write::write_atomic(&folder, SETTINGS_FILE, &bytes)
 }
 
 /// Write `raw` as the shared settings file of `root` only when the folder
@@ -869,6 +963,9 @@ pub fn default_settings() -> Map<String, Value> {
         SharedValue::AudioRemoval(AudioRemoval::default()),
         SharedValue::TranscriptRemoval(TranscriptRemoval::default()),
         SharedValue::ShowRecordingWidget(true),
+        SharedValue::LiveSummary(false),
+        SharedValue::LiveSummaryRefreshMinutes(DEFAULT_LIVE_SUMMARY_REFRESH_MINUTES),
+        SharedValue::LiveSummaryOverlapMinutes(DEFAULT_LIVE_SUMMARY_OVERLAP_MINUTES),
         SharedValue::NewNoteRecords(true),
         SharedValue::SilenceCheckMinutes(CheckTime::After(DEFAULT_SILENCE_CHECK_MINUTES)),
         SharedValue::RecordingTimeLimitHours(CheckTime::After(DEFAULT_RECORDING_TIME_LIMIT_HOURS)),

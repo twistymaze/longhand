@@ -1396,3 +1396,33 @@ fn the_defaults_write_the_recording_checks_on_with_their_times() {
     assert_eq!(defaults["long_silence_cut_minutes"], json!(10));
     assert_eq!(defaults["stop_countdown_minutes"], json!(2));
 }
+
+#[test]
+fn a_migration_cannot_make_the_settings_too_large_to_read() {
+    let root = folder();
+    let raw =
+        json!({"schema_version": 1, "note_types": ["Work"], "pad": "x".repeat((1 << 20) - 125)});
+    write_raw(root.path(), &raw);
+    let fields = parsed(root.path()).fields;
+    let patch = shared_settings::note_types::definition_patch(fields.definitions());
+    assert!(save_settings(root.path(), &patch).is_err());
+    assert_eq!(on_disk(root.path()), raw);
+}
+
+#[test]
+fn definitions_alone_supply_the_compatible_fields_and_live_prompts() {
+    let root = folder();
+    let raw = json!({"note_type_definitions": [
+        {"name":"General", "live_summary":true},
+        {"name":"Work", "prompt_id":"topic-summary", "live_prompt_id":"play-by-play"}
+    ]});
+    write_raw(root.path(), &raw);
+    let fields = parsed(root.path()).fields;
+    assert_eq!(fields.note_types, Field::Known(vec!["Work".into()]));
+    assert_eq!(fields.type_prompt_map()["Work"], "topic-summary");
+    assert_eq!(
+        fields.type_prompt_ids().collect::<Vec<_>>(),
+        ["topic-summary", "play-by-play"]
+    );
+    assert_eq!(on_disk(root.path()), raw);
+}

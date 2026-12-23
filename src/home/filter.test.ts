@@ -8,6 +8,8 @@ const type = (name: string, over: Partial<NoteTypeEntry> = {}): NoteTypeEntry =>
   shared: true,
   notes: 0,
   general: false,
+  live_summary: null,
+  live_prompt_id: null,
   prompt_choice: null,
   prompt_name: null,
   summary_prompt_id: "topic-summary",

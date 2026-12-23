@@ -4,6 +4,12 @@ A note has one note type. General is the built-in type: a note of General is dir
 
 The shared settings also have a list of the types (`note_types` in `settings.json`), in the order that Settings shows them. The effective type list is that list plus each type folder that holds a note. Also see `settings.md` for `default_note_type` and `note_type_prompts`.
 
+## Save type settings
+
+Use one object per type in `note_type_definitions`. Include `{"name":"General"}` once for the built-in type. A folder named General cannot use its choices. Each other object has a valid `name`. Omit `prompt_id` for the default final prompt, `live_summary` to inherit the Recording switch, and `live_prompt_id` for “Same as final”. Set `live_summary` to `true` or `false` to override the switch.
+
+When you edit types, read the latest file. Use `note_types` and `note_type_prompts` for names and final choices if an older build changed them or the objects are absent. Include valid types from note folders and keep their prompt choices. Keep other properties for matching names. If you cannot interpret an object, stop before writing it. Save the objects, `note_types` (all names except General), `note_type_prompts` (each explicit final choice) and any change to `default_note_type` together. Do not migrate on a read.
+
 ## Type names
 
 A type name:
@@ -27,7 +33,7 @@ Two type names that differ only in case or in spaces at the ends are one type.
 ## Add a type
 
 1. Make a snapshot.
-2. Add the name to `note_types` in `settings.json`.
+2. Add an object with only the new name. Save type settings as above.
 3. Compare.
 
 Longhand makes the type folder when the first note gets the type. You can also make it with the first move.
@@ -36,12 +42,12 @@ Longhand makes the type folder when the first note gets the type. You can also m
 
 1. Make sure that no note of the type is busy, and make a snapshot.
 2. Rename the type folder.
-3. In `settings.json`, change the name in `note_types`, the key in `note_type_prompts`, and `default_note_type` when it names the type.
+3. Change the name on the object. For a merge, keep the target object and remove the source. Update `default_note_type` when it names the source. Save type settings as above.
 4. Compare.
 
 ## Remove a type
 
 1. Make sure that no note of the type is busy, and make a snapshot.
 2. Move each note of the type to another type or to General. Then delete the empty type folder.
-3. In `settings.json`, remove the name from `note_types` and its key from `note_type_prompts`. If `default_note_type` names the type, set it to `null` (General).
+3. Remove the object. If `default_note_type` names the type, set it to `null` (General). Save type settings as above.
 4. Compare.

@@ -64,7 +64,7 @@ A script that prints "Stopped:" did no work. Read the reason, and correct it.
 | Change the type of a note, or add, rename or remove a note type | `references/types.md` |
 | Make, change, rename or delete a summary prompt | `references/prompts.md` |
 | Read the text of a built-in prompt | `references/built-in-prompts.md` |
-| Change a shared setting or the Background | `references/settings.md` |
+| Change Live Summary, another shared setting or the Background | `references/settings.md` |
 
 ## Scripts
 

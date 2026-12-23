@@ -103,6 +103,9 @@ export const commands = {
 	 * cannot be read. The UI then shows a generic icon (R5).
 	 */
 	appIcon: (path: string, options?: InvokeOptions) => typedError<string | null, string>(__TAURI_INVOKE("app_icon", { path }, options)),
+	setLiveSummary: (enabled: boolean, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary", { enabled }, options)),
+	setLiveSummaryRefreshMinutes: (minutes: number, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary_refresh_minutes", { minutes }, options)),
+	setLiveSummaryOverlapMinutes: (minutes: number, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary_overlap_minutes", { minutes }, options)),
 	/**
 	 * Choose what New Note and the recording shortcut do (R8): start a note
 	 * that records, or open a note that does not record. The value goes into
@@ -244,6 +247,8 @@ export const commands = {
 	addNoteType: (name: string, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("add_note_type", { name }, options)),
 	/** Make a note type the default type, or General for `None` (R7, R23). */
 	setDefaultNoteType: (name: string | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_default_note_type", { name }, options)),
+	setNoteTypeLiveSummary: (name: string, enabled: boolean | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_live_summary", { name, enabled }, options)),
+	setNoteTypeLivePrompt: (name: string, promptId: string | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_live_prompt", { name, promptId }, options)),
 	/**
 	 * Choose the summary prompt of a note type, or "Default" for `None` (R1,
 	 * R2). The name "General" is General.
@@ -1968,6 +1973,10 @@ export type NoteTypeEntry_Deserialize = {
 	 *  choice (R18).
 	 */
 	prompt_choice?: string | null,
+	/**  None inherits the Recording setting. */
+	live_summary?: boolean | null,
+	/**  None follows the effective final prompt. */
+	live_prompt_id?: string | null,
 	/**
 	 *  The name of the prompt of `prompt_choice`, from the last copy that
 	 *  this computer read. Settings shows this name also when the file of
@@ -2010,6 +2019,10 @@ export type NoteTypeEntry_Serialize = {
 	 *  choice (R18).
 	 */
 	prompt_choice: string | null,
+	/**  None inherits the Recording setting. */
+	live_summary: boolean | null,
+	/**  None follows the effective final prompt. */
+	live_prompt_id: string | null,
 	/**
 	 *  The name of the prompt of `prompt_choice`, from the last copy that
 	 *  this computer read. Settings shows this name also when the file of
@@ -3385,6 +3398,9 @@ export type Settings_Deserialize = {
 	 *  record. On by default.
 	 */
 	new_note_records: boolean,
+	live_summary_overlap_minutes: number,
+	live_summary_refresh_minutes: number,
+	live_summary: boolean,
 	/**
 	 *  Whether a recording that stops and cannot restart plays the alert
 	 *  sound (R9, KTD1). On by default. Test Sound plays when it is off.
@@ -3572,6 +3588,9 @@ export type Settings_Serialize = {
 	 *  record. On by default.
 	 */
 	new_note_records: boolean,
+	live_summary_overlap_minutes: number,
+	live_summary_refresh_minutes: number,
+	live_summary: boolean,
 	/**
 	 *  Whether a recording that stops and cannot restart plays the alert
 	 *  sound (R9, KTD1). On by default. Test Sound plays when it is off.

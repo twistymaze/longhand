@@ -25,6 +25,107 @@ use std::collections::BTreeMap;
 
 use session_save::naming::{GENERAL, TypeNameError, check_type_name, same_type_name};
 
+use crate::file::{SharedFields, SharedValue};
+
+/// A missing choice inherits the library default or the effective final prompt.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Definition {
+    pub name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub prompt_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_summary: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub live_prompt_id: Option<String>,
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
+}
+
+pub(crate) fn valid_definitions(definitions: &[Definition]) -> bool {
+    let mut names = std::collections::BTreeSet::new();
+    definitions.iter().all(|d| {
+        (d.name == GENERAL || check_type_name(&d.name).as_deref() == Ok(&d.name))
+            && names.insert(d.name.to_lowercase())
+    }) && names.contains(&GENERAL.to_lowercase())
+}
+
+/// Only the built-in General has no type folder.
+pub fn definition_for<'a>(
+    definitions: &'a [Definition],
+    note_type: Option<&str>,
+) -> Option<&'a Definition> {
+    let name = match note_type {
+        Some(name) if check_type_name(name).as_deref() != Ok(name) => return None,
+        Some(name) => name,
+        None => GENERAL,
+    };
+    definitions.iter().find(|d| same_type_name(&d.name, name))
+}
+
+impl SharedFields {
+    /// Older writers change the list and the final choices independently.
+    /// Keep the other properties only for names that still match.
+    pub fn definitions_for(&self, names: &[String]) -> Vec<Definition> {
+        let previous = self.note_type_definitions.known().into_iter().flatten();
+        let by_name: BTreeMap<_, _> = previous.map(|d| (d.name.to_lowercase(), d)).collect();
+        let choices = self.type_prompt_map();
+        std::iter::once(GENERAL)
+            .chain(names.iter().map(String::as_str))
+            .map(|name| {
+                let mut definition = by_name
+                    .get(&name.to_lowercase())
+                    .copied()
+                    .cloned()
+                    .unwrap_or_default();
+                definition.name = name.to_owned();
+                definition.prompt_id = prompt_choice(&choices, Some(name), true).map(str::to_owned);
+                definition
+            })
+            .collect()
+    }
+
+    pub fn definitions(&self) -> Vec<Definition> {
+        let names = self
+            .note_types
+            .known()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        self.definitions_for(&list_to_save(names, &[]))
+    }
+
+    pub fn type_prompt_ids(&self) -> impl Iterator<Item = &String> {
+        self.note_type_prompts
+            .known()
+            .into_iter()
+            .flat_map(|map| map.values())
+            .chain(
+                self.note_type_definitions
+                    .known()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|d| d.live_prompt_id.as_ref()),
+            )
+    }
+}
+
+/// Write both projections in the same atomic save as the objects.
+pub fn definition_patch(definitions: Vec<Definition>) -> Vec<SharedValue> {
+    let names = definitions
+        .iter()
+        .filter(|d| d.name != GENERAL)
+        .map(|d| d.name.clone())
+        .collect();
+    let prompts = definitions
+        .iter()
+        .filter_map(|d| Some((d.name.clone(), d.prompt_id.clone()?)))
+        .collect();
+    vec![
+        SharedValue::NoteTypes(names),
+        SharedValue::NoteTypePrompts(prompts),
+        SharedValue::NoteTypeDefinitions(definitions),
+    ]
+}
+
 /// A type folder in the storage folder: a folder that holds at least one
 /// home folder (KTD4).
 #[derive(Debug, Clone, PartialEq, Eq)]

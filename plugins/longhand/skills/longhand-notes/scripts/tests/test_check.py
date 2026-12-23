@@ -616,6 +616,9 @@ class SettingsTests(support.StorageFolderTest):
     def test_a_valid_settings_edit_passes(self):
         snapshot = self.snapshot()
         value = self.settings()
+        value["live_summary"] = False
+        value["live_summary_refresh_minutes"] = 2
+        value["live_summary_overlap_minutes"] = 15
         value["show_recording_widget"] = False
         value["audio_removal"] = "off"
         value["transcript_removal"] = 90
@@ -627,8 +630,31 @@ class SettingsTests(support.StorageFolderTest):
         self.assertEqual(code, PASS, out)
         self.assertIn("show_recording_widget", out)
 
+    def test_live_choices_need_matching_final_choices(self):
+        snapshot = self.snapshot()
+        value = self.settings()
+        value["note_types"] = ["Meetings"]
+        value["note_type_prompts"] = {"Meetings": "topic-summary"}
+        value["note_type_definitions"] = [
+            {"name": "General", "live_summary": False},
+            {"name": "Meetings", "prompt_id": "topic-summary", "live_prompt_id": "play-by-play"},
+        ]
+        self.write_settings(value)
+        code, out, _ = self.compare(snapshot)
+        self.assertEqual(code, PASS, out)
+        value["note_type_prompts"] = {}
+        self.write_settings(value)
+        code, out, _ = self.compare(snapshot)
+        self.assertEqual(code, PROBLEM, out)
+        self.assertIn("update note_type_prompts", out)
+
     def test_settings_values_that_are_not_valid_are_problems(self):
         cases = [
+            ("live_summary", "no"),
+            ("live_summary_refresh_minutes", 0),
+            ("live_summary_overlap_minutes", -1),
+            ("note_type_definitions", [{"name": "General", "live_summary": "yes"}]),
+            ("note_type_definitions", [{"name": "General", "live_prompt_id": "gone"}]),
             ("show_recording_widget", "no"),
             ("audio_removal", 0),
             ("transcript_removal", 0),

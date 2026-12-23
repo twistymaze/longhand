@@ -1035,8 +1035,23 @@ pub fn patch_without_prompts(fields: &SharedFields, ids: &[&str]) -> Vec<SharedV
             map = without;
         }
     }
-    if map != before {
-        patch.push(SharedValue::NoteTypePrompts(map));
+    // A repair has no folder scan. Keep choices for folder-only types
+    // in the legacy map until the next explicit edit of the type list.
+    if fields.can_edit_types() {
+        let mut definitions = fields.definitions();
+        let mut changed = false;
+        for definition in &mut definitions {
+            for choice in [&mut definition.prompt_id, &mut definition.live_prompt_id] {
+                if choice.as_deref().is_some_and(|id| ids.contains(&id)) {
+                    *choice = None;
+                    changed = true;
+                }
+            }
+        }
+        if changed || map != before {
+            patch.push(SharedValue::NoteTypePrompts(map));
+            patch.push(SharedValue::NoteTypeDefinitions(definitions));
+        }
     }
     patch
 }

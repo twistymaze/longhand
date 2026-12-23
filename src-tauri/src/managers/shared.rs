@@ -814,6 +814,10 @@ pub struct NoteTypeEntry {
     /// never read is "Default" (R7). A type that is not valid has no
     /// choice (R18).
     pub prompt_choice: Option<String>,
+    /// None inherits the Recording setting.
+    pub live_summary: Option<bool>,
+    /// None follows the effective final prompt.
+    pub live_prompt_id: Option<String>,
     /// The name of the prompt of `prompt_choice`, from the last copy that
     /// this computer read. Settings shows this name also when the file of
     /// the prompt is missing (R7).
@@ -912,17 +916,14 @@ fn shared_types(fields: &file::SharedFields) -> Vec<String> {
     fields.note_types.known().cloned().unwrap_or_default()
 }
 
-/// The note types of the settings file of `root`, read at the time of a
-/// change (R15).
-fn types_in_file(root: &Path) -> Result<Vec<String>, Failure> {
-    Ok(shared_types(&fields_in_file(root)?))
-}
-
 /// The shared fields of the settings file of `root`, read at the time of a
 /// change (R15).
 fn fields_in_file(root: &Path) -> Result<file::SharedFields, Failure> {
     match file::read_settings(root) {
-        file::FileRead::Parsed(settings) => Ok(settings.fields),
+        file::FileRead::Parsed(settings) if settings.fields.can_edit_types() => Ok(settings.fields),
+        file::FileRead::Parsed(_) => Err(Failure::Refused(
+            "This version cannot edit these note types.".into(),
+        )),
         file::FileRead::Missing => Err(Failure::Missing),
         file::FileRead::NotAvailable(cause) => Err(Failure::NotAvailable(cause)),
     }
@@ -933,35 +934,35 @@ fn default_type(fields: &file::SharedFields) -> Option<String> {
     fields.default_note_type.known().cloned().flatten()
 }
 
-/// The values that a type rename, merge or delete writes (R6, R7, KTD6):
-/// the list, the default type when it names the old type, and the type
-/// prompt choices when the old type has one. `merged` tells that `to` is
-/// another type.
+/// Move the whole definition on rename. A merge or delete simply omits
+/// the source. Reconcile legacy choices even for a folder-only source.
 fn edit_patch(
-    fields: &file::SharedFields,
+    mut fields: file::SharedFields,
     list: Vec<String>,
     from: &str,
     to: Option<&str>,
     merged: bool,
 ) -> Vec<SharedValue> {
-    let mut patch = vec![SharedValue::NoteTypes(list)];
-    if let Some(default) = note_types::default_after(default_type(fields).as_deref(), from, to) {
+    if session_save::naming::check_type_name(from).as_deref() == Ok(from) {
+        if let Some(choices) =
+            note_types::prompts_after_edit(&fields.type_prompt_map(), from, to, merged)
+        {
+            fields.note_type_prompts = file::Field::Known(choices);
+        }
+        if let Some(to) = to.filter(|_| !merged)
+            && let file::Field::Known(definitions) = &mut fields.note_type_definitions
+            && let Some(source) = definitions
+                .iter_mut()
+                .find(|d| same_type_name(&d.name, from))
+        {
+            source.name = to.to_owned();
+        }
+    }
+    let mut patch = note_types::definition_patch(fields.definitions_for(&list));
+    if let Some(default) = note_types::default_after(default_type(&fields).as_deref(), from, to) {
         patch.push(SharedValue::DefaultNoteType(default));
     }
-    patch.extend(prompts_patch(fields, from, to, merged));
     patch
-}
-
-/// The type prompt choices after the edit of the type `from`, when the
-/// edit changes them (KTD6). See [`note_types::prompts_after_edit`].
-fn prompts_patch(
-    fields: &file::SharedFields,
-    from: &str,
-    to: Option<&str>,
-    merged: bool,
-) -> Option<SharedValue> {
-    note_types::prompts_after_edit(&fields.type_prompt_map(), from, to, merged)
-        .map(SharedValue::NoteTypePrompts)
 }
 
 impl SharedSettingsManager {
@@ -973,6 +974,15 @@ impl SharedSettingsManager {
         let fields = &view.fields;
         let types = note_types::effective_types(&shared_types(fields), &folders.types);
         let default = default_type(fields);
+        let definitions = fields.definitions();
+        let live_choices = |name: Option<&str>| {
+            let definition = note_types::definition_for(&definitions, name);
+            let prompt = definition
+                .and_then(|d| d.live_prompt_id.as_ref())
+                .filter(|id| view.type_prompts.contains_key(*id))
+                .cloned();
+            (definition.and_then(|d| d.live_summary), prompt)
+        };
         let count = |notes: usize| u32::try_from(notes).unwrap_or(u32::MAX);
         // The default prompt. A missing prompt is the Topic summary.
         let default_prompt = view
@@ -997,7 +1007,10 @@ impl SharedSettingsManager {
             )
         };
         let (prompt_choice, prompt_name, summary_prompt_id) = prompt_of(None, true);
+        let (live_summary, live_prompt_id) = live_choices(None);
         let general = NoteTypeEntry {
+            live_summary,
+            live_prompt_id,
             name: session_save::naming::GENERAL.to_string(),
             valid: true,
             shared: false,
@@ -1012,7 +1025,10 @@ impl SharedSettingsManager {
             .map(|t| {
                 let (prompt_choice, prompt_name, summary_prompt_id) =
                     prompt_of(Some(&t.name), t.valid);
+                let (live_summary, live_prompt_id) = live_choices(Some(&t.name));
                 NoteTypeEntry {
+                    live_summary,
+                    live_prompt_id,
                     name: t.name.clone(),
                     valid: t.valid,
                     shared: t.shared,
@@ -1040,11 +1056,14 @@ impl SharedSettingsManager {
             let (list, name) =
                 note_types::add_type(&shared_types(&fields), &folders.types, &folders.homes, name)
                     .map_err(|e| Failure::Refused(e.to_string()))?;
-            let mut patch = vec![SharedValue::NoteTypes(list)];
-            // A new type starts with "Default", so an old choice with its
-            // name goes (R1, KTD6).
-            patch.extend(prompts_patch(&fields, &name, None, false));
-            file::save_settings(root, &patch)?;
+            let mut definitions = fields.definitions_for(&list);
+            if let Some(added) = definitions.iter_mut().find(|d| d.name == name) {
+                *added = note_types::Definition {
+                    name: name.clone(),
+                    ..Default::default()
+                };
+            }
+            file::save_settings(root, &note_types::definition_patch(definitions))?;
             Ok(name)
         })
     }
@@ -1058,11 +1077,13 @@ impl SharedSettingsManager {
         folders: &StorageFolders,
     ) -> Result<(), String> {
         self.change(|root| {
-            let shared = types_in_file(root)?;
-            let (default, list) = note_types::default_to_save(&shared, &folders.types, name)
+            let fields = fields_in_file(root)?;
+            let shared = shared_types(&fields);
+            let (default, _) = note_types::default_to_save(&shared, &folders.types, name)
                 .map_err(|e| Failure::Refused(e.to_string()))?;
-            let mut patch = vec![SharedValue::DefaultNoteType(default)];
-            patch.extend(list.map(SharedValue::NoteTypes));
+            let names = note_types::list_to_save(&shared, &folders.types);
+            let mut patch = note_types::definition_patch(fields.definitions_for(&names));
+            patch.push(SharedValue::DefaultNoteType(default));
             file::save_settings(root, &patch)?;
             Ok(())
         })
@@ -1079,24 +1100,57 @@ impl SharedSettingsManager {
         prompt_id: Option<&str>,
         folders: &StorageFolders,
     ) -> Result<NoteTypeList, String> {
+        self.change_type(name, folders, prompt_id, |definition| {
+            definition.prompt_id = prompt_id.map(str::to_owned)
+        })
+    }
+
+    pub fn set_note_type_live_prompt(
+        &self,
+        name: &str,
+        prompt_id: Option<&str>,
+        folders: &StorageFolders,
+    ) -> Result<NoteTypeList, String> {
+        self.change_type(name, folders, prompt_id, |definition| {
+            definition.live_prompt_id = prompt_id.map(str::to_owned)
+        })
+    }
+
+    pub fn set_note_type_live_summary(
+        &self,
+        name: &str,
+        enabled: Option<bool>,
+        folders: &StorageFolders,
+    ) -> Result<NoteTypeList, String> {
+        self.change_type(name, folders, None, |definition| {
+            definition.live_summary = enabled
+        })
+    }
+
+    fn change_type(
+        &self,
+        name: &str,
+        folders: &StorageFolders,
+        prompt_id: Option<&str>,
+        update: impl Fn(&mut note_types::Definition),
+    ) -> Result<NoteTypeList, String> {
         self.change(|root| {
             let fields = fields_in_file(root)?;
-            // The type check of a default type is the same check: General,
-            // or a valid type with the spelling of the list.
-            let (chosen, list) =
-                note_types::default_to_save(&shared_types(&fields), &folders.types, Some(name))
-                    .map_err(|e| Failure::Refused(e.to_string()))?;
-            let key = chosen.unwrap_or_else(|| session_save::naming::GENERAL.to_string());
+            let names = note_types::list_to_save(&shared_types(&fields), &folders.types);
+            let mut definitions = fields.definitions_for(&names);
+            let definition = definitions
+                .iter_mut()
+                .find(|d| same_type_name(&d.name, name))
+                .ok_or_else(|| {
+                    Failure::Refused(note_types::NoteTypeError::NoSuchType.to_string())
+                })?;
             if let Some(id) = prompt_id
                 && find_prompt(root, id).is_none()
             {
                 return Err(Failure::Refused(NO_SUCH_PROMPT.into()));
             }
-            let mut map = fields.type_prompt_map();
-            note_types::set_prompt_choice(&mut map, &key, prompt_id);
-            let mut patch = vec![SharedValue::NoteTypePrompts(map)];
-            patch.extend(list.map(SharedValue::NoteTypes));
-            file::save_settings(root, &patch)?;
+            update(definition);
+            file::save_settings(root, &note_types::definition_patch(definitions))?;
             Ok(())
         })?;
         Ok(self.note_types(folders))
@@ -1133,7 +1187,7 @@ impl SharedSettingsManager {
             };
             before_save(&edit).map_err(Failure::Refused)?;
             let patch = edit_patch(
-                &fields,
+                fields_in_file(root)?,
                 renamed.list,
                 &renamed.from,
                 Some(&renamed.to),
@@ -1160,7 +1214,10 @@ impl SharedSettingsManager {
                     .map_err(|e| Failure::Refused(e.to_string()))?;
             let edit = BulkEdit::DeleteType { name: name.clone() };
             before_save(&edit).map_err(Failure::Refused)?;
-            file::save_settings(root, &edit_patch(&fields, list, &name, None, false))?;
+            file::save_settings(
+                root,
+                &edit_patch(fields_in_file(root)?, list, &name, None, false),
+            )?;
             Ok(edit)
         })
     }
@@ -1177,25 +1234,26 @@ impl SharedSettingsManager {
         };
         self.change(|root| {
             let fields = fields_in_file(root)?;
-            let mut patch = Vec::new();
-            // The edit is a merge when the list has the target type. After
-            // a saved edit, the old type has no choice, so the choices do
-            // not change.
-            let merged = to.is_some_and(|to| {
-                !same_type_name(from, to)
-                    && shared_types(&fields).iter().any(|t| same_type_name(t, to))
+            let mut names = shared_types(&fields);
+            let mut seen = std::collections::BTreeSet::new();
+            names.retain(|name| {
+                session_save::naming::check_type_name(name).as_deref() == Ok(name)
+                    && seen.insert(name.to_lowercase())
             });
-            patch.extend(prompts_patch(&fields, from, to, merged));
-            if let Some(list) = note_types::list_after_edit(&shared_types(&fields), from, to) {
-                patch.push(SharedValue::NoteTypes(list));
-            }
-            if let Some(default) =
-                note_types::default_after(default_type(&fields).as_deref(), from, to)
-                && default.as_deref() != default_type(&fields).as_deref()
+            let merged = to.is_some_and(|to| {
+                !same_type_name(from, to) && names.iter().any(|t| same_type_name(t, to))
+            });
+            let list = note_types::list_after_edit(&names, from, to);
+            let default = default_type(&fields);
+            let folder_choice = session_save::naming::check_type_name(from).as_deref() == Ok(from)
+                && note_types::prompt_choice(&fields.type_prompt_map(), Some(from), true).is_some()
+                && !names.iter().any(|name| same_type_name(name, from));
+            if list.is_some()
+                || folder_choice
+                || note_types::default_after(default.as_deref(), from, to)
+                    .is_some_and(|after| after != default)
             {
-                patch.push(SharedValue::DefaultNoteType(default));
-            }
-            if !patch.is_empty() {
+                let patch = edit_patch(fields, list.unwrap_or(names), from, to, merged);
                 file::save_settings(root, &patch)?;
             }
             Ok(())
@@ -2384,6 +2442,8 @@ mod tests {
                 notes: 1,
                 general: true,
                 prompt_choice: None,
+                live_summary: None,
+                live_prompt_id: None,
                 prompt_name: None,
                 summary_prompt_id: TOPIC_SUMMARY_ID.into(),
             }
@@ -2397,6 +2457,8 @@ mod tests {
                 notes: 2,
                 general: false,
                 prompt_choice: None,
+                live_summary: None,
+                live_prompt_id: None,
                 prompt_name: None,
                 summary_prompt_id: TOPIC_SUMMARY_ID.into(),
             }
@@ -3138,6 +3200,264 @@ mod tests {
     fn prompt_file_of(root: &Path, id: &str) -> PathBuf {
         let scan = prompts::scan_prompts(root).unwrap();
         prompts::prompts_folder(root).join(&scan.get(id).unwrap().file_name)
+    }
+
+    #[test]
+    fn legacy_choices_migrate_on_type_save_and_survive_older_writers() {
+        let (folder, computer, _manager) = with_types(&[]);
+        let path = file::settings_path(folder.path());
+        let original = json!({
+            "schema_version": 88, "note_types": ["Work"],
+            "note_type_prompts": {"General": PLAY_BY_PLAY_ID, "calls": PLAY_BY_PLAY_ID},
+            "other": [1]
+        });
+        std::fs::write(&path, original.to_string()).unwrap();
+        let manager = computer.manager(Some(folder.path()));
+        manager.join_at_launch();
+        let folders = StorageFolders {
+            types: vec![
+                type_folder("Calls", 2, false),
+                type_folder("General", 1, false),
+            ],
+            homes: vec![],
+        };
+        let settings = settings_of(&manager);
+        assert!(!settings.live_summary_enabled_for_type(None));
+        assert_eq!(settings.live_summary_refresh_minutes, 2);
+        assert_eq!(settings.live_summary_overlap_minutes, 15);
+        assert_eq!(
+            settings.live_summary_prompt_for_type(Some("Calls")).id,
+            PLAY_BY_PLAY_ID
+        );
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            original.to_string()
+        );
+        let list = manager
+            .set_note_type_live_summary("General", Some(true), &folders)
+            .unwrap();
+        assert_eq!(
+            list.types
+                .iter()
+                .filter(|t| t.name == "General")
+                .map(|t| t.live_summary)
+                .collect::<Vec<_>>(),
+            [Some(true), None]
+        );
+        let saved = file_of(folder.path());
+        assert_eq!(saved["schema_version"], 88);
+        assert_eq!(saved["other"], json!([1]));
+        assert_eq!(saved["note_types"], json!(["Calls", "Work"]));
+        assert_eq!(
+            saved["note_type_definitions"],
+            json!([
+                {"name":"General","prompt_id":PLAY_BY_PLAY_ID,"live_summary":true},
+                {"name":"Calls","prompt_id":PLAY_BY_PLAY_ID}, {"name":"Work"}
+            ])
+        );
+        manager
+            .set_note_type_live_summary("General", Some(true), &folders)
+            .unwrap();
+        assert_eq!(saved, file_of(folder.path()));
+
+        let mut older = saved;
+        older["note_type_definitions"][2]["future"] = json!({"color":"blue"});
+        older["note_type_definitions"][2]["live_summary"] = json!(false);
+        older["note_type_definitions"][1]["live_summary"] = json!(true);
+        older.insert("show_recording_widget".into(), json!(false));
+        older["note_types"] = json!(["Reports", "WORK"]);
+        older["note_type_prompts"] = json!({"work": PLAY_BY_PLAY_ID});
+        std::fs::write(&path, serde_json::to_vec(&older).unwrap()).unwrap();
+        manager.reread();
+        let settings = settings_of(&manager);
+        assert!(!settings.show_recording_widget);
+        assert_eq!(settings.summary_prompt_for_type(None).id, TOPIC_SUMMARY_ID);
+        assert_eq!(
+            settings.live_summary_prompt_for_type(Some("Work")).id,
+            PLAY_BY_PLAY_ID
+        );
+        manager.save(&[SharedValue::LiveSummary(true)]).unwrap();
+        assert_eq!(
+            file_of(folder.path())["note_type_definitions"],
+            older["note_type_definitions"]
+        );
+        manager
+            .set_default_note_type(Some("work"), &StorageFolders::default())
+            .unwrap();
+        let saved = file_of(folder.path());
+        assert_eq!(
+            saved["note_type_definitions"],
+            json!([
+                {"name":"General","live_summary":true}, {"name":"Reports"},
+                {"name":"WORK","prompt_id":PLAY_BY_PLAY_ID,"live_summary":false,"future":{"color":"blue"}}
+            ])
+        );
+        assert_eq!(saved["note_type_prompts"], json!({"WORK":PLAY_BY_PLAY_ID}));
+        assert!(!settings_of(&manager).live_summary_enabled_for_type(Some("work")));
+    }
+
+    #[test]
+    fn type_edits_move_live_choices_once_and_name_reuse_inherits() {
+        let (folder, computer, manager) = with_types(&["Work", "Calls"]);
+        let folders = StorageFolders::default();
+        manager
+            .set_note_type_live_summary("Work", Some(true), &folders)
+            .unwrap();
+        manager
+            .set_note_type_live_prompt("Work", Some(PLAY_BY_PLAY_ID), &folders)
+            .unwrap();
+        manager
+            .set_default_note_type(Some("Work"), &folders)
+            .unwrap();
+        manager
+            .rename_note_type("work", "WORK", &folders, &|_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            file_of(folder.path())["note_type_definitions"][2]["name"],
+            "WORK"
+        );
+        let edit = BulkEdit::RenameType {
+            from: "WORK".into(),
+            to: "Planning".into(),
+        };
+        // The edit was recorded, but the file became unreadable before
+        // the atomic save. Sync then restores the last complete file.
+        let path = file::settings_path(folder.path());
+        let before = std::fs::read(&path).unwrap();
+        let result = manager.rename_note_type("WORK", "Planning", &folders, &|recorded| {
+            assert_eq!(*recorded, edit);
+            std::fs::write(&path, b"{").unwrap();
+            Ok(())
+        });
+        assert!(result.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{");
+        std::fs::write(&path, before).unwrap();
+        let restarted = computer.manager(Some(folder.path()));
+        restarted.join_at_launch();
+        restarted.finish_type_edit(&edit).unwrap();
+        let saved = file_of(folder.path());
+        assert_eq!(saved["default_note_type"], "Planning");
+        assert_eq!(
+            saved["note_type_definitions"][2],
+            json!({"name":"Planning","live_summary":true,"live_prompt_id":PLAY_BY_PLAY_ID})
+        );
+        restarted.finish_type_edit(&edit).unwrap();
+        assert_eq!(saved, file_of(folder.path()));
+        restarted
+            .set_note_type_live_summary("Calls", Some(false), &folders)
+            .unwrap();
+        restarted
+            .rename_note_type("Planning", "Calls", &folders, &|_| Ok(()))
+            .unwrap();
+        assert_eq!(
+            file_of(folder.path())["note_type_definitions"][1],
+            json!({"name":"Calls","live_summary":false})
+        );
+        restarted
+            .delete_note_type("Calls", &folders, &|_| Ok(()))
+            .unwrap();
+        restarted.add_note_type("Calls", &folders).unwrap();
+        assert_eq!(
+            file_of(folder.path())["note_type_definitions"][1],
+            json!({"name":"Calls"})
+        );
+    }
+
+    #[test]
+    fn a_live_only_choice_uses_the_cache_and_observes_the_sync_wait() {
+        let (folder, computer, manager) = with_types(&["Work"]);
+        let folders = StorageFolders::default();
+        let id = custom_prompt(&manager, "Brief", "Brief text.");
+        manager
+            .set_note_type_prompt("Work", Some(PLAY_BY_PLAY_ID), &folders)
+            .unwrap();
+        manager
+            .set_note_type_live_prompt("Work", Some(&id), &folders)
+            .unwrap();
+        assert_eq!(
+            settings_of(&manager)
+                .summary_prompt_for_type(Some("Work"))
+                .id,
+            PLAY_BY_PLAY_ID
+        );
+        let path = file::settings_path(folder.path());
+        let before = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"{").unwrap();
+        let restarted = computer.manager(Some(folder.path()));
+        restarted.join_at_launch();
+        assert_eq!(
+            settings_of(&restarted)
+                .live_summary_prompt_for_type(Some("work"))
+                .id,
+            id
+        );
+        assert!(
+            restarted
+                .set_note_type_live_prompt("Work", None, &folders)
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"{");
+        std::fs::write(&path, before).unwrap();
+        std::fs::remove_file(prompt_file_of(folder.path(), &id)).unwrap();
+        manager.reread();
+        manager
+            .save(&[SharedValue::LiveSummaryRefreshMinutes(4)])
+            .unwrap();
+        assert_eq!(
+            file_of(folder.path())["note_type_definitions"][1]["live_prompt_id"],
+            id
+        );
+        let ready = manager_with_wait(&computer, folder.path(), Duration::ZERO);
+        ready.join_at_launch();
+        ready.reread();
+        ready
+            .save(&[SharedValue::LiveSummaryOverlapMinutes(0)])
+            .unwrap();
+        assert_eq!(
+            file_of(folder.path())["note_type_definitions"][1],
+            json!({"name":"Work","prompt_id":PLAY_BY_PLAY_ID})
+        );
+        let replacement = custom_prompt(&ready, "Other", "Other text.");
+        ready
+            .set_note_type_live_prompt("Work", Some(&replacement), &folders)
+            .unwrap();
+        ready.delete_prompt(&replacement).unwrap();
+        assert_eq!(
+            settings_of(&ready)
+                .live_summary_prompt_for_type(Some("Work"))
+                .id,
+            PLAY_BY_PLAY_ID
+        );
+        assert_eq!(
+            entry(&ready.note_types(&folders), "Work").live_prompt_id,
+            None
+        );
+        ready.set_note_type_prompt("Work", None, &folders).unwrap();
+        assert_eq!(
+            settings_of(&ready)
+                .live_summary_prompt_for_type(Some("Work"))
+                .id,
+            TOPIC_SUMMARY_ID
+        );
+    }
+
+    #[test]
+    fn unfamiliar_definitions_survive_a_save_and_refuse_a_type_edit() {
+        let (folder, _computer, manager) = with_types(&[]);
+        let path = file::settings_path(folder.path());
+        let unfamiliar = json!([{"name":"General","live_summary":"future"}]);
+        std::fs::write(
+            &path,
+            json!({"note_type_definitions":unfamiliar}).to_string(),
+        )
+        .unwrap();
+        manager.save(&[SharedValue::LiveSummary(true)]).unwrap();
+        assert!(
+            manager
+                .add_note_type("Work", &StorageFolders::default())
+                .is_err()
+        );
+        assert_eq!(file_of(folder.path())["note_type_definitions"], unfamiliar);
     }
 
     #[test]

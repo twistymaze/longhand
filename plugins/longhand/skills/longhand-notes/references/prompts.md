@@ -39,7 +39,7 @@ To make a prompt from an existing prompt, copy its text into a new file, and alw
 4. Make the change that the user asked for in the text or in the title instructions.
 5. Compare.
 
-To use the copy, put its id in `active_summary_prompt` or in `note_type_prompts` (see below).
+To use the copy, choose its id as the default, final or live prompt (see below).
 
 ## Change the text
 
@@ -51,11 +51,12 @@ Change `name` in the file. Do not change `id`. Longhand renames the file to matc
 
 ## Delete a prompt
 
-Delete the file. Each setting that names the prompt then uses the default prompt. Longhand removes those references later. Tell the user which note types used the prompt (`note_type_prompts` in `settings.json`), and whether it was the default prompt (`active_summary_prompt`).
+Tell the user which types use the prompt for final or live summaries and whether it is the default. Delete the file. After sync, Longhand clears references on a later save. Final choices return to Default and live choices return to Same as final.
 
 ## Choose the prompts that summaries use
 
 - `active_summary_prompt` in `settings.json` is the id of the default prompt. It writes the summary of each note type whose choice is "Default".
+- Set `prompt_id` for the final summary and `live_prompt_id` for Live Summary in the type object. Follow “Save type settings” in `types.md`.
 - `note_type_prompts` in `settings.json` gives the prompt of a note type: the type name ("General" for General) and the prompt id. A type with no entry uses the default prompt.
 
 See `settings.md`. Use only the id of an existing prompt or of a built-in prompt.

@@ -297,7 +297,7 @@ pub(crate) fn load_after_join(root: &Path, cache: Option<&Cache>) -> Loaded {
         Err(cause) => return from_cache(cache, Availability::NotAvailable(cause)),
     };
     let active = active_prompt(&file.fields.active_summary_prompt, Some(&scan), cache);
-    let type_prompts = type_prompts(&file.fields.note_type_prompts, Some(&scan), cache);
+    let type_prompts = type_prompts(&file.fields, Some(&scan), cache);
     let prompts: Vec<Prompt> = scan.prompts.iter().map(Prompt::from).collect();
     let too_large_prompts: BTreeSet<String> = scan
         .prompts
@@ -327,7 +327,7 @@ pub(crate) fn load_after_join(root: &Path, cache: Option<&Cache>) -> Loaded {
         _ => custom_prompt(&active),
     };
     let mut type_copies: Vec<Prompt> = type_prompts.values().filter_map(custom_prompt).collect();
-    for id in file.fields.type_prompt_map().values() {
+    for id in file.fields.type_prompt_ids() {
         if !type_copies.iter().any(|p| p.id == *id)
             && let Some(copy) = kept(id)
         {
@@ -391,7 +391,7 @@ fn missing_prompts(
         .active_summary_prompt
         .known()
         .into_iter()
-        .chain(fields.type_prompt_map().values())
+        .chain(fields.type_prompt_ids())
         .filter(|id| summarize::prompts::built_in(id).is_none())
         .filter(|id| scan.is_missing(id) && cached_prompt(cache, id).is_some())
         .cloned()
@@ -443,7 +443,7 @@ fn from_cache(cache: Option<&Cache>, availability: Availability) -> Loaded {
     let fields = SharedFields::from_raw(&raw);
     let prompts = cache.map(|c| c.prompts.clone()).unwrap_or_default();
     let active = active_prompt(&fields.active_summary_prompt, None, cache);
-    let type_prompts = type_prompts(&fields.note_type_prompts, None, cache);
+    let type_prompts = type_prompts(&fields, None, cache);
     Loaded {
         view: SharedView {
             availability,
@@ -545,14 +545,12 @@ fn resolve(id: &str, scan: Option<&PromptScan>, cache: Option<&Cache>) -> Active
 /// prompt exists (R7, KTD2). A missing prompt is not in the map, so its
 /// types use the default prompt.
 fn type_prompts(
-    field: &Field<BTreeMap<String, String>>,
+    fields: &SharedFields,
     scan: Option<&PromptScan>,
     cache: Option<&Cache>,
 ) -> BTreeMap<String, ActivePrompt> {
-    let Some(map) = field.known() else {
-        return BTreeMap::new();
-    };
-    map.values()
+    fields
+        .type_prompt_ids()
         .filter_map(|id| {
             let prompt = resolve(id, scan, cache);
             prompt.prompt().is_some().then(|| (id.clone(), prompt))

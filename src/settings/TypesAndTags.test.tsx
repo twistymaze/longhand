@@ -25,6 +25,8 @@ const entry = (name: string, notes: number, valid = true, general = false): Note
   shared: !general,
   notes,
   general,
+  live_summary: null,
+  live_prompt_id: null,
   prompt_choice: null,
   prompt_name: null,
   summary_prompt_id: "topic-summary",

@@ -435,6 +435,48 @@ pub async fn set_new_note_records(app: AppHandle, enabled: bool) -> Result<Setti
     .await
 }
 
+#[tauri::command]
+pub async fn set_live_summary(app: AppHandle, enabled: bool) -> Result<Settings, String> {
+    blocking(move || {
+        settings::update_settings(&app, |s| {
+            s.live_summary = enabled;
+            Ok(())
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_live_summary_refresh_minutes(
+    app: AppHandle,
+    minutes: u32,
+) -> Result<Settings, String> {
+    if minutes == 0 {
+        return Err("Refresh every must be at least one minute.".into());
+    }
+    blocking(move || {
+        settings::update_settings(&app, |s| {
+            s.live_summary_refresh_minutes = minutes;
+            Ok(())
+        })
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_live_summary_overlap_minutes(
+    app: AppHandle,
+    minutes: u32,
+) -> Result<Settings, String> {
+    blocking(move || {
+        settings::update_settings(&app, |s| {
+            s.live_summary_overlap_minutes = minutes;
+            Ok(())
+        })
+    })
+    .await
+}
+
 /// Choose whether a recording that stops and cannot restart plays the
 /// alert sound (R9). The next alert reads the new value.
 #[tauri::command]
@@ -1082,6 +1124,40 @@ pub async fn set_note_type_prompt(
     blocking(move || {
         let folders = storage_folders(&app)?;
         let list = shared.set_note_type_prompt(&name, prompt_id.as_deref(), &folders)?;
+        settings::emit_settings_changed(&app);
+        Ok(list)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_note_type_live_summary(
+    app: AppHandle,
+    shared: State<'_, Arc<SharedSettingsManager>>,
+    name: String,
+    enabled: Option<bool>,
+) -> Result<NoteTypeList, String> {
+    let shared = Arc::clone(&shared);
+    blocking(move || {
+        let folders = storage_folders(&app)?;
+        let list = shared.set_note_type_live_summary(&name, enabled, &folders)?;
+        settings::emit_settings_changed(&app);
+        Ok(list)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_note_type_live_prompt(
+    app: AppHandle,
+    shared: State<'_, Arc<SharedSettingsManager>>,
+    name: String,
+    prompt_id: Option<String>,
+) -> Result<NoteTypeList, String> {
+    let shared = Arc::clone(&shared);
+    blocking(move || {
+        let folders = storage_folders(&app)?;
+        let list = shared.set_note_type_live_prompt(&name, prompt_id.as_deref(), &folders)?;
         settings::emit_settings_changed(&app);
         Ok(list)
     })

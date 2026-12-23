@@ -464,9 +464,13 @@ def check_setting(report, key, value, settings, after_state):
     """Problems of one changed key of settings.json."""
     where = "settings.json: %s" % key
     ids = valid_prompt_ids(after_state["prompts"])
-    if key in ("live_transcript", "check_updates_automatically", "show_recording_widget", "new_note_records"):
+    if key in ("live_summary", "live_transcript", "check_updates_automatically", "show_recording_widget", "new_note_records"):
         if not isinstance(value, bool):
             report.problems.append("%s must be true or false." % where)
+    elif key in ("live_summary_refresh_minutes", "live_summary_overlap_minutes"):
+        minimum = 1 if key == "live_summary_refresh_minutes" else 0
+        if not is_int(value) or not minimum <= value <= 4294967295:
+            report.problems.append("%s must be whole minutes from %d to 4294967295." % (where, minimum))
     elif key == "active_summary_prompt":
         if not isinstance(value, str) or value not in ids:
             report.problems.append("%s must be the id of a prompt: %r is not." % (where, value))
@@ -547,6 +551,38 @@ def check_setting(report, key, value, settings, after_state):
                 report.warnings.append("%s: %r is not a note type, so Longhand does not use it." % (where, name))
 
 
+def check_definitions(report, settings, ids):
+    where = "settings.json: note_type_definitions"
+    definitions = settings["note_type_definitions"]
+    if not isinstance(definitions, list):
+        report.problems.append("%s must be a list." % where)
+        return
+    names, prompts = [], {}
+    for entry in definitions:
+        if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
+            report.problems.append("%s: each type needs a name." % where)
+            return
+        name = entry["name"]
+        if name != lh.GENERAL and (lh.check_type_name(name) or name.strip() != name):
+            report.problems.append("%s: invalid type name %r." % (where, name))
+        if any(lh.same_type_name(name, other) for other in names):
+            report.problems.append("%s: duplicate name %r." % (where, name))
+        names.append(name)
+        if "live_summary" in entry and not isinstance(entry["live_summary"], bool):
+            report.problems.append("%s: %r needs true or false for live_summary." % (where, name))
+        for key in ("prompt_id", "live_prompt_id"):
+            if key in entry and (not isinstance(entry[key], str) or entry[key] not in ids):
+                report.problems.append("%s: %r needs a known prompt id for %s." % (where, name, key))
+        if "prompt_id" in entry:
+            prompts[name] = entry["prompt_id"]
+    if lh.GENERAL not in names:
+        report.problems.append("%s must include General." % where)
+    if settings.get("note_types") != [name for name in names if name != lh.GENERAL]:
+        report.problems.append("%s: update note_types to match." % where)
+    if settings.get("note_type_prompts") != prompts:
+        report.problems.append("%s: update note_type_prompts to match." % where)
+
+
 def valid_speaker_count(value):
     if value is None:
         return True
@@ -597,6 +633,8 @@ def compare_settings(report, before_state, after_state):
         report.changes[-1] += " (%s)" % ", ".join(changed)
     for key in changed:
         check_setting(report, key, new[key], new, after_state)
+    if "note_type_definitions" in new and set(changed) & {"note_types", "note_type_prompts", "note_type_definitions"}:
+        check_definitions(report, new, valid_prompt_ids(after_state["prompts"]))
 
 
 def compare_prompts(report, before_state, after_state):
@@ -661,6 +699,12 @@ def compare_prompts(report, before_state, after_state):
             isinstance(settings.get("note_type_prompts"), dict)
             and old["id"] in settings["note_type_prompts"].values()
         )
+        definitions = settings.get("note_type_definitions")
+        live = isinstance(definitions, list) and any(
+            isinstance(entry, dict) and entry.get("live_prompt_id") == old["id"] for entry in definitions
+        )
+        if live:
+            report.changes.append("  Live Summary uses Same as final when Longhand clears the reference.")
         if names_it:
             report.changes.append(
                 "  The settings that name it use the default prompt now. Longhand removes the references later."

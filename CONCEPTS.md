@@ -227,8 +227,13 @@ The AI provider setting that tells a reasoning model how much to reason before i
 
 ## Shared settings
 
+### Live Summary
+A provisional summary during recording. Longhand keeps it in memory. The Recording default is off. Refresh every defaults to 2 minutes. Transcript overlap defaults to 15 minutes of speech already summarized, in addition to all new speech. Each type can inherit the switch or set it on or off. Its live prompt follows the effective final prompt (“Same as final”) unless the type selects another prompt. The switch on the recording lasts for that recording. The completed summary uses the final prompt and the full transcript independently.
+
 ### Shared settings
 The settings that every computer with the same storage folder uses: the summary prompts, the active summary prompt (the default prompt), the note types with their prompt choices, the default note type, the Background, the chosen configuration, the audio removal setting, the transcript removal setting, the setting for automatic update checks, Show recording widget and whether New Note records. Every setting that does not belong to one computer is shared. They are in the hidden `.longhand` folder of the storage folder, so the sync service delivers them to each computer. Other settings stay on each computer, for example the microphone, the shortcuts and the storage folder itself. A computer changes only the fields that the user changed and keeps the fields it does not know. When the shared settings are not available, Settings shows them as read-only, and the computer uses its last known values.
+
+The library shares `live_summary`, `live_summary_refresh_minutes` and `live_summary_overlap_minutes`. Each object in `note_type_definitions` has a name and optional `prompt_id`, `live_summary` and `live_prompt_id`. An omitted choice inherits. General has one object. A type save also writes `note_types` without General and `note_type_prompts` with the explicit final choices for older builds. An older build's names and final choices take precedence. Matching names keep their other properties. A rename on an older build can lose the live choices. A read never writes the migration.
 
 ### Chosen configuration
 The recognition choices that the user made in Settings and that every computer shares: the transcription model, live transcript, speaker source, speaker processing mode, language and default speaker count. It is what the user wants, not always what a computer can use now. Live transcript, speaker processing mode and language are preferences: each one applies only when the model and the speaker source support it, and otherwise a note uses After Stop or automatic language. A change of the model does not change them. Compare Configuration in use.

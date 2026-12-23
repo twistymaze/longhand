@@ -2540,6 +2540,8 @@ describe("SessionPage regenerate offer", () => {
     shared: !general,
     notes: 1,
     general,
+    live_summary: null,
+    live_prompt_id: null,
     prompt_choice: id === "topic-summary" ? null : id,
     prompt_name: null,
     summary_prompt_id: id,

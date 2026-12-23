@@ -392,6 +392,8 @@ mod tests {
             notes: 0,
             general: false,
             prompt_choice: None,
+            live_summary: None,
+            live_prompt_id: None,
             prompt_name: None,
             summary_prompt_id: summarize::prompts::TOPIC_SUMMARY_ID.into(),
         }
