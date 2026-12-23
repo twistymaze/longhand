@@ -1,4 +1,4 @@
-// The Background section of the Summaries pane (R2–R6). It edits the shared
+// The Background pane (R2–R6). It edits the shared
 // Background text with the Markdown editor of My Notes (KTD7). The text saves
 // as the user types: one second after the last change, and at once on blur
 // or a pane change. Only a user edit saves the text (KTD2). The editor gets a

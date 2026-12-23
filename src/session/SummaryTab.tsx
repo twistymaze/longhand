@@ -2,7 +2,7 @@
 // failed summary left, with Regenerate (R19, AE17). The body is rendered
 // from parsed blocks, never as HTML.
 
-import type { ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import type { SummaryView_Serialize as SummaryView } from "../bindings";
 import { openLink } from "../lib/links";
 import { type Inline, type ListBlock, parseMarkdown } from "./markdown";
@@ -45,11 +45,24 @@ function Runs({ content }: { content: Inline[] }) {
   );
 }
 
+// Keep unchanged passages mounted when an update inserts text above them.
+// The same heading or item can occur more than once.
+function passageKeys() {
+  const seen = new Map<string, number>();
+  return (content: Inline[]) => {
+    const text = content.map((run) => run.text).join("");
+    const occurrence = seen.get(text) ?? 0;
+    seen.set(text, occurrence + 1);
+    return `${occurrence}:${text}`;
+  };
+}
+
 /// A list and its child lists. A child list has the same styles, indented
 /// below its item.
 function List({ list, nested = false }: { list: ListBlock; nested?: boolean }) {
-  const items = list.items.map((item, j) => (
-    <li key={j}>
+  const key = passageKeys();
+  const items = list.items.map((item) => (
+    <li key={key(item.content)}>
       <Runs content={item.content} />
       {item.children.map((child, k) => (
         <List key={k} list={child} nested />
@@ -64,29 +77,30 @@ function List({ list, nested = false }: { list: ListBlock; nested?: boolean }) {
   );
 }
 
-function Body({ markdown }: { markdown: string }) {
+export const SummaryBody = memo(function SummaryBody({ markdown }: { markdown: string }) {
   const blocks = parseMarkdown(markdown);
+  const key = passageKeys();
   return (
     <div className="grid gap-3 leading-relaxed">
-      {blocks.map((block, i) => {
+      {blocks.map((block) => {
         if (block.kind === "heading") {
           const size = block.level === 1 ? "text-[1.2rem] tracking-[-0.01em]" : "text-[1.05rem]";
           return (
-            <h3 key={i} className={`${size} mt-1 leading-snug font-semibold`}>
+            <h3 key={key(block.content)} className={`${size} mt-1 leading-snug font-semibold`}>
               <Runs content={block.content} />
             </h3>
           );
         }
-        if (block.kind === "list") return <List key={i} list={block} />;
+        if (block.kind === "list") return <List key={key([])} list={block} />;
         return (
-          <p key={i}>
+          <p key={key(block.content)}>
             <Runs content={block.content} />
           </p>
         );
       })}
     </div>
   );
-}
+});
 
 export function SummaryTab({
   summary,
@@ -100,14 +114,14 @@ export function SummaryTab({
   if (!summary || summary.stub) {
     return (
       <div className="rounded-[10px] bg-group px-4 py-3 shadow-[0_0_0_0.5px_var(--separator)]">
-        {summary ? <Body markdown={summary.body} /> : <p>This note has no summary.</p>}
+        {summary ? <SummaryBody markdown={summary.body} /> : <p>This note has no summary.</p>}
         <div className="mt-3">{regenerate}</div>
       </div>
     );
   }
   return (
     <div>
-      <Body markdown={summary.body} />
+      <SummaryBody markdown={summary.body} />
       <footer className="mt-8 flex items-center gap-3 border-t border-separator pt-3 text-[0.85rem] text-label-secondary">
         <span className="min-w-0 flex-1">
           {summary.prompt ? `${summary.prompt} · ` : ""}Summarized by {summary.model} on {summary.host}

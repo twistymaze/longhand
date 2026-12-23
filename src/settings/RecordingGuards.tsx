@@ -33,7 +33,7 @@ const rangeError = (range: Range) => `Enter a number of ${range.unit}s from ${ra
 /// range error for a value outside the range. An unattended commit (a
 /// window close or an unmount) with a bad value saves nothing and shows
 /// nothing.
-function TimeRow({
+export function TimeRow({
   label,
   fieldLabel,
   detail,
@@ -102,7 +102,7 @@ function TimeRow({
 /// The save of one setting, with its busy state and its error text. `save`
 /// calls `call`. On success, it clears the error, calls `onSaved` and then
 /// `onSettings`. On an error, it shows the error only for a user commit.
-function useSave(onSettings: (s: Settings) => void) {
+export function useSave(onSettings: (s: Settings) => void) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 

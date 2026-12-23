@@ -104,7 +104,7 @@ function SpeakerProgress({ meter }: { meter: SpeakerMeter }) {
 
 /// Where the summary goes (R22): a cloud provider by its name, a local
 /// provider by its name and host, and Custom by its host.
-function destination(endpoint: EndpointView): string {
+export function destination(endpoint: EndpointView): string {
   switch (providerKind(endpoint.provider)) {
     case "cloud":
       return providerName(endpoint.provider);

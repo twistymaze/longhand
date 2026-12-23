@@ -19,7 +19,7 @@ import { Menu, type MenuEntry } from "../session/SessionMenu";
 import { CheckIcon, ChevronIcon } from "./icons";
 import { isMac, isWindows, MicrophoneAccessRow, SystemAudioAccessRow } from "./Permissions";
 import { ShortcutField } from "./ShortcutField";
-import { RecordingGuards } from "./RecordingGuards";
+import { RecordingGuards, TimeRow, useSave } from "./RecordingGuards";
 import { readOnlyReason } from "./shared";
 import { SettingSwitch } from "./Status";
 import { Button, ErrorText, Group, Pane, Row, Status as StatusText } from "./ui";
@@ -345,6 +345,45 @@ function sharedDetail(settings: Settings, normal: string): string {
   return readOnly ? `${readOnly} This setting can’t be changed now.` : normal;
 }
 
+function LiveSummary({ settings, onSettings }: Pick<PaneProps, "settings" | "onSettings">) {
+  const { busy, save, error } = useSave(onSettings);
+  const disabled = busy || readOnlyReason(settings) !== null;
+  const overlap = settings.live_summary_overlap_minutes;
+  return (
+    <Group footer="Each update sends transcript text, My Notes, Background and the current draft to your AI provider. After Stop, Longhand writes a new summary from the completed transcript.">
+      <SettingSwitch
+        label="Live Summary"
+        detail={sharedDetail(settings, "Show a draft below My Notes during recording. You can change this for each type in Types and Tags.")}
+        checked={settings.live_summary}
+        set={commands.setLiveSummary}
+        onSettings={onSettings}
+        disabled={disabled}
+      />
+      <TimeRow
+        label="Refresh every"
+        fieldLabel="Refresh every, in minutes"
+        time={settings.live_summary_refresh_minutes}
+        range={{ min: 1, max: 60, unit: "minute" }}
+        disabled={disabled}
+        save={(minutes, how) => save(() => commands.setLiveSummaryRefreshMinutes(minutes), how)}
+      />
+      <details>
+        <summary className="cursor-pointer px-4 py-3">Advanced</summary>
+        <TimeRow
+          label="Transcript overlap"
+          fieldLabel="Transcript overlap, in minutes"
+          detail={overlap === 0 ? "Each update includes only new speech and the previous draft as transcript context." : `Each update includes all new speech plus the last ${overlap} ${overlap === 1 ? "minute" : "minutes"} of speech already summarized.`}
+          time={overlap}
+          range={{ min: 0, max: 120, unit: "minute" }}
+          disabled={disabled}
+          save={(minutes, how) => save(() => commands.setLiveSummaryOverlapMinutes(minutes), how)}
+        />
+      </details>
+      {error && <ErrorText>{error}</ErrorText>}
+    </Group>
+  );
+}
+
 function NewNote({ settings, onSettings, readiness, onRefresh }: PaneProps) {
   return (
     <Group footer="When off, New Note opens a note without recording. The recording shortcut then records into the open note, or opens a new note if that note can’t record.">
@@ -506,6 +545,7 @@ export function RecordingPane(props: PaneProps) {
     <Pane title="Recording">
       <NewNote {...props} />
       <WidgetGroup {...props} />
+      <LiveSummary {...props} />
       <RecordingGuards settings={props.settings} onSettings={props.onSettings} />
       <MicrophoneGroup {...props} />
       <AppsGroup {...props} />
