@@ -2,17 +2,23 @@
 mod http;
 
 use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use futures_util::FutureExt;
 use http::{Reply, chat_reply, completion};
-use pipeline::summarize::{LiveSummaryError, LiveSummaryInput, SummaryEndpoint, live_summary};
+use pipeline::summarize::{
+    LiveSummaryError, LiveSummaryInput, SummaryEndpoint, live_summary, live_summary_guarded,
+};
 use serde_json::json;
 use summarize::{Provider, Thinking, Turn, prompts, tokens};
 
 async fn server(reply: Reply) -> (http::Mock, SummaryEndpoint) {
-    let mock = http::serve(HashMap::from([("/v1/chat/completions", reply)])).await;
+    server_at("/v1/chat/completions", reply).await
+}
+
+async fn server_at(path: &'static str, reply: Reply) -> (http::Mock, SummaryEndpoint) {
+    let mock = http::serve(HashMap::from([(path, reply)])).await;
     let endpoint = SummaryEndpoint {
         provider: Provider::Custom,
         base_url: mock.base.clone(),
@@ -130,8 +136,10 @@ async fn a_stalled_request_expires_after_one_minute() {
         () = mock.requests(1) => {}
     }
     tokio::time::pause();
-    tokio::time::advance(Duration::from_secs(60)).await;
-    assert_eq!(request.now_or_never(), Some(Err(LiveSummaryError::Timeout)));
+    let result = tokio::time::timeout(Duration::from_secs(61), request)
+        .await
+        .expect("the live deadline must expire within one minute");
+    assert_eq!(result, Err(LiveSummaryError::Timeout));
 }
 
 #[tokio::test]
@@ -166,4 +174,75 @@ async fn rebuild_fits_exactly_or_sends_nothing() {
         Err(LiveSummaryError::ContextExceeded)
     );
     assert_eq!(mock.seen.lock().unwrap().len(), 2);
+}
+
+async fn revoke_during_reply(path: &'static str, reply: Reply, context_limit: Option<u32>) {
+    let gate = http::Gate::default();
+    let (mock, mut endpoint) = server_at(path, Reply::Gated(gate.clone(), Box::new(reply))).await;
+    endpoint.context_limit = context_limit;
+    let allowed = Arc::new(AtomicBool::new(true));
+    let current = allowed.clone();
+    let input = LiveSummaryInput {
+        previous: None,
+        earlier: &[],
+        new_speech: &[turn(0, "Hello.")],
+        prompt: &prompts::topic_summary(),
+        notes: "",
+    };
+    let request = live_summary_guarded(
+        &endpoint,
+        input,
+        Arc::new(move || current.load(Ordering::SeqCst)),
+    );
+    tokio::pin!(request);
+    tokio::select! {
+        result = &mut request => panic!("request ended before the server read it: {result:?}"),
+        () = mock.requests(1) => {}
+    }
+    allowed.store(false, Ordering::SeqCst);
+    gate.open();
+    let result = request.await;
+    let seen = mock.seen.lock().unwrap();
+    assert_eq!(seen.len(), 1);
+    assert_eq!(seen[0].path, path);
+    assert_eq!(result, Err(LiveSummaryError::Provider));
+}
+
+#[tokio::test]
+async fn revocation_during_a_probe_blocks_the_completion() {
+    let info = json!({"data":[{"model_name":"m","model_info":{"max_input_tokens":32000}}]});
+    revoke_during_reply("/v1/model/info", Reply::Json(200, info.to_string()), None).await;
+}
+
+#[tokio::test]
+async fn revocation_during_a_refusal_blocks_the_retry() {
+    let refusal = json!({"error":{"message":"Use max_completion_tokens instead of max_tokens."}});
+    revoke_during_reply(
+        "/v1/chat/completions",
+        Reply::Json(400, refusal.to_string()),
+        Some(32000),
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn revocation_during_context_discovery_stops_all_remaining_sends() {
+    for refused_probe in [0, 1] {
+        let (mock, mut endpoint) = server(Reply::Json(200, completion("Done."))).await;
+        endpoint.context_limit = None;
+        let input = LiveSummaryInput {
+            previous: None,
+            earlier: &[],
+            new_speech: &[turn(0, "Hello.")],
+            prompt: &prompts::topic_summary(),
+            notes: "",
+        };
+        // A 404 on the first route starts a second probe. A transport error
+        // on that route would normally let discovery continue.
+        let attempt = AtomicUsize::new(0);
+        let guard = Arc::new(move || attempt.fetch_add(1, Ordering::SeqCst) != refused_probe);
+        let result = live_summary_guarded(&endpoint, input, guard).await;
+        assert_eq!(mock.seen.lock().unwrap().len(), refused_probe);
+        assert_eq!(result, Err(LiveSummaryError::Provider));
+    }
 }

@@ -1,4 +1,7 @@
 //! The accepted boundary refers to source rows, including equal-time rows.
+use crate::managers::live::{LiveRecognitionPhase, LiveTranscript};
+use session_core::note_folder::{READ_TIMEOUT, Read, read_timed_with};
+use std::path::PathBuf;
 use summarize::chunk::Turn;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -26,7 +29,9 @@ pub(super) fn extends(now: &[Row], prior: &[Row]) -> bool {
             row == last
                 || (row.key == last.key
                     && matches!(row.key, Key::Part(..))
-                    && row.text.starts_with(&last.text))
+                    && row.text.strip_prefix(&last.text).is_some_and(|tail| {
+                        tail.is_empty() || tail.starts_with(char::is_whitespace)
+                    }))
         })
 }
 
@@ -45,8 +50,9 @@ pub(super) fn split(now: &[Row], prior: &[Row], minutes: u64) -> (Vec<Turn>, Vec
     let mut earlier = Vec::new();
     let mut new = Vec::new();
     if let Some(last) = prior.last() {
-        let cutoff = last.end.saturating_sub(minutes * 60_000);
-        for row in prior.iter().filter(|row| row.end > cutoff) {
+        let boundary = prior.iter().map(|row| row.end).max().unwrap_or(last.end);
+        let cutoff = boundary.saturating_sub(minutes * 60_000);
+        for row in prior.iter().filter(|row| minutes > 0 && row.end >= cutoff) {
             append(&mut earlier, row.start, &row.text);
         }
         let tail = now
@@ -60,9 +66,14 @@ pub(super) fn split(now: &[Row], prior: &[Row], minutes: u64) -> (Vec<Turn>, Vec
     }
     (earlier, new)
 }
-use crate::managers::live::{LiveRecognitionPhase, LiveTranscript};
-use session_core::note_folder::{READ_TIMEOUT, Read, read_timed_with};
-use std::path::PathBuf;
+
+pub(super) fn published(rows: &[Row]) -> &[Row] {
+    let count = rows
+        .iter()
+        .take_while(|row| matches!(row.key, Key::Saved(_)))
+        .count();
+    &rows[..count]
+}
 
 /// Older recordings may have only their published transcript left.
 pub(super) fn saved(home: PathBuf, before: u64) -> Result<Vec<Row>, String> {
@@ -195,6 +206,58 @@ mod tests {
         let (context, new) = split(&closed, &first, 0);
         assert!(context.is_empty());
         assert_eq!(new[0].text, "Monday");
+    }
+
+    #[test]
+    fn resume_prefers_published_turns_and_native_committed_speech_once() {
+        use crate::managers::live::{LiveRecognitionEvent, LiveRecognitionRow};
+        let folder = tempfile::tempdir().unwrap();
+        let home = folder.path().canonicalize().unwrap();
+        let offset = 10_000;
+        let old = saved(home.clone(), offset).unwrap();
+        assert!(old.is_empty());
+        std::fs::write(home.join(pipeline::join::TRANSCRIPT_FILE), "Published.\n").unwrap();
+        let prior = saved(home, offset).unwrap();
+        let patch = |start: u64, text: &str, final_text: bool| LiveRecognitionEvent {
+            note_id: "note".into(),
+            generation: "recording".into(),
+            epoch: 0,
+            revision: 1,
+            phase: LiveRecognitionPhase::Patch,
+            key: start.to_string(),
+            rows: vec![LiveRecognitionRow {
+                start_sample: start * 16,
+                end_sample: (start + 500) * 16,
+                text: Some(text.into()),
+                text_final: final_text,
+                speaker: None,
+                speaker_final: false,
+            }],
+        };
+        let live = LiveTranscript {
+            recognition: vec![
+                patch(0, "Retained.", true),
+                patch(offset, "New.", true),
+                patch(offset + 500, "Tentative.", false),
+            ],
+            parts: vec![LivePartText {
+                segment: 1,
+                part: 0,
+                offset_ms: offset,
+                start_ms: 0,
+                end_ms: 500,
+                text: "Duplicate.".into(),
+                words: vec![],
+            }],
+            current: None,
+            state: None,
+        };
+        let published = snapshot(live.clone(), &prior, offset);
+        let retained = snapshot(live, &old, offset);
+        let texts = |rows: &[Row]| rows.iter().map(|row| row.text.clone()).collect::<Vec<_>>();
+        assert_eq!(texts(&published), ["Published.", "New."]);
+        assert_eq!(texts(&retained), ["Retained.", "New."]);
+        assert_eq!(published.last().unwrap().end, 10_500);
     }
 
     fn part(n: u32, end: u64, text: &str) -> Row {

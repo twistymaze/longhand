@@ -677,3 +677,60 @@ async fn a_failed_title_request_still_counts() {
     assert_eq!((step.requests, step.failed_requests), (1, 1));
     assert!(step.usage_incomplete);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn live_provider_refusal_leaves_every_final_request_unchanged() {
+    use pipeline::summarize::{LiveSummaryInput, live_summary};
+    let mock = serve(|body| {
+        if body.contains("Provisional material") {
+            if json_of(body)["max_tokens"].as_u64().unwrap_or_default() > 4096 {
+                return (
+                    400,
+                    json!({"error":{"message":"max_tokens limit is 4096 for model test-model"}})
+                        .to_string(),
+                );
+            }
+            return ok("Provisional material");
+        }
+        ok(normal(turn_of(body)))
+    })
+    .await;
+    let mut target = endpoint(&mock.base);
+    target.model = "test-model".into();
+    let (baseline, folder) = note();
+    run(
+        &baseline,
+        folder.path(),
+        target.clone(),
+        Arc::new(Unattended),
+    )
+    .await
+    .unwrap();
+    let expected = bodies(&mock);
+    assert_eq!(turns(&mock), [Turn::Timeline, Turn::Writer, Turn::Audit]);
+
+    let input = LiveSummaryInput {
+        previous: Some("Provisional material"),
+        earlier: &[],
+        new_speech: &[summarize::Turn {
+            position_ms: 1_000,
+            speaker: None,
+            text: "Friday".into(),
+        }],
+        prompt: &summarize::prompts::topic_summary(),
+        notes: "Only in the live call",
+    };
+    let reply = live_summary(&target, input).await.unwrap();
+    assert_eq!(reply, "Provisional material");
+    let first_final = bodies(&mock).len();
+    assert_eq!(first_final, expected.len() + 2);
+    let (store, folder) = note();
+    run(&store, folder.path(), target.clone(), Arc::new(Unattended))
+        .await
+        .unwrap();
+    let final_calls = bodies(&mock);
+    assert_eq!(final_calls.len() - first_final, expected.len());
+    for (actual, baseline) in final_calls[first_final..].iter().zip(expected) {
+        assert_eq!(json_of(actual), json_of(&baseline));
+    }
+}

@@ -4064,8 +4064,12 @@ impl CaptureManager {
     /// fails, the user still gets the alert, and a Stop settles the note
     /// (KTD6 of the capture recovery plan).
     fn interrupt(self: Arc<Self>, app: &AppHandle, id: &str, loss: &Loss, last: Option<String>) {
-        super::live_summary::freeze(app, id);
         let steps = record_loss(&mut self.store(), id, loss);
+        if steps.watch_device {
+            super::live_summary::pause(app, id);
+        } else {
+            super::live_summary::freeze(app, id);
+        }
         let reason = match last {
             Some(last) => format!("{}; reopening it failed: {last}", loss.message),
             None => loss.message.clone(),

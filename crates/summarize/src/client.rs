@@ -20,7 +20,7 @@
 
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use reqwest::Url;
@@ -48,7 +48,7 @@ use tokio::time::timeout;
 
 use crate::context::catalog_output_max;
 use crate::provider::{Provider, Route, ThinkingLevel};
-use crate::transport::{Recording, Transport, TransportError};
+use crate::transport::{LiveGuard, Recording, Transport, TransportError};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
@@ -579,6 +579,7 @@ pub(crate) struct Listing {
 }
 
 pub struct Client {
+    guard: Option<Arc<LiveGuard>>,
     live_summary: bool,
     title_tools: Vec<ToolDefinition>,
     cache_writer: bool,
@@ -613,6 +614,29 @@ impl Client {
         completion: Limits,
         probe: Limits,
     ) -> Result<Self, SummarizeError> {
+        Self::build(endpoint, completion, probe, None)
+    }
+
+    /// Check the worker's permission at each HTTP send for this update.
+    pub fn new_live_summary(
+        endpoint: Endpoint,
+        guard: Arc<dyn Fn() -> bool + Send + Sync>,
+    ) -> Result<Self, SummarizeError> {
+        Self::build(
+            endpoint,
+            Limits::completion(),
+            Limits::probe(),
+            Some(Arc::new(LiveGuard::new(guard))),
+        )
+        .map(Self::for_live_summary)
+    }
+
+    fn build(
+        endpoint: Endpoint,
+        completion: Limits,
+        probe: Limits,
+        guard: Option<Arc<LiveGuard>>,
+    ) -> Result<Self, SummarizeError> {
         let address = endpoint
             .address()
             .ok_or_else(|| SummarizeError::BadUrl(endpoint.base_url.clone()))?
@@ -622,12 +646,13 @@ impl Client {
         if !matches!(base.scheme(), "http" | "https") || base.host_str().is_none() {
             return Err(SummarizeError::BadUrl(address));
         }
-        let probe_http = http_client(probe.connect, Some(&base))
+        let probe_http = http_client(probe.connect, Some(&base), guard.is_some())
             .map_err(|e| SummarizeError::Transport(without_url(e)))?;
-        let transport = Transport::for_endpoint(completion, &base).map_err(|e| match e {
-            TransportError::Request(text) => SummarizeError::Transport(text),
-            _ => SummarizeError::Transport("the HTTP client could not be made".into()),
-        })?;
+        let transport =
+            Transport::for_endpoint(completion, &base, guard.clone()).map_err(|e| match e {
+                TransportError::Request(text) => SummarizeError::Transport(text),
+                _ => SummarizeError::Transport("the HTTP client could not be made".into()),
+            })?;
         let key = endpoint.credential.as_deref().unwrap_or_default();
         let engine = Engine::new(endpoint.provider, &address, &endpoint.model, key, transport);
         Ok(Self {
@@ -636,6 +661,7 @@ impl Client {
             base,
             engine,
             probe_http,
+            guard,
             completion,
             probe,
             retry_waits: Vec::new(),
@@ -971,7 +997,7 @@ impl Client {
     /// [`Transport`] with the probe limits (KTD5). Rig sends no request
     /// again. The listing also gives the body of the last success reply.
     pub(crate) async fn rig_models(&self, label: &Label) -> Listing {
-        let transport = match Transport::for_endpoint(self.probe, &self.base) {
+        let transport = match Transport::for_endpoint(self.probe, &self.base, self.guard.clone()) {
             Ok(transport) => Recording::new(transport),
             Err(_) => {
                 return Listing {
@@ -1336,6 +1362,9 @@ impl Client {
         limits: &Limits,
     ) -> Result<(reqwest::StatusCode, Vec<u8>), Failure> {
         let work = async {
+            if self.guard.as_ref().is_some_and(|guard| guard.refused()) {
+                return Err(SummarizeError::Transport("live summary cancelled".into()).into());
+            }
             let mut response = timeout(limits.response, request.send())
                 .await
                 .map_err(|_| SummarizeError::Deadline("response"))?
@@ -1385,10 +1414,17 @@ impl Client {
 pub(crate) fn http_client(
     connect: Duration,
     endpoint: Option<&Url>,
+    guarded: bool,
 ) -> reqwest::Result<reqwest::Client> {
     let builder = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .connect_timeout(connect);
+    // Only the caller can check the guard again before a retry.
+    let builder = if guarded {
+        builder.retry(reqwest::retry::never())
+    } else {
+        builder
+    };
     if endpoint.is_some_and(is_loopback) {
         builder.no_proxy().build()
     } else {

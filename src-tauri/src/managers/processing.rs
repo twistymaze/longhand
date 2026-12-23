@@ -860,6 +860,18 @@ impl ProcessingManager {
             }),
             suspended: Box::new(suspended(capture, live)),
             events: Box::new(move |event| {
+                if let RunnerEvent::StageFailed { note_id, .. }
+                | RunnerEvent::Saved {
+                    note_id,
+                    summary: false,
+                    ..
+                } = &event
+                    && !events
+                        .state::<crate::commands::session::ShownNote>()
+                        .shows(note_id)
+                {
+                    super::live_summary::clear(&events, note_id);
+                }
                 if let RunnerEvent::Saved {
                     note_id,
                     path,
@@ -1023,7 +1035,20 @@ impl ProcessingManager {
             .removal(destination.as_deref())
             .leave_unless_shown(id, chrono::Local::now().fixed_offset(), shown)
             .map_err(|e| e.to_string())?;
-        if !shown(id) {
+        let pending = self
+            .store
+            .lock()
+            .ok()
+            .and_then(|store| store.session(id).ok().flatten())
+            .is_some_and(|record| {
+                matches!(
+                    record.state,
+                    session_core::SessionState::Queued { .. }
+                        | session_core::SessionState::Processing { .. }
+                        | session_core::SessionState::AwaitingDestination { .. }
+                )
+            });
+        if !pending && !shown(id) {
             super::live_summary::clear(&self.app, id);
         }
         if left == Leave::Removed {
@@ -2212,7 +2237,9 @@ impl ProcessingManager {
                     let Some(shared) = self.app.try_state::<Arc<SharedSettingsManager>>() else {
                         continue;
                     };
-                    if let Err(e) = shared.finish_type_edit(&open.edit) {
+                    if let Err(e) = crate::commands::settings::storage_folders(&self.app)
+                        .and_then(|folders| shared.finish_type_edit(&open.edit, &folders))
+                    {
                         log::warn!("the type edit {} continues later: {e}", open.id);
                         continue;
                     }

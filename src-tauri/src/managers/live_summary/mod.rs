@@ -49,6 +49,7 @@ struct Draft {
     accepted: Arc<[source::Row]>,
     notes: String,
     paused: bool,
+    source_changed: bool,
     override_on: Option<bool>,
     cancel: CancellationToken,
     disclosed: bool,
@@ -70,6 +71,7 @@ impl Draft {
             accepted: Arc::default(),
             notes: String::new(),
             paused: false,
+            source_changed: false,
             override_on: None,
             cancel: CancellationToken::new(),
             disclosed: false,
@@ -93,13 +95,22 @@ impl Draft {
     fn due(&self, now: Instant) -> bool {
         self.view.recording && self.view.on && self.disclosed && (self.manual || now >= self.next)
     }
+    fn suspend(&mut self) {
+        self.cancel_work();
+        self.paused = true;
+    }
+
     fn invalidate(&mut self) {
+        self.disclosed = false;
+        self.cancel_work();
+    }
+
+    fn cancel_work(&mut self) {
         self.cancel.cancel();
         self.cancel = CancellationToken::new();
         self.view.generation += 1;
         self.view.updating = false;
         self.view.error = None;
-        self.disclosed = false;
         self.manual = false;
         self.failures = 0;
     }
@@ -178,8 +189,7 @@ pub(super) fn pause(app: &AppHandle, id: &str) {
     if let Some(state) = app.try_state::<Summaries>() {
         state.change(app, id, |d| {
             if d.view.recording {
-                d.invalidate();
-                d.paused = true;
+                d.suspend();
             }
         });
     }
@@ -280,6 +290,15 @@ pub(super) fn start(app: &AppHandle, id: &str, offset: u64) {
     let app = app.clone();
     let id = id.to_owned();
     tauri::async_runtime::spawn(worker::run(app, id, instance));
+}
+
+pub(super) fn source_changed(app: &AppHandle, id: &str) {
+    if let Some(state) = app.try_state::<Summaries>() {
+        let mut drafts = state.drafts.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(draft) = drafts.get_mut(id) {
+            draft.source_changed = true;
+        }
+    }
 }
 
 pub(super) fn gap(app: &AppHandle, id: &str) {

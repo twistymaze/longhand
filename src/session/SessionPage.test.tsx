@@ -2836,6 +2836,7 @@ describe("Live Summary", () => {
     page.rerenderWith(recordingCapture("rec"), sessions);
     await act(async () => fireEvent.click(button));
     expect(update).toHaveBeenCalledWith({ noteId: "rec", instance: 3 });
+    expect(button.textContent).toBe("Updating…");
     expect(button.disabled).toBe(true);
     await act(async () => fireEvent.click(sheet().getByRole("switch")));
     expect(setOn).toHaveBeenCalledWith({ noteId: "rec", instance: 3, on: false });

@@ -49,7 +49,7 @@ use crate::{Control, SharedStore, StageError, checkpoint, lock};
 mod live;
 pub mod turns;
 
-pub use live::{LiveSummaryError, live_summary};
+pub use live::{LiveSummaryError, live_summary, live_summary_guarded};
 pub use summarize::Prompt;
 pub use summarize::prompts::LiveSummaryInput;
 

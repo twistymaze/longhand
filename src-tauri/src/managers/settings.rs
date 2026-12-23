@@ -977,6 +977,8 @@ pub struct Settings {
     pub note_type_prompts: std::collections::BTreeMap<String, String>,
     #[serde(skip)]
     pub live_types: Vec<shared_settings::note_types::Definition>,
+    #[serde(skip)]
+    pub live_types_unresolved: bool,
     /// The final and live prompts of the types, by id: the
     /// folder copy, or the last copy that this computer read (R7, KTD2).
     /// A prompt that this computer never read is not here.
@@ -1179,6 +1181,7 @@ impl Default for Settings {
             cached_active_prompt: None,
             note_type_prompts: Default::default(),
             live_types: Vec::new(),
+            live_types_unresolved: false,
             type_prompts: Default::default(),
             too_large_prompts: Default::default(),
         }
@@ -1287,10 +1290,15 @@ impl Settings {
             },
             note_type_prompts: fields.type_prompt_map(),
             live_types: fields
-                .definitions()
+                .live_definitions()
                 .into_iter()
-                .filter(|d| d.live_summary.is_some() || d.live_prompt_id.is_some())
+                .filter(|d| {
+                    fields.live_types_unresolved()
+                        || d.live_summary.is_some()
+                        || d.live_prompt_id.is_some()
+                })
                 .collect(),
+            live_types_unresolved: fields.live_types_unresolved(),
             type_prompts: shared
                 .view
                 .type_prompts
@@ -1575,9 +1583,10 @@ impl Settings {
     }
 
     pub fn live_summary_enabled_for_type(&self, note_type: Option<&str>) -> bool {
-        shared_settings::note_types::definition_for(&self.live_types, note_type)
-            .and_then(|d| d.live_summary)
-            .unwrap_or(self.live_summary)
+        match shared_settings::note_types::definition_for(&self.live_types, note_type) {
+            Some(definition) => definition.live_summary.unwrap_or(self.live_summary),
+            None => !self.live_types_unresolved && self.live_summary,
+        }
     }
 
     pub fn live_summary_prompt_for_type(&self, note_type: Option<&str>) -> summarize::Prompt {

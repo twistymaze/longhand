@@ -314,6 +314,7 @@ impl LiveManager {
     ) -> Option<(LiveTap, LiveWorker)> {
         self.keep_offset(note_id, segment, offset_ms);
         let sink = || AppSink {
+            last_commit: None,
             app: app.clone(),
             models: Arc::clone(&self.models),
             report: Report {
@@ -417,6 +418,7 @@ impl LiveManager {
 
 /// Reports a worker's work to the surface and to the models manager.
 struct AppSink {
+    last_commit: Option<(u32, u64)>,
     app: AppHandle,
     models: Arc<ModelsManager>,
     report: Report,
@@ -567,7 +569,12 @@ impl LiveSink for AppSink {
     }
 
     fn recognition(&mut self, block: &session_core::recognition::OutputBlock) {
-        let _ = recognition_event(&self.report.note_id, block).emit(&self.app);
+        let event = recognition_event(&self.report.note_id, block);
+        if event.phase == LiveRecognitionPhase::Patch && event.rows.iter().any(|row| row.text_final)
+        {
+            super::live_summary::source_changed(&self.app, &self.report.note_id);
+        }
+        let _ = event.emit(&self.app);
     }
 
     fn model(&mut self, held: Option<&str>) {
@@ -597,14 +604,17 @@ impl LiveSink for AppSink {
         word_start: u32,
         words: &[asr::LiveWord],
     ) {
-        let _ = self
-            .report
-            .text(part, commit_ms, text, word_start, words)
-            .emit(&self.app);
+        let event = self.report.text(part, commit_ms, text, word_start, words);
+        if self.last_commit != Some((part, commit_ms)) {
+            self.last_commit = Some((part, commit_ms));
+            super::live_summary::source_changed(&self.app, &event.note_id);
+        }
+        let _ = event.emit(&self.app);
     }
 
     fn saved(&mut self, row: &LiveRow) {
         let _ = self.report.saved(row).emit(&self.app);
+        super::live_summary::source_changed(&self.app, &self.report.note_id);
     }
 }
 

@@ -46,3 +46,26 @@ fn resume_never_reuses_a_previous_recording() {
     assert!(!next.matches(1, d.view.generation));
     assert!(next.view.markdown.is_empty());
 }
+
+#[tokio::test]
+async fn stop_cancels_an_in_flight_request_without_waiting_for_the_reply() {
+    let mut draft = active();
+    draft.view.markdown = "Provisional".into();
+    draft.disclose(Instant::now());
+    let (release, response) = tokio::sync::oneshot::channel::<String>();
+    let (started, dispatched) = tokio::sync::oneshot::channel();
+    let token = draft.cancel.clone();
+    let request = tokio::spawn(async move {
+        token
+            .run_until_cancelled(async {
+                started.send(()).unwrap();
+                response.await.unwrap()
+            })
+            .await
+    });
+    dispatched.await.unwrap();
+    draft.freeze();
+    assert_eq!(request.await.unwrap(), None);
+    assert!(release.send("Late reply".into()).is_err());
+    assert_eq!(draft.view.markdown, "Provisional");
+}

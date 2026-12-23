@@ -1,5 +1,6 @@
 //! One provisional summary. The recording worker owns the draft and retries.
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use summarize::client::{Label, RequestKind};
@@ -38,7 +39,17 @@ pub async fn live_summary(
     endpoint: &SummaryEndpoint,
     input: LiveSummaryInput<'_>,
 ) -> Result<String, LiveSummaryError> {
-    tokio::time::timeout(Duration::from_secs(60), request(endpoint, input))
+    live_summary_guarded(endpoint, input, Arc::new(|| true)).await
+}
+
+/// Check the recording's eligibility before each probe and completion attempt.
+/// A refusal ends this update with a provider error.
+pub async fn live_summary_guarded(
+    endpoint: &SummaryEndpoint,
+    input: LiveSummaryInput<'_>,
+    guard: Arc<dyn Fn() -> bool + Send + Sync>,
+) -> Result<String, LiveSummaryError> {
+    tokio::time::timeout(Duration::from_secs(60), request(endpoint, input, guard))
         .await
         .map_err(|_| LiveSummaryError::Timeout)?
 }
@@ -46,10 +57,10 @@ pub async fn live_summary(
 async fn request(
     endpoint: &SummaryEndpoint,
     input: LiveSummaryInput<'_>,
+    guard: Arc<dyn Fn() -> bool + Send + Sync>,
 ) -> Result<String, LiveSummaryError> {
-    let client = with_routing(Client::new(client_endpoint(endpoint))?, endpoint)
-        .for_live_summary()
-        .with_thinking(endpoint.thinking);
+    let client = Client::new_live_summary(client_endpoint(endpoint), guard)?;
+    let client = with_routing(client, endpoint).with_thinking(endpoint.thinking);
     let found = if endpoint.context_limit.is_some() {
         None
     } else if let Some(budget) = context::catalog_budget(endpoint.provider, &endpoint.model) {

@@ -14,6 +14,7 @@
 //! it back from a Rig error.
 
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
@@ -75,12 +76,46 @@ impl TransportError {
     }
 }
 
+/// A later context probe can treat a transport error as a missing route.
+/// Once the worker refuses a send, keep this update cancelled.
+pub(crate) struct LiveGuard {
+    allowed: Arc<dyn Fn() -> bool + Send + Sync>,
+    cancelled: AtomicBool,
+}
+
+impl std::fmt::Debug for LiveGuard {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LiveGuard").finish_non_exhaustive()
+    }
+}
+
+impl LiveGuard {
+    pub(crate) fn new(allowed: Arc<dyn Fn() -> bool + Send + Sync>) -> Self {
+        Self {
+            allowed,
+            cancelled: AtomicBool::new(false),
+        }
+    }
+
+    pub(crate) fn refused(&self) -> bool {
+        if self.cancelled.load(Ordering::Relaxed) {
+            return true;
+        }
+        if (self.allowed)() {
+            return false;
+        }
+        self.cancelled.store(true, Ordering::Relaxed);
+        true
+    }
+}
+
 /// A Rig HTTP client over one reqwest client, under [`Limits`]. The
 /// `total` field of the limits is not used here.
 #[derive(Debug, Clone)]
 pub struct Transport {
     http: reqwest::Client,
     limits: Limits,
+    guard: Option<Arc<LiveGuard>>,
 }
 
 // Rig does not expose a per-block cache marker for chat endpoints.
@@ -127,22 +162,33 @@ impl Transport {
     }
 
     pub fn with_limits(limits: Limits) -> Result<Self, TransportError> {
-        Self::build(limits, None)
+        Self::build(limits, None, None)
     }
 
-    pub(crate) fn for_endpoint(limits: Limits, endpoint: &Url) -> Result<Self, TransportError> {
-        Self::build(limits, Some(endpoint))
+    pub(crate) fn for_endpoint(
+        limits: Limits,
+        endpoint: &Url,
+        guard: Option<Arc<LiveGuard>>,
+    ) -> Result<Self, TransportError> {
+        Self::build(limits, Some(endpoint), guard)
     }
 
-    fn build(limits: Limits, endpoint: Option<&Url>) -> Result<Self, TransportError> {
-        let http = http_client(limits.connect, endpoint)
+    fn build(
+        limits: Limits,
+        endpoint: Option<&Url>,
+        guard: Option<Arc<LiveGuard>>,
+    ) -> Result<Self, TransportError> {
+        let http = http_client(limits.connect, endpoint, guard.is_some())
             .map_err(|e| TransportError::Request(without_url(e)))?;
-        Ok(Self { http, limits })
+        Ok(Self {
+            http,
+            limits,
+            guard,
+        })
     }
 
     async fn send_bytes(
-        http: reqwest::Client,
-        limits: Limits,
+        self,
         mut request: Request<Bytes>,
     ) -> Result<Response<LazyBody>, TransportError> {
         if let Ok(Some(prefix)) = PREFIX.try_with(|p| *p) {
@@ -150,6 +196,14 @@ impl Transport {
         }
         let request = reqwest::Request::try_from(request)
             .map_err(|e| TransportError::Request(without_url(e)))?;
+        let Self {
+            http,
+            limits,
+            guard,
+        } = self;
+        if guard.is_some_and(|guard| guard.refused()) {
+            return Err(TransportError::Request("live summary cancelled".into()));
+        }
         let response = timeout(limits.response, http.execute(request))
             .await
             .map_err(|_| TransportError::ResponseDeadline)?
@@ -276,9 +330,10 @@ impl HttpClientExt for Transport {
         &self,
         req: Request<Bytes>,
     ) -> impl Future<Output = Result<Response<LazyBody>, Error>> + Send + 'static {
-        let (http, limits) = (self.http.clone(), self.limits);
+        let transport = self.clone();
         async move {
-            Self::send_bytes(http, limits, req)
+            transport
+                .send_bytes(req)
                 .await
                 .map_err(TransportError::into_rig)
         }

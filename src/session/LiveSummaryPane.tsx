@@ -40,18 +40,20 @@ function SummaryIcon({ on }: { on: boolean }) {
 
 /// A smaller and quieter switch than the one in Settings: the recording page
 /// must not draw attention.
-function SheetSwitch({ checked, disabled, onChange }: { checked: boolean; disabled: boolean; onChange: (next: boolean) => void }) {
+function SheetSwitch({ checked, unavailable, onChange }: { checked: boolean; unavailable?: string | null; onChange: (next: boolean) => void }) {
   return (
     <button
       type="button"
       role="switch"
       aria-label="Live Summary"
       aria-checked={checked}
-      disabled={disabled}
+      disabled={!!unavailable}
+      title={unavailable ?? undefined}
+      aria-description={unavailable ?? undefined}
       onClick={() => onChange(!checked)}
       className={`relative h-[16px] w-[28px] shrink-0 rounded-full transition-colors duration-150 before:absolute before:-inset-2 ${
         checked ? "bg-label-secondary" : "bg-fill-pressed"
-      } outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40`}
+      } outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent`}
     >
       <span
         aria-hidden
@@ -119,7 +121,7 @@ function statusText({ view, paused, interrupted }: Props, failure: string | null
   if (view.behind && view.markdown) parts.push("Through " + formatClock(view.coverage_ms));
   if (view.revising) parts.push("Awaiting revision");
   if (view.gap) parts.push("Gap in the transcript");
-  const error = view.unavailable ?? failure ?? (view.on ? view.error : null);
+  const error = failure ?? (view.on ? view.unavailable ?? view.error : null);
   if (error) parts.push(sentence(error));
   return parts.join(" · ");
 }
@@ -185,7 +187,7 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
 
   // Follow new text at the end. Else keep the first visible paragraph or
   // list item at the same offset when earlier passages change.
-  const place = useRef<{ line: Element; offset: number } | null>(null);
+  const place = useRef<{ line: Element; text: string | null; offset: number } | null>(null);
   const remember = () => {
     const box = scroller.current;
     if (!box || !open) return;
@@ -195,7 +197,7 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
     for (const line of box.querySelectorAll("h3, p, li")) {
       const rect = line.getBoundingClientRect();
       if (rect.bottom > top) {
-        place.current = { line, offset: rect.top - top };
+        place.current = { line, text: line.textContent, offset: rect.top - top };
         break;
       }
     }
@@ -205,8 +207,14 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
     if (!box || !open) return;
     const anchor = place.current;
     if (!anchor) box.scrollTop = box.scrollHeight;
-    else if (anchor.line.isConnected) {
-      box.scrollTop += anchor.line.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.offset;
+    else {
+      const line = anchor.line.isConnected && anchor.line.textContent === anchor.text
+        ? anchor.line
+        : Array.from(box.querySelectorAll("h3, p, li")).find((item) => item.textContent === anchor.text);
+      if (line) {
+        anchor.line = line;
+        box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.offset;
+      }
     }
   }, [markdown, open, height, maxHeight]);
 
@@ -266,7 +274,7 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
         </span>
         <SheetSwitch
           checked={on}
-          disabled={!on && !!view.unavailable}
+          unavailable={on ? null : view.unavailable}
           onChange={(next) => void run(commands.setLiveSummaryOn(note_id, instance, next)).then(report)}
         />
       </div>

@@ -865,11 +865,37 @@ pub fn apply_patch(raw: &Map<String, Value>, patch: &[SharedValue]) -> Map<Strin
 /// (R15). The save reads the file from disk again, so a value that another
 /// computer wrote since the last read stays. Returns the file as written.
 pub fn save_settings(root: &Path, patch: &[SharedValue]) -> Result<SettingsFile, SaveError> {
-    let current = match read_settings(root) {
-        FileRead::Parsed(file) => file,
-        FileRead::Missing => return Err(SaveError::Missing),
-        FileRead::NotAvailable(cause) => return Err(SaveError::NotAvailable(cause)),
-    };
+    let current = current_settings(root)?;
+    save_patch(root, current, patch)
+}
+
+/// Build a dependent patch from the same file that will receive it.
+/// Do slow work (prompt scans and journal writes) before this call.
+pub fn update_settings<T, E: From<SaveError>>(
+    root: &Path,
+    update: impl FnOnce(&SharedFields) -> Result<(Vec<SharedValue>, T), E>,
+) -> Result<T, E> {
+    let current = current_settings(root)?;
+    let (patch, result) = update(&current.fields)?;
+    if !patch.is_empty() {
+        save_patch(root, current, &patch)?;
+    }
+    Ok(result)
+}
+
+fn current_settings(root: &Path) -> Result<SettingsFile, SaveError> {
+    match read_settings(root) {
+        FileRead::Parsed(file) => Ok(file),
+        FileRead::Missing => Err(SaveError::Missing),
+        FileRead::NotAvailable(cause) => Err(SaveError::NotAvailable(cause)),
+    }
+}
+
+fn save_patch(
+    root: &Path,
+    current: SettingsFile,
+    patch: &[SharedValue],
+) -> Result<SettingsFile, SaveError> {
     if patch
         .iter()
         .any(|value| matches!(value, SharedValue::NoteTypeDefinitions(_)))

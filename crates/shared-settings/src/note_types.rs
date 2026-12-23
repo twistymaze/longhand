@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 
 use session_save::naming::{GENERAL, TypeNameError, check_type_name, same_type_name};
 
-use crate::file::{SharedFields, SharedValue};
+use crate::file::{Field, SharedFields, SharedValue};
 
 /// A missing choice inherits the library default or the effective final prompt.
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -91,6 +91,45 @@ impl SharedFields {
             .map(Vec::as_slice)
             .unwrap_or_default();
         self.definitions_for(&list_to_save(names, &[]))
+    }
+
+    /// Use readable rows for live choices only. Keep an unfamiliar field
+    /// intact for the cache and refuse type writes until it is understood.
+    pub fn live_definitions(&self) -> Vec<Definition> {
+        let Field::Unknown(raw) = &self.note_type_definitions else {
+            return self.definitions();
+        };
+        let mut rows = BTreeMap::new();
+        for row in raw.as_array().into_iter().flatten() {
+            let Some(name) = row.get("name").and_then(|name| name.as_str()) else {
+                continue;
+            };
+            // Duplicate names are ambiguous even if one row is readable.
+            rows.entry(name.to_lowercase())
+                .and_modify(|choice| *choice = None)
+                .or_insert_with(|| serde_json::from_value::<Definition>(row.clone()).ok());
+        }
+        rows.into_values()
+            .flatten()
+            .filter(|row| {
+                if row.name == GENERAL {
+                    return true;
+                }
+                if check_type_name(&row.name).as_deref() != Ok(&row.name) {
+                    return false;
+                }
+                match &self.note_types {
+                    Field::Absent => true,
+                    Field::Known(names) => names.iter().any(|name| same_type_name(name, &row.name)),
+                    Field::Unknown(_) => false,
+                }
+            })
+            .collect()
+    }
+
+    pub fn live_types_unresolved(&self) -> bool {
+        matches!(self.note_type_definitions, Field::Unknown(_))
+            || matches!(self.note_types, Field::Unknown(_))
     }
 
     pub fn type_prompt_ids(&self) -> impl Iterator<Item = &String> {
