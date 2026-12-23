@@ -1,0 +1,240 @@
+//! The accepted boundary refers to source rows, including equal-time rows.
+use summarize::chunk::Turn;
+
+#[derive(Clone, Debug, PartialEq)]
+enum Key {
+    Saved(usize),
+    Part(u32, u32),
+    Native(String, usize),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Row {
+    key: Key,
+    start: u64,
+    pub end: u64,
+    text: String,
+}
+
+/// Only the last part can grow without invalidating an accepted prefix.
+pub(super) fn extends(now: &[Row], prior: &[Row]) -> bool {
+    let Some((last, earlier)) = prior.split_last() else {
+        return true;
+    };
+    now.starts_with(earlier)
+        && now.get(earlier.len()).is_some_and(|row| {
+            row == last
+                || (row.key == last.key
+                    && matches!(row.key, Key::Part(..))
+                    && row.text.starts_with(&last.text))
+        })
+}
+
+fn append(out: &mut Vec<Turn>, position_ms: u64, text: &str) {
+    if !text.trim().is_empty() {
+        out.push(Turn {
+            position_ms,
+            speaker: None,
+            text: text.trim().into(),
+        });
+    }
+}
+
+/// Keep the whole row that spans the cutoff. Never trim unseen speech.
+pub(super) fn split(now: &[Row], prior: &[Row], minutes: u64) -> (Vec<Turn>, Vec<Turn>) {
+    let mut earlier = Vec::new();
+    let mut new = Vec::new();
+    if let Some(last) = prior.last() {
+        let cutoff = last.end.saturating_sub(minutes * 60_000);
+        for row in prior.iter().filter(|row| row.end > cutoff) {
+            append(&mut earlier, row.start, &row.text);
+        }
+        let tail = now
+            .get(prior.len() - 1)
+            .and_then(|r| r.text.strip_prefix(&last.text))
+            .unwrap_or_default();
+        append(&mut new, last.end, tail);
+    }
+    for row in now.iter().skip(prior.len()) {
+        append(&mut new, row.start, &row.text);
+    }
+    (earlier, new)
+}
+use crate::managers::live::{LiveRecognitionPhase, LiveTranscript};
+use session_core::note_folder::{READ_TIMEOUT, Read, read_timed_with};
+use std::path::PathBuf;
+
+/// Older recordings may have only their published transcript left.
+pub(super) fn saved(home: PathBuf, before: u64) -> Result<Vec<Row>, String> {
+    let read = read_timed_with(READ_TIMEOUT, move || {
+        let path = home.join(pipeline::join::TRANSCRIPT_FILE);
+        if !std::fs::symlink_metadata(&path)?.is_file() {
+            return Err(std::io::Error::other("expected a regular transcript"));
+        }
+        let checked = shared_settings::inside::inside_file(&home, &path)?;
+        shared_settings::inside::read_checked(&home, &checked)
+    });
+    let bytes = match read {
+        Read::Missing => return Ok(vec![]),
+        Read::Bytes(bytes) => bytes,
+        Read::Failed(why) => return Err(why),
+    };
+    let mut rows = Vec::new();
+    for (index, line) in pipeline::summarize::lines_of(&String::from_utf8_lossy(&bytes))
+        .into_iter()
+        .enumerate()
+    {
+        if let summarize::chunk::Line::Turn(turn) = line
+            && turn.position_ms < before
+        {
+            rows.push(Row {
+                key: Key::Saved(index),
+                start: turn.position_ms,
+                end: turn.position_ms,
+                text: turn.text,
+            });
+        }
+    }
+    Ok(rows)
+}
+
+pub(super) fn snapshot(live: LiveTranscript, prior: &[Row], offset: u64) -> Vec<Row> {
+    let mut rows: Vec<Row> = live
+        .parts
+        .into_iter()
+        .map(|p| Row {
+            key: Key::Part(p.segment, p.part),
+            start: p.offset_ms + p.start_ms,
+            end: p.offset_ms + p.end_ms,
+            text: p.text,
+        })
+        .collect();
+    if let Some(part) = live.current {
+        let key = Key::Part(part.segment, part.part);
+        if !rows.iter().any(|row| row.key == key) {
+            // A committed suffix can still be a partial word.
+            let text = part
+                .committed
+                .trim_end_matches(|c: char| !c.is_whitespace())
+                .trim_end();
+            rows.push(Row {
+                key,
+                start: part.offset_ms + part.words.first().map_or(0, |w| w.start_ms),
+                end: part.offset_ms + part.commit_ms,
+                text: text.into(),
+            });
+        }
+    }
+    rows.retain(|row| !row.text.trim().is_empty());
+    // The native route publishes durable patches separately from speaker updates.
+    let mut native = Vec::new();
+    for event in live.recognition {
+        if event.phase != LiveRecognitionPhase::Patch {
+            continue;
+        }
+        for (index, row) in event.rows.into_iter().enumerate() {
+            if row.text_final
+                && let Some(text) = row.text
+                && !text.trim().is_empty()
+            {
+                native.push(Row {
+                    key: Key::Native(event.key.clone(), index),
+                    start: row.start_sample / 16,
+                    end: row.end_sample / 16,
+                    text,
+                });
+            }
+        }
+    }
+    if !native.is_empty() {
+        rows = native;
+    }
+    if !prior.is_empty() {
+        rows.retain(|row| row.end > offset);
+        rows.extend_from_slice(prior);
+    }
+    rows.sort_by_key(|row| (row.start, row.end));
+    rows
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::managers::live::{LiveCurrent, LivePartText};
+
+    #[test]
+    fn saved_part_replaces_the_open_copy_and_tentative_text_is_ignored() {
+        let mut live = LiveTranscript {
+            recognition: vec![],
+            parts: vec![],
+            current: Some(LiveCurrent {
+                segment: 1,
+                part: 2,
+                offset_ms: 10_000,
+                commit_ms: 500,
+                committed: "Launch Fri".into(),
+                tentative: "day".into(),
+                words: vec![],
+            }),
+            state: None,
+        };
+        let first = snapshot(live.clone(), &[], 0);
+        assert_eq!(first[0].text, "Launch");
+        assert_eq!(first[0].end, 10_500);
+        live.parts.push(LivePartText {
+            segment: 1,
+            part: 2,
+            offset_ms: 10_000,
+            start_ms: 0,
+            end_ms: 900,
+            text: "Launch Monday".into(),
+            words: vec![],
+        });
+        let closed = snapshot(live, &[], 0);
+        assert_eq!(closed.len(), 1);
+        assert!(extends(&closed, &first));
+        let (context, new) = split(&closed, &first, 0);
+        assert!(context.is_empty());
+        assert_eq!(new[0].text, "Monday");
+    }
+
+    fn part(n: u32, end: u64, text: &str) -> Row {
+        Row {
+            key: Key::Part(0, n),
+            start: end - 500,
+            end,
+            text: text.into(),
+        }
+    }
+    #[test]
+    fn split_keeps_straddling_rows_and_all_pending_speech() {
+        let old = vec![
+            part(0, 1000, "old"),
+            part(1, 100_100, "overlap"),
+            part(2, 1_000_000, "yes"),
+        ];
+        let mut now = old.clone();
+        now[2].text.push_str(" indeed");
+        now[2].end += 1000;
+        now.push(part(3, 3_000_000, "new"));
+        let (context, new) = split(&now, &old, 15);
+        assert_eq!(
+            context.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+            ["overlap", "yes"]
+        );
+        assert_eq!(
+            new.iter().map(|t| t.text.as_str()).collect::<Vec<_>>(),
+            ["indeed", "new"]
+        );
+        assert!(extends(&now, &old));
+        now[1].text = "correction".into();
+        assert!(!extends(&now, &old));
+    }
+    #[test]
+    fn distinct_sources_at_one_time_are_not_interchangeable() {
+        let old = vec![part(0, 500, "first")];
+        let now = vec![old[0].clone(), part(1, 500, "second")];
+        assert!(extends(&now, &old));
+        assert!(!extends(&now[1..], &old));
+        assert_eq!(split(&now, &old, 15).1[0].text, "second");
+    }
+}

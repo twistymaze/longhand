@@ -2342,6 +2342,13 @@ impl CaptureManager {
         self.inner().note_open()
     }
 
+    pub(super) fn recording_audio(&self, id: &str) -> bool {
+        self.inner()
+            .active
+            .as_ref()
+            .is_some_and(|active| active.note_id == id)
+    }
+
     /// Claim a restart for an update (KD6). The claim fails while a note
     /// records or is paused. The check and the claim use the lock that a
     /// start holds, so a start cannot come between them.
@@ -2501,12 +2508,14 @@ impl CaptureManager {
             live.activate();
         }
         for other in stopped {
+            super::live_summary::freeze(app, &other);
             self.record_model_at_stop(app, &other);
             log::info!("session {other} stopped by a new session");
         }
         inner.held_microphone = None;
         inner.active = Some(active);
         inner.clock = Some(Clock::new(&id, timeline, Instant::now()));
+        super::live_summary::start(app, &id, 0);
         log::info!(
             "session {id} recording with {} (live transcript: {}, apps: {})",
             model.asr_model,
@@ -2636,6 +2645,9 @@ impl CaptureManager {
         app: &AppHandle,
         mut inner: std::sync::MutexGuard<'_, Inner>,
     ) -> Result<StopOutcome, CaptureError> {
+        if let Some(active) = &inner.active {
+            super::live_summary::freeze(app, &active.note_id);
+        }
         let reconnecting = inner.supersede();
         let id = match stop_step(&self.store, &self.working_root, &mut inner, reconnecting)? {
             StopStep::Settle(id) => id,
@@ -2679,6 +2691,7 @@ impl CaptureManager {
         let PauseStep::Close(id) = pause_step(&inner) else {
             return Ok(());
         };
+        super::live_summary::pause(app, &id);
         // The device watch, a restart and the capture watcher stop: no
         // background reopen opens the microphone while paused (KTD9).
         inner.supersede();
@@ -2735,6 +2748,7 @@ impl CaptureManager {
     /// audio again when it kept no segment (R19). Its segment must already
     /// be closed.
     fn stop_in_store(&self, app: &AppHandle, id: &str) -> Result<StopOutcome, CaptureError> {
+        super::live_summary::freeze(app, id);
         let outcome = settle_stop(&self.store, &self.session_dir(id), id, now());
         self.after_stop(app, id, outcome)
     }
@@ -2777,6 +2791,7 @@ impl CaptureManager {
         id: &str,
         outcome: Result<StopOutcome, CaptureError>,
     ) -> Result<StopOutcome, CaptureError> {
+        super::live_summary::freeze(app, id);
         let (alert, outcome) = stop_result(id, outcome);
         if alert {
             alert_unregistered(app, id);
@@ -2789,6 +2804,7 @@ impl CaptureManager {
             StopOutcome::NotesOnly { .. }
             | StopOutcome::EmptyNote { .. }
             | StopOutcome::Cancelled => {
+                super::live_summary::clear(app, id);
                 // Nothing survived R35. The folder gets the flag "no
                 // recording" again, and this run's in-use marker goes.
                 log::info!("session {id} kept no audio and is a note with no audio");
@@ -3076,6 +3092,9 @@ impl CaptureManager {
         }
         inner.active = Some(active);
         inner.clock = Some(Clock::new(id, timeline, epoch));
+        if reopen != Reopen::Continue {
+            super::live_summary::start(app, id, offset);
+        }
         log::info!("session {id} records segment {index} at {offset} ms ({reopen:?})");
         self.copy_old_audio(id);
         self.watch_capture(app, &mut inner, id);
@@ -4045,6 +4064,7 @@ impl CaptureManager {
     /// fails, the user still gets the alert, and a Stop settles the note
     /// (KTD6 of the capture recovery plan).
     fn interrupt(self: Arc<Self>, app: &AppHandle, id: &str, loss: &Loss, last: Option<String>) {
+        super::live_summary::freeze(app, id);
         let steps = record_loss(&mut self.store(), id, loss);
         let reason = match last {
             Some(last) => format!("{}; reopening it failed: {last}", loss.message),

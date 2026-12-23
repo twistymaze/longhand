@@ -503,7 +503,7 @@ fn file_names(paths: &[PathBuf]) -> Vec<String> {
         .collect()
 }
 
-#[derive(Serialize, Type, Debug, PartialEq)]
+#[derive(Clone, Serialize, Type, Debug, PartialEq)]
 pub struct EndpointView {
     /// The active provider (R22).
     pub provider: summarize::Provider,
@@ -518,7 +518,7 @@ pub struct EndpointView {
 impl EndpointView {
     /// The view of the active provider in `s`. `None` when no provider with
     /// an address and a model is active (R11).
-    fn of(s: &settings::Settings) -> Option<Self> {
+    pub(crate) fn of(s: &settings::Settings) -> Option<Self> {
         let provider = s.active_provider.filter(|_| s.provider_configured())?;
         let address = s.provider_address(provider);
         Some(Self {
@@ -1924,22 +1924,28 @@ const IMPORT_DELETE_FAILED: &str =
 /// Longhand (R8). Refused while it records or is processed.
 #[tauri::command]
 pub async fn delete_session(
+    app: tauri::AppHandle,
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
 ) -> Result<(), DeleteSessionError> {
-    delete(&capture, &processing, note_id, Removal::Trash).await
+    delete(&capture, &processing, note_id.clone(), Removal::Trash)
+        .await
+        .inspect(|_| crate::managers::live_summary::clear(&app, &note_id))
 }
 
 /// Delete the session's folder permanently, for a folder that cannot go
 /// to the Trash (R33).
 #[tauri::command]
 pub async fn delete_session_permanently(
+    app: tauri::AppHandle,
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
 ) -> Result<(), DeleteSessionError> {
-    delete(&capture, &processing, note_id, Removal::Permanent).await
+    delete(&capture, &processing, note_id.clone(), Removal::Permanent)
+        .await
+        .inspect(|_| crate::managers::live_summary::clear(&app, &note_id))
 }
 
 /// What leaving a note did (R18).
@@ -2266,6 +2272,7 @@ fn run_transcript_removal(
 /// (KTD3).
 #[tauri::command]
 pub async fn remove_transcript(
+    app: tauri::AppHandle,
     capture: State<'_, Arc<CaptureManager>>,
     processing: State<'_, Arc<ProcessingManager>>,
     note_id: String,
@@ -2290,11 +2297,13 @@ pub async fn remove_transcript(
     }
     let claims = processing.claims();
     // A folder on a network volume can be slow.
+    let id = note_id.clone();
     tauri::async_runtime::spawn_blocking(move || run_transcript_removal(&store, &claims, &note_id))
         .await
         .map_err(|e| RemoveAudioFailure::Failed {
             message: e.to_string(),
         })?
+        .inspect(|_| crate::managers::live_summary::clear(&app, &id))
 }
 
 #[cfg(test)]

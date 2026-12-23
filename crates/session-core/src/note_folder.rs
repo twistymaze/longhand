@@ -216,11 +216,19 @@ pub enum Read {
 /// Read `path` on a separate thread, and stop waiting after `timeout`. A
 /// read that does not finish keeps its thread until the read returns.
 pub fn read_timed(path: PathBuf, timeout: Duration) -> Read {
+    read_timed_with(timeout, move || std::fs::read(path))
+}
+
+/// Include any path checks in the time limit of the read.
+pub fn read_timed_with(
+    timeout: Duration,
+    read: impl FnOnce() -> std::io::Result<Vec<u8>> + Send + 'static,
+) -> Read {
     let (tx, rx) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
         .name("note-read".into())
         .spawn(move || {
-            let _ = tx.send(std::fs::read(&path));
+            let _ = tx.send(read());
         });
     if let Err(e) = spawned {
         return Read::Failed(format!("cannot start the read: {e}"));

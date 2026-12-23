@@ -611,6 +611,10 @@ export const commands = {
 	 * recording, and then follows the live events.
 	 */
 	liveTranscript: (noteId: string, options?: InvokeOptions) => typedError<LiveTranscript_Serialize, string>(__TAURI_INVOKE("live_transcript", { noteId }, options)),
+	liveSummary: (noteId: string, options?: InvokeOptions) => typedError<LiveSummaryView_Serialize, string>(__TAURI_INVOKE("live_summary", { noteId }, options)),
+	setLiveSummaryOn: (noteId: string, instance: number, on: boolean, options?: InvokeOptions) => typedError<LiveSummaryView_Serialize, string>(__TAURI_INVOKE("set_live_summary_on", { noteId, instance, on }, options)),
+	liveSummaryShown: (noteId: string, instance: number, generation: number, options?: InvokeOptions) => typedError<LiveSummaryView_Serialize, string>(__TAURI_INVOKE("live_summary_shown", { noteId, instance, generation }, options)),
+	updateLiveSummary: (noteId: string, instance: number, options?: InvokeOptions) => typedError<LiveSummaryView_Serialize, string>(__TAURI_INVOKE("update_live_summary", { noteId, instance }, options)),
 	/**
 	 * Move the session's folder to the Trash and remove the session from
 	 * Longhand (R8). Refused while it records or is processed.
@@ -747,6 +751,7 @@ export const events = {
 	libraryChanged: makeEvent<LibraryChanged, LibraryChanged>("library-changed"),
 	livePartSaved: makeEvent<LivePartSaved, LivePartSaved>("live-part-saved"),
 	liveRecognitionEvent: makeEvent<LiveRecognitionEvent_Serialize, LiveRecognitionEvent_Deserialize>("live-recognition-event"),
+	liveSummaryChanged: makeEvent<LiveSummaryChanged_Serialize, LiveSummaryChanged_Deserialize>("live-summary-changed"),
 	liveTranscriptEvent: makeEvent<LiveTranscriptEvent, LiveTranscriptEvent>("live-transcript-event"),
 	liveTranscriptStatus: makeEvent<LiveTranscriptStatus, LiveTranscriptStatus>("live-transcript-status"),
 	mainWindowHidden: makeEvent<MainWindowHidden, MainWindowHidden>("main-window-hidden"),
@@ -1628,6 +1633,60 @@ export type LiveState =
 "behind" | 
 /**  No live transcript for this segment: it is transcribed after Stop. */
 "unavailable" | "ended";
+
+export type LiveSummaryChanged = LiveSummaryChanged_Serialize | LiveSummaryChanged_Deserialize;
+
+export type LiveSummaryChanged_Deserialize = {
+	view: LiveSummaryView_Deserialize,
+};
+
+export type LiveSummaryChanged_Serialize = {
+	view: LiveSummaryView_Serialize,
+};
+
+export type LiveSummaryView = LiveSummaryView_Serialize | LiveSummaryView_Deserialize;
+
+export type LiveSummaryView_Deserialize = {
+	note_id: string,
+	instance: number,
+	generation: number,
+	version: number,
+	recording: boolean,
+	on: boolean,
+	endpoint?: EndpointView | null,
+	interval_minutes: number,
+	overlap_minutes: number,
+	markdown: string,
+	updated_at_ms?: number | null,
+	coverage_ms: number,
+	behind: boolean,
+	gap: boolean,
+	revising: boolean,
+	updating: boolean,
+	error?: string | null,
+	unavailable?: string | null,
+};
+
+export type LiveSummaryView_Serialize = {
+	note_id: string,
+	instance: number,
+	generation: number,
+	version: number,
+	recording: boolean,
+	on: boolean,
+	endpoint: EndpointView | null,
+	interval_minutes: number,
+	overlap_minutes: number,
+	markdown: string,
+	updated_at_ms: number | null,
+	coverage_ms: number,
+	behind: boolean,
+	gap: boolean,
+	revising: boolean,
+	updating: boolean,
+	error: string | null,
+	unavailable: string | null,
+};
 
 /**
  *  The live transcript so far: the catch-up for a tab that opens during
@@ -3307,7 +3366,7 @@ export type SettingsChanged_Serialize = {
  *  A pane of the Settings window. The values agree with `PaneId` in
  *  src/settings/Status.tsx.
  */
-export type SettingsPane = "status" | "recording" | "destination" | "types" | "provider" | "summarization" | "recognition" | "about";
+export type SettingsPane = "status" | "recording" | "destination" | "types" | "provider" | "background" | "summarization" | "recognition" | "about";
 
 /**
  *  An open Settings window must show this pane (KTD10). A new Settings
