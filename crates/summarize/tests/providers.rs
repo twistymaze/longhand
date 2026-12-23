@@ -755,6 +755,75 @@ async fn a_refused_automatic_level_is_sent_again_without_it_and_is_not_sent_agai
     assert!(seen[2].json().get("think").is_none(), "{}", seen[2].body);
 }
 
+#[tokio::test]
+async fn live_refusals_leave_the_first_final_request_at_its_original_settings() {
+    let mock = serve(HashMap::from([
+        ("/api/chat", refuses_think()),
+        ("/v1/chat/completions", caps_at_4096("test-model")),
+    ]))
+    .await;
+    for live in [true, true, false] {
+        for mut client in [
+            client(Provider::Ollama, &mock.base, None)
+                .with_thinking(thinking(ThinkingLevel::Low, false)),
+            client_for(&mock.base, "test-model"),
+        ] {
+            if live {
+                client = client.for_live_summary();
+            }
+            client
+                .complete(&label(), &sys_and_user(), 16_384, None)
+                .await
+                .unwrap();
+        }
+    }
+    let seen = mock.seen.lock().unwrap();
+    let requests = |path: &str| {
+        seen.iter()
+            .filter(|s| s.path == path)
+            .map(|s| s.json())
+            .collect::<Vec<_>>()
+    };
+    let ollama = requests("/api/chat");
+    let custom = requests("/v1/chat/completions");
+    assert_eq!(ollama.len(), 5);
+    assert_eq!(custom.len(), 5);
+    assert_eq!(ollama[0]["think"], "low");
+    assert_eq!(custom[0]["max_tokens"], 16_384);
+    assert_eq!(ollama[0], ollama[3]);
+    assert_eq!(custom[0], custom[3]);
+}
+
+#[tokio::test]
+async fn native_providers_report_a_complete_live_summary_as_stop() {
+    for (provider, reply) in [
+        (Provider::Anthropic, anthropic_reply("done", "end_turn")),
+        (Provider::Gemini, gemini_reply("done", "STOP")),
+        (Provider::Ollama, ollama_reply("done", "stop")),
+    ] {
+        let mock = serve(HashMap::from([(
+            path_for(provider),
+            Reply::Json(200, reply),
+        )]))
+        .await;
+        let result = client(provider, &base_for(provider, &mock.base), Some("k-secret"))
+            .for_live_summary()
+            .complete(
+                &Label::without_note(RequestKind::LiveSummary),
+                &sys_and_user(),
+                100,
+                None,
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            result.finish_reason.as_deref(),
+            Some("stop"),
+            "{provider:?}"
+        );
+    }
+}
+
 /// Covers R7 after R17: the user's choice is sent although the automatic
 /// level was refused before, and its refusal is an error.
 #[tokio::test]

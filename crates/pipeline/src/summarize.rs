@@ -46,9 +46,12 @@ use summary_agent::{Limits, MemoryNoteSource, Outcome, ToolSet, ToolSource};
 use crate::join::TRANSCRIPT_FILE;
 use crate::{Control, SharedStore, StageError, checkpoint, lock};
 
+mod live;
 pub mod turns;
 
+pub use live::{LiveSummaryError, live_summary};
 pub use summarize::Prompt;
+pub use summarize::prompts::LiveSummaryInput;
 
 pub const SUMMARY_FILE: &str = "summary.md";
 /// The context budget of the run, a `SavedBudget` (KTD5): the budget, the

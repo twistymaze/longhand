@@ -121,6 +121,8 @@ pub enum RequestKind {
     Probe,
     /// The title turn after a summary.
     Title,
+    /// A provisional summary during recording.
+    LiveSummary,
     /// The request for the list of models in Settings.
     Models,
     /// The one-token chat request that checks a server with no model list
@@ -147,6 +149,7 @@ impl RequestKind {
         match self {
             Self::Probe => "probe",
             Self::Title => "title",
+            Self::LiveSummary => "live summary",
             Self::Models => "models",
             Self::Check => "check",
             Self::AgentTurn => "agent turn",
@@ -576,6 +579,7 @@ pub(crate) struct Listing {
 }
 
 pub struct Client {
+    live_summary: bool,
     title_tools: Vec<ToolDefinition>,
     cache_writer: bool,
     cache_transcript: bool,
@@ -635,6 +639,7 @@ impl Client {
             completion,
             probe,
             retry_waits: Vec::new(),
+            live_summary: false,
             thinking: Thinking::default(),
             title_tools: vec![],
             cache_writer: false,
@@ -693,6 +698,13 @@ impl Client {
     /// rules apply only when the provider is OpenRouter.
     pub fn with_openrouter(mut self, routing: OpenRouterRouting) -> Self {
         self.openrouter = Some(routing);
+        self
+    }
+
+    /// Keep learned output caps and automatic Thinking refusals separate
+    /// from those of the final summary, even for the same model.
+    pub fn for_live_summary(mut self) -> Self {
+        self.live_summary = true;
         self
     }
 
@@ -1576,6 +1588,7 @@ fn learned_map() -> MutexGuard<'static, HashMap<ModelKey, Learned>> {
 /// the key of [`LEARNED`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct ModelKey {
+    live_summary: bool,
     provider: Provider,
     address: String,
     model: String,
@@ -1594,6 +1607,7 @@ impl ModelKey {
     /// The key for the requests of `client`.
     fn of(client: &Client) -> Self {
         Self {
+            live_summary: client.live_summary,
             provider: client.endpoint.provider,
             address: client.address().trim_end_matches('/').to_string(),
             model: client.endpoint.model.clone(),
