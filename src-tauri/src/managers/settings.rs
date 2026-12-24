@@ -2531,7 +2531,8 @@ fn apply_shared(settings: &mut Settings, value: &SharedValue) {
             settings.long_silence_cut_minutes = (*time).into()
         }
         SharedValue::StopCountdownMinutes(minutes) => settings.stop_countdown_minutes = *minutes,
-        SharedValue::NoteTypeDefinitions(_)
+        SharedValue::DefaultLivePromptId(_)
+        | SharedValue::NoteTypeDefinitions(_)
         | SharedValue::NoteTypes(_)
         | SharedValue::DefaultNoteType(_)
         | SharedValue::NoteTypePrompts(_) => {}

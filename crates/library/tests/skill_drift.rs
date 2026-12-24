@@ -217,6 +217,7 @@ fn field_of(value: &SharedValue) -> &'static str {
         SharedValue::DefaultNoteType(_) => "default_note_type",
         SharedValue::NoteTypePrompts(_) => "note_type_prompts",
         SharedValue::ShowRecordingWidget(_) => "show_recording_widget",
+        SharedValue::DefaultLivePromptId(_) => "default_live_prompt_id",
         SharedValue::LiveSummary(_) => "live_summary",
         SharedValue::LiveSummaryRefreshMinutes(_) => "live_summary_refresh_minutes",
         SharedValue::LiveSummaryOverlapMinutes(_) => "live_summary_overlap_minutes",
@@ -251,6 +252,7 @@ fn every_setting() -> Vec<SharedValue> {
             "play-by-play".to_string(),
         )])),
         SharedValue::ShowRecordingWidget(true),
+        SharedValue::DefaultLivePromptId(Some("play-by-play".into())),
         SharedValue::LiveSummary(false),
         SharedValue::LiveSummaryRefreshMinutes(2),
         SharedValue::LiveSummaryOverlapMinutes(15),
@@ -322,6 +324,7 @@ fn every_setting_writes_a_known_value_for_each_shared_setting() {
         default_note_type,
         note_type_prompts,
         show_recording_widget,
+        default_live_prompt_id,
         live_summary,
         live_summary_refresh_minutes,
         live_summary_overlap_minutes,
@@ -367,6 +370,11 @@ fn every_setting_writes_a_known_value_for_each_shared_setting() {
         &mut checked,
         "show_recording_widget",
         &show_recording_widget,
+    );
+    assert_known(
+        &mut checked,
+        "default_live_prompt_id",
+        &default_live_prompt_id,
     );
     assert_known(&mut checked, "live_summary", &live_summary);
     assert_known(

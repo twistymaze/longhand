@@ -1028,6 +1028,14 @@ pub fn patch_without_prompts(fields: &SharedFields, ids: &[&str]) -> Vec<SharedV
             summarize::prompts::TOPIC_SUMMARY_ID.into(),
         ));
     }
+    if fields
+        .default_live_prompt_id
+        .known()
+        .and_then(Option::as_deref)
+        .is_some_and(|id| ids.contains(&id))
+    {
+        patch.push(SharedValue::DefaultLivePromptId(None));
+    }
     let before = fields.type_prompt_map();
     let mut map = before.clone();
     for id in ids {
