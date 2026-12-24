@@ -1,6 +1,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { memo, type PointerEvent as ReactPointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commands, type LiveSummaryView } from "../bindings";
+import { Switch } from "../lib/Switch";
 import { sentence } from "../processing/describe";
 import { SummaryBody } from "./SummaryTab";
 import type { useLiveSummary } from "./useLiveSummary";
@@ -28,30 +29,11 @@ function store(key: string, value: string) {
   }
 }
 
-/// A smaller and quieter switch than the one in Settings: the recording page
-/// must not draw attention.
-function SheetSwitch({ checked, unavailable, onChange }: { checked: boolean; unavailable?: string | null; onChange: (next: boolean) => void }) {
+function SummaryIcon({ on }: { on: boolean }) {
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-label="Live Summary"
-      aria-checked={checked}
-      disabled={!!unavailable}
-      title={unavailable ?? undefined}
-      aria-description={unavailable ?? undefined}
-      onClick={() => onChange(!checked)}
-      className={`relative h-[16px] w-[28px] shrink-0 rounded-full transition-colors duration-150 before:absolute before:-inset-2 ${
-        checked ? "bg-label-secondary" : "bg-fill-pressed"
-      } outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent`}
-    >
-      <span
-        aria-hidden
-        className={`absolute top-[2px] left-[2px] size-[12px] rounded-full bg-group transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
-          checked ? "translate-x-[12px]" : ""
-        }`}
-      />
-    </button>
+    <svg aria-hidden viewBox="0 0 14 14" className={`size-[13px] shrink-0 ${on ? "text-accent" : "text-label-tertiary"}`}>
+      <path d="M1.5 3h11M4.5 7h8M4.5 11h5.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+    </svg>
   );
 }
 
@@ -99,10 +81,9 @@ function updateUnavailable({ view, paused, interrupted }: Props) {
 
 function statusText({ view, paused, interrupted }: Props, failure: string | null) {
   const parts = [];
-  if (!view.on) parts.push("Off");
-  else if (paused) parts.push("Paused");
-  else if (interrupted) parts.push("Recording interrupted");
-  else if (!view.updating && !view.markdown && !view.unavailable && !view.error) parts.push("Waiting for the first update");
+  if (view.on && paused) parts.push("Paused");
+  else if (view.on && interrupted) parts.push("Recording interrupted");
+  else if (view.on && !view.updating && !view.markdown && !view.unavailable && !view.error) parts.push("Waiting for the first update");
   if (view.gap) parts.push("Gap in the transcript");
   const error = failure ?? (view.on ? view.unavailable ?? view.error : null);
   if (error) parts.push(sentence(error));
@@ -228,7 +209,7 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
 
   const message = failure?.version === view.version ? failure.message : null;
   const compactOff = !open && !on && !message;
-  const status = compactOff ? "Off" : statusText(props, message);
+  const status = compactOff ? "" : statusText(props, message);
   const warning = message || (on && view.error) || (!compactOff && view.gap);
   const reason = updateUnavailable(props);
   return (
@@ -274,16 +255,13 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
           onClick={() => collapse(!collapsed)}
           className={`-ml-1.5 flex shrink-0 items-center gap-2 rounded-md px-1.5 py-[3px] font-medium enabled:hover:bg-fill outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent ${on || open ? "" : "text-label-secondary"}`}
         >
-          {hasContent && (
-            <svg aria-hidden viewBox="0 0 12 12" className={`size-3 text-label-secondary ${open ? "rotate-90" : ""}`}>
-              <path d="m4 2 4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          )}
+          <SummaryIcon on={on} />
           Live Summary
         </button>
-        <SheetSwitch
+        <Switch
+          label="Live Summary"
           checked={on}
-          unavailable={on ? null : view.unavailable}
+          disabledReason={on ? undefined : view.unavailable ?? undefined}
           onChange={(next) => void run(commands.setLiveSummaryOn(note_id, instance, next)).then(report)}
         />
         <p role="status" title={status} className={`min-w-0 flex-1 wrap-anywhere text-[0.85rem] ${warning ? "text-caution" : "text-label-secondary"}`}>

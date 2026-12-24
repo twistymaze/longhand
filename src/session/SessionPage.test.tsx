@@ -2849,6 +2849,7 @@ describe("Live Summary", () => {
     await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6, markdown: "Late" } }));
     expect(sheet().getByRole("switch").getAttribute("aria-checked")).toBe("false");
     expect(button.disabled).toBe(true);
+    expect(sheet().queryByText("Off")).toBeNull();
     expect(sheet().getByText("Friday")).toBeTruthy();
   });
 
@@ -2923,7 +2924,7 @@ describe("Live Summary", () => {
     };
     drag(50, 600);
     expect(title.getAttribute("aria-expanded")).toBe("false");
-    expect(sheet().getByRole("status").textContent).toBe("Off");
+    expect(sheet().getByRole("status").textContent).toBe("");
     expect(sheet().queryByRole("region", { name: "Live draft" })).toBeNull();
     fireEvent.click(title);
     expect(handle.getAttribute("aria-valuenow")).toBe(height);
