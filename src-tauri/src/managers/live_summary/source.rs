@@ -3,6 +3,7 @@ use crate::managers::live::{LiveRecognitionPhase, LiveTranscript};
 use session_core::note_folder::{READ_TIMEOUT, Read, read_timed_with};
 use std::path::PathBuf;
 use summarize::chunk::Turn;
+use unicode_segmentation::UnicodeSegmentation;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Key {
@@ -123,11 +124,15 @@ pub(super) fn snapshot(live: LiveTranscript, prior: &[Row], offset: u64) -> Vec<
     if let Some(part) = live.current {
         let key = Key::Part(part.segment, part.part);
         if !rows.iter().any(|row| row.key == key) {
-            // A committed suffix can still be a partial word.
-            let text = part
-                .committed
-                .trim_end_matches(|c: char| !c.is_whitespace())
-                .trim_end();
+            // Withhold only a word that continues into tentative text.
+            let combined = format!("{}{}", part.committed, part.tentative);
+            let boundary = combined
+                .split_word_bound_indices()
+                .map(|(start, word)| start + word.len())
+                .take_while(|&end| end <= part.committed.len())
+                .last()
+                .unwrap_or(0);
+            let text = part.committed[..boundary].trim_end();
             rows.push(Row {
                 key,
                 start: part.offset_ms + part.words.first().map_or(0, |w| w.start_ms),
@@ -191,6 +196,10 @@ mod tests {
         let first = snapshot(live.clone(), &[], 0);
         assert_eq!(first[0].text, "Launch");
         assert_eq!(first[0].end, 10_500);
+        let current = live.current.as_mut().unwrap();
+        current.committed = "明天发布".into();
+        current.tentative = "新版本".into();
+        assert_eq!(snapshot(live.clone(), &[], 0)[0].text, "明天发布");
         live.parts.push(LivePartText {
             segment: 1,
             part: 2,
