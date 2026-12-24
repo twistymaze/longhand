@@ -280,8 +280,10 @@ fn poll(
             if rows.is_empty() || (!d.view.behind && !d.manual) {
                 d.next = now + d.interval();
                 d.manual = false;
+                d.view.updating = false;
                 return false;
             }
+            d.view.updating = true;
             true
         })
         .ok_or(())?;
@@ -306,7 +308,6 @@ fn poll(
             if !notes.starts_with(&d.notes) {
                 d.rebuild();
             }
-            d.view.updating = true;
             d.next = now + d.interval();
             d.manual = false;
             Some(Work {
@@ -392,12 +393,12 @@ impl Draft {
         result: Result<String, &'static str>,
         rows: &[Row],
     ) -> Result<(), &'static str> {
-        self.view.updating = false;
         if !source::extends(rows, &work.rows) {
             self.rebuild();
             self.manual = true;
             return Ok(());
         }
+        self.view.updating = false;
         let markdown = result?;
         self.view.coverage_ms = work.rows.iter().map(|r| r.end).max().unwrap_or_default();
         self.accepted = work.rows.into();
@@ -477,6 +478,7 @@ mod tests {
     fn an_in_word_correction_in_flight_rebuilds_without_advancing_coverage() {
         let (mut draft, s, inputs) = setup();
         draft.view.markdown = "Last good draft".into();
+        draft.view.updating = true;
         let work = Work {
             generation: draft.view.generation,
             cancel: draft.cancel.clone(),
@@ -493,6 +495,7 @@ mod tests {
             .unwrap();
         assert!(draft.view.revising);
         assert!(draft.manual);
+        assert!(draft.view.updating);
         assert_eq!(draft.view.coverage_ms, 0);
         assert_eq!(draft.view.markdown, "Last good draft");
         assert!(draft.accepted.is_empty());

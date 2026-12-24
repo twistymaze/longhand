@@ -107,7 +107,6 @@ function statusText({ view, paused, interrupted }: Props, failure: string | null
     const time = new Date(view.updated_at_ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     parts.push("Updated " + time);
   }
-  if (view.revising) parts.push("Awaiting revision");
   if (view.gap) parts.push("Gap in the transcript");
   const error = failure ?? (view.on ? view.unavailable ?? view.error : null);
   if (error) parts.push(sentence(error));

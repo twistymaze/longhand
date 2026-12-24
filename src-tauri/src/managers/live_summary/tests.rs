@@ -14,9 +14,11 @@ fn disclosure_and_manual_refresh_share_one_clock() {
     d.disclose(now);
     assert!(!d.due(now + Duration::from_secs(119)));
     assert!(d.due(now + Duration::from_secs(120)));
-    d.manual = true;
+    d.request_update();
+    assert!(d.view.updating);
     assert!(d.due(now));
     d.invalidate();
+    assert!(!d.view.updating);
     assert!(!d.due(now + Duration::from_secs(300)));
 }
 #[test]

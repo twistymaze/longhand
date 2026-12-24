@@ -95,6 +95,12 @@ impl Draft {
     fn due(&self, now: Instant) -> bool {
         self.view.recording && self.view.on && self.disclosed && (self.manual || now >= self.next)
     }
+    fn request_update(&mut self) {
+        if self.view.on && !self.paused && !self.view.updating && self.view.unavailable.is_none() {
+            self.manual = true;
+            self.view.updating = true;
+        }
+    }
     fn suspend(&mut self) {
         self.cancel_work();
         self.paused = true;
@@ -268,7 +274,7 @@ pub fn update_live_summary(
     note_id: String,
     instance: u32,
 ) -> Result<LiveSummaryView, String> {
-    control(&app, &note_id, instance, |d| d.manual = d.view.on)
+    control(&app, &note_id, instance, Draft::request_update)
 }
 
 mod worker;

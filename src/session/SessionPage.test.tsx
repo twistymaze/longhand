@@ -2783,7 +2783,7 @@ describe("Live Summary", () => {
     expect(editor.contains(document.activeElement)).toBe(true);
     expect(selection.anchorNode).toBe(anchor);
     expect(selection.isCollapsed).toBe(false);
-    expect(sheet().getByRole("status").textContent).toMatch(/revision/i);
+    expect(sheet().getByRole("status").textContent).not.toMatch(/revision/i);
     expect(sheet().getByRole("status").textContent).not.toContain("Through");
     expect(sheet().getByText("Monday").closest('[aria-live="polite"], [role="status"]')).toBeNull();
     await act(async () => ipc.emit("live-summary-changed", { view: {
@@ -2839,7 +2839,7 @@ describe("Live Summary", () => {
     expect(button.textContent).toBe("Updating…");
     expect(sheet().getAllByText(/Updating…/)).toHaveLength(1);
     expect(sheet().getByRole("status").textContent).toContain("Updating live summary");
-    expect(sheet().getByRole("status").textContent).toContain("Awaiting revision");
+    expect(sheet().getByRole("status").textContent).not.toContain("Awaiting revision");
     expect(button.disabled).toBe(true);
     await act(async () => fireEvent.click(sheet().getByRole("switch")));
     expect(setOn).toHaveBeenCalledWith({ noteId: "rec", instance: 3, on: false });
