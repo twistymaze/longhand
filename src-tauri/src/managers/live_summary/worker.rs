@@ -248,6 +248,18 @@ fn poll(
         });
         return Ok(None);
     }
+    // A second Resume can follow an interrupted extension. Only the original
+    // segments are covered by the published transcript.
+    let mut offset = offset;
+    if offset > 0
+        && let Some(old) =
+            pipeline::old_audio::old_segments(&capture.session_dir(id)).map_err(|_| ())?
+    {
+        let segments = store.lock().map_err(|_| ())?.segments(id).map_err(|_| ())?;
+        if let Some(first_new) = segments.get(old.len()) {
+            offset = offset.min(first_new.offset_ms);
+        }
+    }
     let saved = match record.home_path {
         Some(home) if offset > 0 => match source::saved(home.into(), offset) {
             Ok(rows) => rows,
@@ -266,6 +278,7 @@ fn poll(
             if !d.matches(instance, generation) {
                 return false;
             }
+            d.offset = offset;
             if let Some((work, result)) = finished
                 && work.generation == generation
                 && let Err(reason) = d.finish(work, result, &rows)
