@@ -1,9 +1,9 @@
 family = "live-prompt-labels"
 rule = "Keep the display names of live prompts unique after adding labels for menu actions."
 state = "enforced"
-enforced_by = "npx vitest run src/settings/Recording.test.tsx -t "live prompt stays editable""
+enforced_by = "npx vitest run src/settings/Recording.test.tsx -t 'live prompt stays editable'"
 
 [[negative]]
 apply = "rules/negatives/live-prompt-labels.patch"
-run = "npx vitest run src/settings/Recording.test.tsx -t "live prompt stays editable""
+run = "npx vitest run src/settings/Recording.test.tsx -t 'live prompt stays editable'"
 expect = "the live prompt stays editable"

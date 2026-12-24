@@ -1,9 +1,9 @@
 family = "prompt-editor-selection"
 rule = "A late deletion preview must match the current editor and request."
 state = "enforced"
-enforced_by = "npx vitest run src/settings/Prompts.test.tsx -t "a late deletion preview""
+enforced_by = "npx vitest run src/settings/Prompts.test.tsx -t 'a late deletion preview'"
 
 [[negative]]
 apply = "rules/negatives/prompt-editor-selection.patch"
-run = "npx vitest run src/settings/Prompts.test.tsx -t "a late deletion preview""
+run = "npx vitest run src/settings/Prompts.test.tsx -t 'a late deletion preview'"
 expect = "a late deletion preview"
