@@ -2815,9 +2815,12 @@ describe("Live Summary", () => {
     await user.click(collapse);
     await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, generation: 5, version: 7 } }));
     expect(sheet().queryByRole("heading")).toBeNull();
-    expect(sheet().getByRole("status").textContent).toContain("Updated");
+    expect(sheet().queryByText(/Updated/)).toBeNull();
+    expect(sheet().queryByRole("button", { name: "Update now" })).toBeNull();
     await user.click(collapse);
     expect(sheet().getByText("Friday")).toBeTruthy();
+    expect(sheet().getByText(/Updated/)).toBeTruthy();
+    expect(sheet().getByRole("button", { name: "Update now" })).toBeTruthy();
     expect(ipc.calls.filter(({ cmd }) => cmd === "set_live_summary_on")).toHaveLength(1);
   });
 
@@ -2858,10 +2861,11 @@ describe("Live Summary", () => {
     start();
     await screen.findByText(/Set up an AI provider/);
     expect(shown).not.toHaveBeenCalled();
-    expect(sheet().getByRole("button", { name: "Update now" }).hasAttribute("disabled")).toBe(true);
+    expect(sheet().queryByRole("button", { name: "Update now" })).toBeNull();
     expect(screen.getByRole("textbox", { name: "My Notes" }).getAttribute("contenteditable")).toBe("true");
     await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6, error: "Provider timed out" } }));
-    expect(sheet().getByRole("status").textContent).toMatch(/Updated .*Provider timed out/);
+    expect(sheet().getByRole("status").textContent).toContain("Provider timed out");
+    expect(sheet().getByText(/Updated/)).toBeTruthy();
     expect(sheet().getByText("Friday")).toBeTruthy();
   });
 

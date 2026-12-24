@@ -103,10 +103,6 @@ function statusText({ view, paused, interrupted }: Props, failure: string | null
   else if (paused) parts.push("Paused");
   else if (interrupted) parts.push("Recording interrupted");
   else if (!view.updating && !view.markdown && !view.unavailable && !view.error) parts.push("Waiting for the first update");
-  if (view.updated_at_ms != null) {
-    const time = new Date(view.updated_at_ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-    parts.push("Updated " + time);
-  }
   if (view.gap) parts.push("Gap in the transcript");
   const error = failure ?? (view.on ? view.unavailable ?? view.error : null);
   if (error) parts.push(sentence(error));
@@ -285,25 +281,15 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
           )}
           Live Summary
         </button>
-        <p role="status" title={status} className={`min-w-0 flex-1 wrap-anywhere text-[0.85rem] ${warning ? "text-caution" : "text-label-secondary"}`}>
-          {status}
-          {view.updating && <span className="sr-only"> Updating live summary</span>}
-        </p>
-        <span className="inline-flex shrink-0" title={reason ?? undefined}>
-          <button
-            type="button"
-            disabled={reason !== null}
-            className="rounded px-1 text-[0.85rem] text-accent enabled:hover:underline outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:text-label-tertiary"
-            onClick={() => void run(commands.updateLiveSummary(note_id, instance)).then(report)}
-          >
-            {view.updating ? "Updating…" : "Update now"}
-          </button>
-        </span>
         <SheetSwitch
           checked={on}
           unavailable={on ? null : view.unavailable}
           onChange={(next) => void run(commands.setLiveSummaryOn(note_id, instance, next)).then(report)}
         />
+        <p role="status" title={status} className={`min-w-0 flex-1 wrap-anywhere text-[0.85rem] ${warning ? "text-caution" : "text-label-secondary"}`}>
+          {status}
+          {view.updating && <span className="sr-only"> Updating live summary</span>}
+        </p>
       </div>
       {hasContent && (
         <div
@@ -321,6 +307,25 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
             )}
           </div>
         </div>
+      )}
+      {open && (
+        <footer className="note-column flex w-full shrink-0 items-center justify-end gap-2 py-2 text-[0.85rem] text-label-secondary select-none">
+          {view.updated_at_ms != null && (
+            <span>
+              Updated {new Date(view.updated_at_ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}
+            </span>
+          )}
+          <span className="inline-flex shrink-0" title={reason ?? undefined}>
+            <button
+              type="button"
+              disabled={reason !== null}
+              className="rounded px-1 text-accent enabled:hover:underline outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent disabled:pointer-events-none disabled:text-label-tertiary"
+              onClick={() => void run(commands.updateLiveSummary(note_id, instance)).then(report)}
+            >
+              {view.updating ? "Updating…" : "Update now"}
+            </button>
+          </span>
+        </footer>
       )}
     </section>
   );
