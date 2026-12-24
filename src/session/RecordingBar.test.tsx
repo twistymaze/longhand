@@ -23,6 +23,7 @@ const capture: Capture = {
   status: null,
   input: "capturing",
   levels: [],
+  microphoneLevels: [],
   recordedMs: 0,
   lostReason: null,
   prompt: null,

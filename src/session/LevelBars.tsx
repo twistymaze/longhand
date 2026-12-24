@@ -1,5 +1,5 @@
 // Four small bars next to the Transcript tab label while a note records.
-// They show that the microphone hears the room: each bar is the peak of
+// Each bar shows the louder peak from the microphone or app audio for
 // one of the latest ticks, the newest on the right, and the bars go flat
 // on silence. The bars are the only motion on the recording page, and
 // they are small, so a glance is enough.

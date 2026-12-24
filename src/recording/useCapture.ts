@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, events, type Prompt, type RecordingStatus_Serialize as RecordingStatus } from "../bindings";
+import { commands, events, type CaptureTick, type Prompt, type RecordingStatus_Serialize as RecordingStatus } from "../bindings";
 import { type InputStatus, inputStatus } from "./inputStatus";
 import { usePrompt } from "./StillRecording";
+import { meterPeak } from "./meterPeak";
 
 /// 30 s of history at one peak per 250 ms.
 export const HISTORY = 120;
@@ -10,6 +11,7 @@ export type Capture = {
   status: RecordingStatus | null;
   input: InputStatus;
   levels: number[];
+  microphoneLevels: number[];
   /// Recorded so far, gaps between segments excluded: the elapsed time shown.
   recordedMs: number;
   lostReason: string | null;
@@ -20,7 +22,7 @@ export type Capture = {
 
 export function useCapture(): Capture {
   const [status, setStatus] = useState<RecordingStatus | null>(null);
-  const [levels, setLevels] = useState<number[]>([]);
+  const [ticks, setTicks] = useState<CaptureTick[]>([]);
   const [recordedMs, setRecordedMs] = useState(0);
   const [lostReason, setLostReason] = useState<string | null>(null);
   const [now, setNow] = useState(() => performance.now());
@@ -58,18 +60,14 @@ export function useCapture(): Capture {
         lastTickAt.current = performance.now();
         tickedSession.current = payload.note_id;
         setRecordedMs(payload.recorded_ms);
-        setLevels((l) => {
-          const next = l.length >= HISTORY ? l.slice(l.length - HISTORY + 1) : l.slice();
-          next.push(payload.peak ?? 0);
-          return next;
-        });
+        setTicks((previous) => [...previous.slice(1 - HISTORY), payload]);
       }),
       events.recordingChanged.listen(({ payload }) => {
         lastTickAt.current = null;
         startedAt.current = payload.note_id ? performance.now() : null;
         setLostReason(null);
         if (payload.note_id) {
-          setLevels([]);
+          setTicks([]);
         }
         void refresh();
       }),
@@ -98,6 +96,7 @@ export function useCapture(): Capture {
     return () => window.clearInterval(timer);
   }, [recording, paused]);
 
+  const microphoneLevels = ticks.map((tick) => tick.peak ?? 0);
   return {
     status,
     input: inputStatus({
@@ -108,9 +107,10 @@ export function useCapture(): Capture {
       lastTickAt: lastTickAt.current,
       startedAt: startedAt.current,
       now,
-      levels,
+      levels: microphoneLevels,
     }),
-    levels,
+    levels: ticks.map(meterPeak),
+    microphoneLevels,
     recordedMs,
     lostReason,
     prompt,

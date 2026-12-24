@@ -1,0 +1,9 @@
+family = "recording-meter"
+rule = "Show the louder microphone or app audio peak on both recording meters and use only microphone levels for input warnings."
+state = "enforced"
+enforced_by = "npm test"
+
+[[negative]]
+apply = "rules/negatives/microphone-only-meter.patch"
+run = "npx vitest run src/recording/useCapture.test.ts src/widget/RecordingWidget.test.tsx"
+expect = "the Transcript meter follows the louder source"

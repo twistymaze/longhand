@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { mockWindows } from "@tauri-apps/api/mocks";
 import type { Prompt_Serialize as Prompt, RecordingStatus_Serialize as RecordingStatus } from "../bindings";
 import { mockTauri } from "../test/tauri";
+import { barScale } from "../session/LevelBars";
 import { RecordingWidget } from "./RecordingWidget";
 
 const idle: RecordingStatus = {
@@ -88,15 +89,20 @@ describe("the pill", () => {
     expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
   });
 
-  test("a tick moves the time and the meter while the note records", async () => {
+  test.each([
+    { peak: 0.8, speaker_peak: null, expected: 0.8 },
+    { peak: 0, speaker_peak: 0.5, expected: 0.5 },
+    { peak: 0.01, speaker_peak: 0.5, expected: 0.5 },
+  ])("a tick moves the time and the meter with mic $peak and apps $speaker_peak", async ({ expected, ...levels }) => {
     const { tauri } = open(() => recording);
     await screen.findByRole("button", { name: "Pause" });
     await act(async () => {
-      await tauri.emit("capture-tick", { note_id: "s1", peak: 0.8, speaker_peak: null, recorded_ms: 95_000 });
+      await tauri.emit("capture-tick", { note_id: "s1", ...levels, recorded_ms: 95_000 });
     });
     expect(screen.getByText("00:01:35")).toBeTruthy();
     const bars = [...document.querySelectorAll<HTMLElement>("[data-bar]")];
-    expect(bars[bars.length - 1]?.style.transform).not.toBe("scaleY(0.2)");
+    expect(document.querySelector("[data-meter]")?.getAttribute("data-signal")).toBe("true");
+    expect(bars[bars.length - 1]?.style.transform).toBe(`scaleY(${barScale(expected)})`);
   });
 
   test("the pill reads the status again when it shows, with no tick", async () => {

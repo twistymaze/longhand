@@ -1,0 +1,9 @@
+diff --git a/src/recording/meterPeak.ts b/src/recording/meterPeak.ts
+index 35195f33..f8ee47ce 100644
+--- a/src/recording/meterPeak.ts
++++ b/src/recording/meterPeak.ts
+@@ -3,3 +3,3 @@
+ export function meterPeak(tick: CaptureTick): number {
+-  return Math.max(tick.peak ?? 0, tick.speaker_peak ?? 0);
++  return tick.peak ?? 0;
+ }
