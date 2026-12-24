@@ -2336,6 +2336,8 @@ export type PromptDeletion = PromptDeletion_Serialize | PromptDeletion_Deseriali
 export type PromptDeletion_Deserialize = {
 	active: boolean,
 	shared_live?: string | null,
+	default_final: string,
+	type_finals: { [key in string]: string },
 	final_types: string[],
 	live_types: string[],
 	settings_unavailable: boolean,
@@ -2349,6 +2351,8 @@ export type PromptDeletion_Deserialize = {
 export type PromptDeletion_Serialize = {
 	active: boolean,
 	shared_live: string | null,
+	default_final: string,
+	type_finals: { [key in string]: string },
 	final_types: string[],
 	live_types: string[],
 	settings_unavailable: boolean,

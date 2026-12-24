@@ -1010,9 +1010,8 @@ pub async fn delete_summary_prompt(
     let shared = Arc::clone(&shared);
     blocking(move || {
         let result = shared.delete_summary_prompt(&id, &confirmed)?;
-        if matches!(result, DeleteResult::Removed { .. }) {
-            settings::emit_settings_changed(&app);
-        }
+        // A new confirmation also refreshes the manager's shared snapshot.
+        settings::emit_settings_changed(&app);
         Ok(result)
     })
     .await

@@ -1,0 +1,9 @@
+family = "prompt-file-availability"
+rule = "Check new choices and deletion fallbacks against the remaining readable prompt files."
+state = "enforced"
+enforced_by = "uv run --no-project python -m unittest discover -s plugins/longhand/skills/longhand-notes/scripts/tests -t plugins/longhand/skills/longhand-notes/scripts -p test_check_settings.py"
+
+[[negative]]
+apply = "rules/negatives/prompt-file-availability.patch"
+run = "uv run --no-project python -m unittest discover -s plugins/longhand/skills/longhand-notes/scripts/tests -t plugins/longhand/skills/longhand-notes/scripts -p test_check_settings.py"
+expect = "test_an_existing_empty_prompt_cannot_be_the_new_live_default"

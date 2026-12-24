@@ -1,0 +1,9 @@
+family = "prompt-deletion-confirmation"
+rule = "Check the choices that the user confirmed against the same settings that supply the reset patch."
+state = "enforced"
+enforced_by = "cargo test -p longhand --lib managers::shared::tests::a_live_assignment_synced_after_removal"
+
+[[negative]]
+apply = "rules/negatives/prompt-deletion-confirmation.patch"
+run = "cargo test -p longhand --lib managers::shared::tests::a_live_assignment_synced_after_removal"
+expect = "a_live_assignment_synced_after_removal_survives_the_reset"

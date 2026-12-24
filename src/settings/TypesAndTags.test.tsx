@@ -68,8 +68,7 @@ function backend(
     },
     set_note_type_live_prompt: ({ name, promptId }) => {
       const id = promptId as string | null;
-
-        types = types.map((t) => (t.name === name ? { ...t, live_prompt_id: id } : t));
+      types = types.map((t) => (t.name === name ? { ...t, live_prompt_id: id } : t));
       return list();
     },
     set_note_type_prompt: ({ name, promptId }) => {
@@ -240,6 +239,26 @@ describe("TypesAndTags", () => {
       { name: "Pathfinder", promptId: null },
       { name: "General", promptId: "topic-summary" },
     ]);
+  });
+
+  test("a pending live prompt save holds all three type choices", async () => {
+    let finish!: () => void;
+    const saved = new Promise<void>((resolve) => { finish = resolve; });
+    backend({
+      set_note_type_live_prompt: async () => {
+        await saved;
+        return { types: [{ ...entry("General", 5, true, true), live_prompt_id: "" }], default_type: null };
+      },
+    });
+    renderPane();
+    await loaded();
+    await openType("General");
+    await userEvent.setup().selectOptions(promptPopup("Live prompt"), "Same as final");
+    for (const label of ["Live prompt", "Live Summary", "Summary prompt"]) {
+      expect(promptPopup(label).disabled).toBe(true);
+    }
+    finish();
+    await waitFor(() => expect(promptPopup("Live prompt").disabled).toBe(false));
   });
 
   test("General can inherit or follow its final prompt independently", async () => {

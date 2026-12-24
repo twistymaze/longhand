@@ -444,8 +444,12 @@ def compare_new_note(report, note):
         )
 
 
+def readable_prompt(info):
+    return not (info["unreadable"] or info["open"] or info["empty"])
+
+
 def valid_prompt_ids(prompts):
-    return set(lh.BUILT_IN_PROMPT_IDS) | {info["id"] for info in prompts.values()}
+    return set(lh.BUILT_IN_PROMPT_IDS) | {info["id"] for info in prompts.values() if readable_prompt(info)}
 
 
 def effective_types(settings, after_state):
@@ -726,6 +730,11 @@ def compare_prompts(report, before_state, after_state):
         if moved:
             continue
         report.changes.append("deleted: %s%s" % (folder, name))
+        if any(
+            readable_prompt(info) and info["id"] == old["id"] and info["texts"] == old["texts"]
+            for info in after.values()
+        ):
+            continue
         names_it = settings.get("active_summary_prompt") == old["id"] or (
             isinstance(settings.get("note_type_prompts"), dict)
             and old["id"] in settings["note_type_prompts"].values()

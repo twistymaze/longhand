@@ -1001,17 +1001,30 @@ pub fn set_prompt_title_text(
 /// as it was before the delete, or `None` when it does not parse: the
 /// settings that name the prompt then do not change.
 pub fn delete_prompt(root: &Path, id: &str) -> Result<Option<SettingsFile>, PromptError> {
+    delete_prompt_if(root, id, |_| true).map(|(_, settings)| settings)
+}
+
+/// Check the latest settings after scanning the folder. If the choices changed,
+/// return the new settings without removing files.
+pub fn delete_prompt_if(
+    root: &Path,
+    id: &str,
+    confirmed: impl FnOnce(Option<&SharedFields>) -> bool,
+) -> Result<(bool, Option<SettingsFile>), PromptError> {
     check_custom(id)?;
-    let settings = ensure_writable(root)?;
     let scan = scan_for_change(root)?;
     let prompt = scan.get(id).ok_or(PromptError::NoSuchPrompt)?;
+    let settings = ensure_writable(root)?;
+    if !confirmed(settings.as_ref().map(|s| &s.fields)) {
+        return Ok((false, settings));
+    }
     settle_copies(root, &scan, id)?;
     let folder = prompts_folder(root);
     for file_name in std::iter::once(&prompt.file_name).chain(&prompt.duplicates) {
         remove_if_present(root, &folder, file_name)?;
     }
     session_save::fsync::sync_dir(&folder)?;
-    Ok(settings)
+    Ok((true, settings))
 }
 
 /// The settings that a delete of the prompts `ids` changes (R4, R5, KTD6):

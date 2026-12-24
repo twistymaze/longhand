@@ -1,8 +1,20 @@
 import type { SummaryPromptEntry } from "../bindings";
 import { fieldClass } from "./ui";
 
-function promptName(name: string) {
-  return /^(Same as final|Default(?: \(.*\))?|Unavailable prompt)$/i.test(name) ? `${name} (prompt)` : name;
+export function promptLabels(prompts: SummaryPromptEntry[]) {
+  const labels = new Map<string, string>();
+  const names = new Set(prompts.map((p) => p.name.toLowerCase()));
+  for (const { id, name } of prompts) {
+    let label = name;
+    if (/^(Same as final|Default(?: \(.*\))?|Unavailable prompt)$/i.test(name)) {
+      label = `${name} (prompt)`;
+      let suffix = 2;
+      while (names.has(label.toLowerCase())) label = `${name} (prompt ${suffix++})`;
+      names.add(label.toLowerCase());
+    }
+    labels.set(id, label);
+  }
+  return labels;
 }
 
 export function LivePrompt({
@@ -19,12 +31,12 @@ export function LivePrompt({
   onChoose: (id: string | null) => void;
 }) {
   const canInherit = shared !== undefined;
-  const sharedName = prompts?.find((p) => p.id === shared)?.name;
-  const fallback = shared ? (sharedName ? promptName(sharedName) : "Unavailable prompt") : "Same as final";
+  const labels = promptLabels(prompts ?? []);
+  const fallback = shared ? labels.get(shared) ?? "Unavailable prompt" : "Same as final";
   const value = choice ? `id:${choice}` : canInherit && choice === null ? "default" : "final";
   return (
     <select
-      aria-label="Live prompt"
+      aria-label={canInherit ? "Live prompt" : "Default live prompt"}
       className={`${fieldClass} w-[14rem]`}
       value={value}
       disabled={disabled || prompts === null}
@@ -37,7 +49,7 @@ export function LivePrompt({
       {canInherit && <option value="default">Default ({fallback})</option>}
       <option value="final">Same as final</option>
       {prompts?.map((p) => (
-        <option key={p.id} value={`id:${p.id}`}>{promptName(p.name)}</option>
+        <option key={p.id} value={`id:${p.id}`}>{labels.get(p.id)}</option>
       ))}
       {choice && !prompts?.some((p) => p.id === choice) && <option value={value}>Unavailable prompt</option>}
     </select>

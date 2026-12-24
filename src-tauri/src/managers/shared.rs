@@ -241,6 +241,8 @@ pub fn seed_cache(
 pub struct PromptDeletion {
     pub active: bool,
     pub shared_live: Option<String>,
+    pub default_final: String,
+    pub type_finals: std::collections::BTreeMap<String, String>,
     pub final_types: Vec<String>,
     pub live_types: Vec<String>,
     pub settings_unavailable: bool,
@@ -248,14 +250,13 @@ pub struct PromptDeletion {
 }
 
 impl PromptDeletion {
-    fn read(root: &Path, id: &str) -> Result<Self, Failure> {
-        let Some(settings) = prompts::ensure_writable(root)? else {
-            return Ok(Self {
+    fn effects(fields: Option<&file::SharedFields>, id: &str) -> Self {
+        let Some(fields) = fields else {
+            return Self {
                 settings_unavailable: true,
                 ..Self::default()
-            });
+            };
         };
-        let fields = settings.fields;
         let mut live_types: Vec<_> = fields
             .live_definitions()
             .into_iter()
@@ -263,21 +264,57 @@ impl PromptDeletion {
             .map(|d| d.name)
             .collect();
         live_types.sort();
-        let final_types = fields
-            .type_prompt_map()
-            .into_iter()
-            .filter_map(|(name, choice)| (choice == id).then_some(name))
+        let mut type_finals = fields.type_prompt_map();
+        let final_types: Vec<_> = type_finals
+            .iter()
+            .filter(|(_, choice)| choice.as_str() == id)
+            .map(|(name, _)| name.clone())
             .collect();
-        Ok(Self {
-            active: fields
-                .active_summary_prompt
-                .known()
-                .is_some_and(|active| active == id),
-            shared_live: fields.default_live_prompt_id.known().cloned().flatten(),
+        let active = fields
+            .active_summary_prompt
+            .known()
+            .is_some_and(|active| active == id);
+        let shared_live = fields
+            .default_live_prompt_id
+            .known()
+            .cloned()
+            .flatten()
+            .filter(|choice| choice == id || !live_types.is_empty());
+        let uses_final = !final_types.is_empty()
+            || shared_live.as_deref() == Some(id)
+            || (shared_live.is_none() && !live_types.is_empty());
+        let default_final = fields
+            .active_summary_prompt
+            .known()
+            .filter(|_| uses_final && !active)
+            .cloned()
+            .unwrap_or_else(|| TOPIC_SUMMARY_ID.into());
+        type_finals.retain(|name, choice| {
+            choice != id
+                && (shared_live.as_deref() == Some(id)
+                    || (shared_live.is_none()
+                        && live_types.iter().any(|n| same_type_name(n, name))))
+        });
+        Self {
+            active,
+            default_final,
+            type_finals,
+            shared_live,
             final_types,
             live_types,
             settings_unavailable: false,
             types_unavailable: !fields.can_edit_types(),
+        }
+    }
+
+    // Sync clients do not take the app's writer lock. Compare the same
+    // settings snapshot that supplies the patch, after file removal.
+    fn reset(&self, root: &Path, id: &str) -> Result<bool, SaveError> {
+        file::update_settings(root, |fields| {
+            if &Self::effects(Some(fields), id) != self {
+                return Ok((Vec::new(), false));
+            }
+            Ok((prompts::patch_without_prompts(fields, &[id]), true))
         })
     }
 }
@@ -647,7 +684,11 @@ impl SharedSettingsManager {
             .root
             .clone()
             .ok_or(ReadOnlyCause::NoStorageFolder.message())?;
-        PromptDeletion::read(&root, id).map_err(Failure::message)
+        let settings = prompts::ensure_writable(&root).map_err(|e| Failure::from(e).message())?;
+        Ok(PromptDeletion::effects(
+            settings.as_ref().map(|s| &s.fields),
+            id,
+        ))
     }
 
     pub fn delete_summary_prompt(
@@ -655,23 +696,26 @@ impl SharedSettingsManager {
         id: &str,
         confirmed: &PromptDeletion,
     ) -> Result<DeleteResult, String> {
-        self.delete_with_reset(id, confirmed, prompts::clear_prompt_choices)
+        self.delete_with_reset(id, confirmed, |root| confirmed.reset(root, id))
     }
 
     fn delete_with_reset(
         &self,
         id: &str,
         confirmed: &PromptDeletion,
-        reset: impl Fn(&Path, &[&str]) -> Result<bool, SaveError>,
+        reset: impl Fn(&Path) -> Result<bool, SaveError>,
     ) -> Result<DeleteResult, String> {
         self.change_if(
             |root| {
-                let effects = PromptDeletion::read(root, id)?;
-                if &effects != confirmed {
+                let (removed, settings) = prompts::delete_prompt_if(root, id, |fields| {
+                    &PromptDeletion::effects(fields, id) == confirmed
+                })?;
+                if !removed {
+                    let effects = PromptDeletion::effects(settings.as_ref().map(|s| &s.fields), id);
                     return Ok(DeleteResult::Confirm { effects });
                 }
-                let reset_failed =
-                    prompts::delete_prompt(root, id)?.is_none() || reset(root, &[id]).is_err();
+                // Return a partial success so change_if cannot retry the removal.
+                let reset_failed = settings.is_none() || !reset(root).unwrap_or(false);
                 Ok(DeleteResult::Removed { reset_failed })
             },
             |result| {
@@ -3688,7 +3732,7 @@ mod tests {
         manager.set_default_live_prompt(Some(&id)).unwrap();
         let effects = manager.prompt_deletion(&id).unwrap();
         let result = manager
-            .delete_with_reset(&id, &effects, |_, _| Err(SaveError::Missing))
+            .delete_with_reset(&id, &effects, |_| Err(SaveError::Missing))
             .unwrap();
         assert_eq!(result, DeleteResult::Removed { reset_failed: true });
         assert!(find_prompt(folder.path(), &id).is_none());
@@ -3698,6 +3742,50 @@ mod tests {
             settings.live_summary_prompt_for_type(None).id,
             TOPIC_SUMMARY_ID
         );
+    }
+
+    #[test]
+    fn a_live_assignment_synced_after_removal_survives_the_reset() {
+        let (folder, _, manager) = with_types(&["Work"]);
+        let id = custom_prompt(&manager, "Brief", "One line.");
+        let effects = manager.prompt_deletion(&id).unwrap();
+        let result = manager
+            .delete_with_reset(&id, &effects, |root| {
+                file::save_settings(root, &[SharedValue::DefaultLivePromptId(Some(id.clone()))])?;
+                effects.reset(root, &id)
+            })
+            .unwrap();
+        assert_eq!(result, DeleteResult::Removed { reset_failed: true });
+        assert!(find_prompt(folder.path(), &id).is_none());
+        assert_eq!(settings_of(&manager).default_live_prompt_id, Some(id));
+    }
+
+    #[test]
+    fn unrelated_defaults_do_not_interrupt_prompt_deletion() {
+        let (_folder, _, manager) = with_types(&["Work"]);
+        let id = custom_prompt(&manager, "Unused", "One line.");
+        let effects = manager.prompt_deletion(&id).unwrap();
+        manager
+            .set_default_live_prompt(Some(PLAY_BY_PLAY_ID))
+            .unwrap();
+        manager.activate_prompt(PLAY_BY_PLAY_ID).unwrap();
+        assert_eq!(manager.prompt_deletion(&id).unwrap(), effects);
+    }
+
+    #[test]
+    fn changing_the_final_fallback_requires_a_new_deletion_confirmation() {
+        let (folder, _, manager) = with_types(&["Work"]);
+        let id = custom_prompt(&manager, "Brief", "One line.");
+        manager
+            .set_note_type_live_prompt("Work", Some(&id), &StorageFolders::default())
+            .unwrap();
+        let effects = manager.prompt_deletion(&id).unwrap();
+        manager.activate_prompt(PLAY_BY_PLAY_ID).unwrap();
+        assert!(matches!(
+            manager.delete_summary_prompt(&id, &effects).unwrap(),
+            DeleteResult::Confirm { .. }
+        ));
+        assert!(find_prompt(folder.path(), &id).is_some());
     }
 
     #[test]

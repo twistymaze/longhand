@@ -369,7 +369,7 @@ export function TypesAndTags({
               prompts={prompts}
               choice={page.prompt_choice}
               name={page.prompt_name}
-              disabled={locked}
+              disabled={locked || savingType}
               onChoose={(id) => setPrompt(page, id)}
             />
           </Row>
@@ -380,7 +380,7 @@ export function TypesAndTags({
               aria-label="Live Summary"
               className={`${fieldClass} w-[14rem]`}
               value={page.live_summary === null ? NONE : page.live_summary ? "on" : "off"}
-              disabled={locked}
+              disabled={locked || savingType}
               onChange={(e) => setLive(page, e.target.value === NONE ? null : e.target.value === "on")}
             >
               <option value={NONE}>{liveDefault ? "Default (On)" : "Default (Off)"}</option>
@@ -412,7 +412,7 @@ export function TypesAndTags({
               aria-label="New notes get the type"
               className={`${fieldClass} w-[14rem]`}
               value={defaultValue}
-              disabled={locked}
+              disabled={locked || savingType}
               onChange={(e) => setDefault(e.target.value === NONE ? null : e.target.value)}
             >
               <option value={NONE}>{GENERAL}</option>
@@ -474,7 +474,7 @@ export function TypesAndTags({
                       <SessionMenu
                         floating
                         label={`Actions for ${t.name}`}
-                        disabled={locked}
+                        disabled={locked || savingType}
                         items={menuItems(
                           () => setEditing({ list: "types", name: t.name }),
                           () => void deleteType(t),
@@ -502,7 +502,7 @@ export function TypesAndTags({
                 />
               </div>
             ) : (
-              <Button ref={addButton} disabled={locked} onClick={() => setEditing({ list: "add" })}>
+              <Button ref={addButton} disabled={locked || savingType} onClick={() => setEditing({ list: "add" })}>
                 Add Type…
               </Button>
             )}

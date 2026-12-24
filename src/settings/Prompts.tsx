@@ -11,6 +11,7 @@ import {
   type SummaryPromptList,
 } from "../bindings";
 import { defaultCloseSaveLimit, registerCloseSave } from "./closeSaves";
+import { promptLabels } from "./LivePrompt";
 import { MarkdownField } from "./MarkdownField";
 import { OwnSaves } from "./ownSaves";
 import {
@@ -26,8 +27,10 @@ import {
   useConfirm,
 } from "./ui";
 
-function deletionMessage(id: string, effects: PromptDeletion) {
-  const { final_types, live_types, shared_live } = effects;
+function deletionMessage(id: string, effects: PromptDeletion, prompts: SummaryPromptList["prompts"]) {
+  const { final_types, live_types, shared_live, default_final, type_finals } = effects;
+  const labels = promptLabels(prompts);
+  const label = (key: string) => labels.get(key) ?? "Unavailable prompt";
   const users = new Set([...final_types, ...live_types]).size;
   const messages = [];
   if (effects.settings_unavailable || effects.types_unavailable) {
@@ -36,16 +39,19 @@ function deletionMessage(id: string, effects: PromptDeletion) {
   if (users && !effects.types_unavailable) {
     messages.push(users === 1 ? "1 type uses this prompt." : `${users} types use this prompt.`);
     if (live_types.length) {
-      const fallback = shared_live && shared_live !== id ? "the live prompt in Recording" : "Same as final";
-      messages.push(`Live prompts using it change to Default (${fallback}).`);
+      const fallback = shared_live && shared_live !== id ? label(shared_live) : "Same as final";
+      messages.push(`Live prompts for ${live_types.join(", ")} change to Default (${fallback}).`);
     }
     if (final_types.length) {
-      const fallback = users === 1 ? "It changes to Default." : "They change to Default.";
-      messages.push(live_types.length ? "Final prompts using it change to Default." : fallback);
+      messages.push(`Final prompts for ${final_types.join(", ")} change to Default (${label(default_final)}).`);
     }
   }
   if (shared_live === id) messages.push("The live prompt in Recording changes to Same as final.");
   if (effects.active) messages.push("The default final prompt changes to Topic summary.");
+  if (shared_live === id || (!shared_live && live_types.length > 0)) {
+    const overrides = Object.entries(type_finals).map(([type, key]) => `${type} uses ${label(key)}.`);
+    messages.push(`Same as final uses ${label(default_final)} by default.`, ...overrides);
+  }
   messages.push("This can’t be undone.");
   return messages.join(" ");
 }
@@ -217,6 +223,7 @@ export function Prompts({
   };
   // The number of the last list read that started.
   const lastRead = useRef(0);
+  const deletionRequest = useRef(0);
   const [listError, setListError] = useState<string | null>(null);
   const [editorError, setEditorError] = useState<string | null>(null);
   // The error of the last failed save of each field. The editor shows it
@@ -341,6 +348,7 @@ export function Prompts({
   useEffect(() => {
     const remove = registerCloseSave(() => flush(), closeSaveLimit);
     return () => {
+      deletionRequest.current++;
       setSelectedId(null);
       void flush().finally(remove);
     };
@@ -479,6 +487,7 @@ export function Prompts({
   };
 
   const show = (id: string | null) => {
+    deletionRequest.current++;
     setEditorError(null);
     setListError(null);
     setSelectedId(id);
@@ -637,23 +646,33 @@ export function Prompts({
   };
   // A save of the same prompt that already started completes first.
   const remove = async () => {
+    const request = ++deletionRequest.current;
+    const current = () => deletionRequest.current === request && selectedRef.current === id;
     const preview = await commands.promptDeletion(id);
+    if (!current()) return;
     if (preview.status === "error") return setEditorError(preview.error);
     let effects = preview.data;
-    for (;;) {
-      const yes = await ask({ title: `Delete “${name}”?`, message: deletionMessage(id, effects), action: "Delete" });
-      if (!yes) return;
-      if (pending.current?.id === id) cancel();
-      await saving.current;
+    let prompts = list?.prompts ?? [];
+    while (current()) {
+      const yes = await ask({
+        title: `Delete “${name}”?`,
+        message: deletionMessage(id, effects, prompts),
+        action: "Delete",
+      });
+      if (!yes || !current()) return;
+      await flush(id);
+      if (!current()) return;
       ownDeletes.current.add(id);
       const result = await commands.deleteSummaryPrompt(id, effects);
       if (result.status === "error") {
         ownDeletes.current.delete(id);
-        return setEditorError(result.error);
+        if (current()) setEditorError(result.error);
+        return;
       }
       if (result.data.kind === "confirm") {
         ownDeletes.current.delete(id);
         effects = result.data.effects;
+        prompts = (await load())?.prompts ?? [];
         continue;
       }
       const keys = keysOf(id);
@@ -661,7 +680,7 @@ export function Prompts({
       setDrafts((m) => withoutAll(m, keys));
       setSaveErrors((m) => withoutAll(m, keys));
       setNameDrafts((m) => without(m, id));
-      show(null);
+      if (current()) show(null);
       if (result.data.reset_failed) {
         setListError("Longhand deleted the prompt but couldn’t reset all choices. They may use cached text until Longhand confirms the prompt is missing.");
       }

@@ -1,0 +1,7 @@
+--- a/src/settings/TypesAndTags.tsx
++++ b/src/settings/TypesAndTags.tsx
+@@ -382,3 +382,3 @@
+               value={page.live_summary === null ? NONE : page.live_summary ? "on" : "off"}
+-              disabled={locked || savingType}
++              disabled={locked}
+               onChange={(e) => setLive(page, e.target.value === NONE ? null : e.target.value === "on")}

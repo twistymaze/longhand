@@ -377,7 +377,7 @@ function LiveSummary({ settings, onSettings }: Pick<PaneProps, "settings" | "onS
         onSettings={onSettings}
         disabled={disabled}
       />
-      <Row label="Live prompt" detail="Same as final uses each type’s final summary prompt.">
+      <Row label="Default live prompt" detail="Same as final uses each type’s final summary prompt.">
         <LivePrompt
           prompts={prompts}
           choice={settings.default_live_prompt_id}

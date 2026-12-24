@@ -70,7 +70,7 @@ const readiness: Readiness = {
 
 /// A fake of the prompt commands that keeps its own list, as the backend does.
 /// The backend lists the custom prompts by name.
-const noChoices = { active: false, shared_live: null, final_types: [], live_types: [], settings_unavailable: false, types_unavailable: false };
+const noChoices = { default_final: "topic-summary", type_finals: {}, active: false, shared_live: null, final_types: [], live_types: [], settings_unavailable: false, types_unavailable: false };
 const removed = { kind: "removed", reset_failed: false };
 
 function backend(over: Record<string, CommandHandler> = {}) {
@@ -811,28 +811,70 @@ describe("Prompts", () => {
     return within(await screen.findByRole("alertdialog"));
   };
 
+  test("a late deletion preview cannot open over another prompt", async () => {
+    let finish!: (choice: typeof noChoices) => void;
+    const preview = new Promise<typeof noChoices>((resolve) => { finish = resolve; });
+    backend({ prompt_deletion: () => preview });
+    renderPrompts();
+    const user = userEvent.setup();
+    await selectCustom(user);
+    await user.click(button("Delete"));
+    await openPrompt("Topic summary", user);
+    await act(async () => finish(noChoices));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(title()).toBe("Topic summary");
+  });
+
   test("a new shared assignment asks again and reports a failed reset after removal", async () => {
-    let attempts = 0;
-    backend({
-      delete_summary_prompt: () => ++attempts === 1
-        ? { kind: "confirm", effects: { ...noChoices, shared_live: "c1", active: true } }
-        : { ...removed, reset_failed: true },
+    const revised = { ...noChoices, shared_live: "c1", active: true, type_finals: { Work: "play-by-play" } };
+    let deleted = false;
+    const tauri = backend({
+      summary_prompts: () => ({
+        prompts: [
+          { id: "play-by-play", name: "Play-by-play summary", built_in: true },
+          ...deleted ? [] : [{ id: "c1", name: "Team sync", text: "Sync text", title_text: "Sync title" }],
+        ],
+        active: "play-by-play",
+        text_limit: 4000,
+        title_text_limit: 1000,
+      }),
+      delete_summary_prompt: ({ confirmed }) => {
+        if (!(confirmed as typeof revised).active) return { kind: "confirm", effects: revised };
+        deleted = true;
+        return { ...removed, reset_failed: true };
+      },
     });
     renderPrompts();
     const dialog = await deleteCustom();
     const user = userEvent.setup();
     await user.click(dialog.getByRole("button", { name: "Delete" }));
-    expect(await screen.findByText(/Recording changes to Same as final.*Topic summary/)).toBeTruthy();
+    expect(await screen.findByText(/Recording changes to Same as final.*Topic summary.*Work uses Play-by-play summary/)).toBeTruthy();
     await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
     expect(await screen.findByText(/deleted.*couldn’t reset/)).toBeTruthy();
-    expect(attempts).toBe(2);
+    expect(tauri.calls.filter((c) => c.cmd === "delete_summary_prompt").map((c) => c.args.confirmed))
+      .toEqual([noChoices, revised]);
+    expect(screen.queryByRole("button", { name: /^Team sync/ })).toBeNull();
   });
 
   test("Delete of a prompt that one type uses says that one type uses it", async () => {
     backend(noteTypes([typeEntry("Standup", "c1"), typeEntry("Review", null, "c1"), typeEntry("Plan", "play-by-play")]));
     renderPrompts();
     const dialog = await deleteCustom();
-    expect(dialog.getByText(/^1 type uses this prompt\. It changes to Default\./)).toBeTruthy();
+    expect(dialog.getByText(/^1 type uses this prompt\. Final prompts for Standup change to Default \(Topic summary\)/)).toBeTruthy();
+  });
+
+  test("a live override falls back to the named Recording choice", async () => {
+    backend({ prompt_deletion: () => ({ ...noChoices, live_types: ["Work"], shared_live: "play-by-play" }) });
+    renderPrompts();
+    const dialog = await deleteCustom();
+    expect(dialog.getByText(/Live prompts for Work change to Default \(Play-by-play summary\)/)).toBeTruthy();
+  });
+
+  test("the deletion warning explains cached text when settings cannot be read", async () => {
+    backend({ prompt_deletion: () => ({ ...noChoices, settings_unavailable: true }) });
+    renderPrompts();
+    const dialog = await deleteCustom();
+    expect(dialog.getByText(/can’t reset all choices.*cached text/)).toBeTruthy();
   });
 
   test("Delete counts a type once when both prompts use it and includes live-only choices", async () => {
@@ -857,7 +899,7 @@ describe("Prompts", () => {
     backend(noteTypes([typeEntry("Standup", "c1"), typeEntry("Review", "c1")]));
     renderPrompts();
     const dialog = await deleteCustom();
-    expect(dialog.getByText(/^2 types use this prompt\. They change to Default\./)).toBeTruthy();
+    expect(dialog.getByText(/^2 types use this prompt\. Final prompts for .* change to Default \(Topic summary\)/)).toBeTruthy();
   });
 
   test("the footer says that the default prompt applies to each type set to Default", async () => {
