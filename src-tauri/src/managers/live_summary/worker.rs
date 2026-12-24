@@ -445,6 +445,31 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_shared_prompt_cancels_only_work_with_different_inputs() {
+        let (mut draft, mut settings, previous) = setup();
+        settings.live_summary = true;
+        draft.configure(&settings, &previous, true);
+        draft.disclose(Instant::now());
+        let cancel = draft.cancel.clone();
+        for id in [
+            summarize::prompts::TOPIC_SUMMARY_ID,
+            summarize::prompts::PLAY_BY_PLAY_ID,
+        ] {
+            settings
+                .type_prompts
+                .insert(id.into(), summarize::prompts::built_in(id).unwrap());
+            settings.default_live_prompt_id = Some(id.into());
+            let next = Inputs::read(&settings, None);
+            draft.configure(&settings, &next, true);
+            assert_eq!(cancel.is_cancelled(), id != previous.prompt.id);
+            assert_eq!(
+                draft.allowed(&settings, &previous),
+                id == previous.prompt.id
+            );
+        }
+    }
+
+    #[test]
     fn manual_update_before_speech_does_not_block_the_next_request() {
         let (mut draft, mut s, inputs) = setup();
         s.live_summary = true;

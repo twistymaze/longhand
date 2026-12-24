@@ -895,6 +895,7 @@ pub struct Settings {
     pub live_summary_overlap_minutes: u32,
     pub live_summary_refresh_minutes: u32,
     pub live_summary: bool,
+    pub default_live_prompt_id: Option<String>,
     /// Whether a recording that stops and cannot restart plays the alert
     /// sound (R9, KTD1). On by default. Test Sound plays when it is off.
     pub alert_sound: bool,
@@ -1151,6 +1152,7 @@ impl Default for Settings {
             microphone: None,
             apps: Vec::new(),
             live_summary: false,
+            default_live_prompt_id: None,
             live_summary_refresh_minutes: DEFAULT_LIVE_SUMMARY_REFRESH_MINUTES,
             live_summary_overlap_minutes: DEFAULT_LIVE_SUMMARY_OVERLAP_MINUTES,
             new_note_records: true,
@@ -1223,6 +1225,7 @@ impl Settings {
             chosen_recognition,
             microphone: local.microphone,
             apps: local.apps,
+            default_live_prompt_id: known_or(&fields.default_live_prompt_id, None),
             live_summary: known_or(&fields.live_summary, defaults.live_summary),
             live_summary_refresh_minutes: known_or(
                 &fields.live_summary_refresh_minutes,
@@ -1592,6 +1595,8 @@ impl Settings {
     pub fn live_summary_prompt_for_type(&self, note_type: Option<&str>) -> summarize::Prompt {
         shared_settings::note_types::definition_for(&self.live_types, note_type)
             .and_then(|d| d.live_prompt_id.as_ref())
+            .or(self.default_live_prompt_id.as_ref())
+            .filter(|id| !id.is_empty())
             .and_then(|id| self.type_prompts.get(id))
             .cloned()
             .unwrap_or_else(|| self.summary_prompt_for_type(note_type))

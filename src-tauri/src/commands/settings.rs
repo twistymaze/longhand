@@ -24,7 +24,9 @@ use crate::managers::settings::{
     self, KeyLocation, ListedApp, MicrophoneChoice, Settings, SpeakerCountSetting,
     SummaryPromptList,
 };
-use crate::managers::shared::{NoteTypeList, SharedSettingsManager, StorageFolders};
+use crate::managers::shared::{
+    DeleteResult, NoteTypeList, PromptDeletion, SharedSettingsManager, StorageFolders,
+};
 use crate::managers::{destination, watched_folder};
 use summarize::Provider;
 use summarize::provider::ThinkingLevel;
@@ -987,6 +989,15 @@ pub async fn set_summary_prompt_title_text(
     .await
 }
 
+#[tauri::command]
+pub async fn prompt_deletion(
+    shared: State<'_, Arc<SharedSettingsManager>>,
+    id: String,
+) -> Result<PromptDeletion, String> {
+    let shared = Arc::clone(&shared);
+    blocking(move || shared.prompt_deletion(&id)).await
+}
+
 /// Delete a custom summary prompt. The Topic summary becomes active when the
 /// deleted prompt was active (R4).
 #[tauri::command]
@@ -994,8 +1005,29 @@ pub async fn delete_summary_prompt(
     app: AppHandle,
     shared: State<'_, Arc<SharedSettingsManager>>,
     id: String,
+    confirmed: PromptDeletion,
+) -> Result<DeleteResult, String> {
+    let shared = Arc::clone(&shared);
+    blocking(move || {
+        let result = shared.delete_summary_prompt(&id, &confirmed)?;
+        if matches!(result, DeleteResult::Removed { .. }) {
+            settings::emit_settings_changed(&app);
+        }
+        Ok(result)
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn set_default_live_prompt(
+    app: AppHandle,
+    shared: State<'_, Arc<SharedSettingsManager>>,
+    id: Option<String>,
 ) -> Result<Settings, String> {
-    shared_change(app, &shared, move |shared| shared.delete_prompt(&id)).await
+    shared_change(app, &shared, move |shared| {
+        shared.set_default_live_prompt(id.as_deref())
+    })
+    .await
 }
 
 /// Make a summary prompt the one that the next summary uses (R1).
