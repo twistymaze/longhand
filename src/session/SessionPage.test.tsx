@@ -2822,7 +2822,7 @@ describe("Live Summary", () => {
   });
 
   test("manual refresh observes pause, pending update and Off, and keeps the draft readable", async () => {
-    const update = vi.fn(() => ({ ...draft, version: 6, updating: true }));
+    const update = vi.fn(() => ({ ...draft, version: 6, updating: true, revising: true }));
     const setOn = vi.fn(() => ({ ...draft, version: 7, on: false }));
     const ipc = setup({ update_live_summary: update, set_live_summary_on: setOn });
     const page = start();
@@ -2838,6 +2838,8 @@ describe("Live Summary", () => {
     expect(update).toHaveBeenCalledWith({ noteId: "rec", instance: 3 });
     expect(button.textContent).toBe("Updating…");
     expect(sheet().getAllByText(/Updating…/)).toHaveLength(1);
+    expect(sheet().getByRole("status").textContent).toContain("Updating live summary");
+    expect(sheet().getByRole("status").textContent).toContain("Awaiting revision");
     expect(button.disabled).toBe(true);
     await act(async () => fireEvent.click(sheet().getByRole("switch")));
     expect(setOn).toHaveBeenCalledWith({ noteId: "rec", instance: 3, on: false });
@@ -2867,7 +2869,7 @@ describe("Live Summary", () => {
     const ipc = setup({ live_summary: () => ({ ...draft, markdown: "", updated_at_ms: null }) });
     start();
     const box = await screen.findByRole("region", { name: "Live draft" });
-    Object.defineProperties(box, { scrollHeight: { value: 600 }, clientHeight: { value: 100 } });
+    Object.defineProperties(box, { scrollHeight: { get: () => box.textContent?.includes("New topic") ? 800 : 600 }, clientHeight: { value: 100 } });
     await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6 } }));
     expect(box.scrollTop).toBe(0);
     box.scrollTop = 500;
@@ -2875,7 +2877,31 @@ describe("Live Summary", () => {
     await act(async () => ipc.emit("live-summary-changed", { view: {
       ...draft, version: 7, markdown: draft.markdown + "\n\nNew topic",
     } }));
+    expect(box.scrollHeight).toBe(800);
     expect(box.scrollTop).toBe(500);
+  });
+
+  test("the second of two identical bullets stays visible when its list moves", async () => {
+    const markdown = "## First\n\n- Pending\n\n## Second\n\n- Pending";
+    const ipc = setup({ live_summary: () => ({ ...draft, markdown }) });
+    start();
+    const box = await screen.findByRole("region", { name: "Live draft" });
+    const bullets = box.querySelectorAll("li");
+    bullets[1].getBoundingClientRect = () => new DOMRect(0, -5, 100, 22);
+    box.scrollTop = 400;
+    fireEvent.scroll(box);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.tagName !== "LI") return new DOMRect();
+      return new DOMRect(0, this === box.querySelectorAll("li")[2] ? 30 : -200, 100, 22);
+    });
+    try {
+      await act(async () => ipc.emit("live-summary-changed", { view: {
+        ...draft, version: 6, markdown: "- Introduction\n\n" + markdown,
+      } }));
+      expect(box.scrollTop).toBe(435);
+    } finally {
+      rect.mockRestore();
+    }
   });
 
   test("dragging the divider collapses and reopens a retained draft while Off", async () => {

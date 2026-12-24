@@ -107,7 +107,7 @@ function statusText({ view, paused, interrupted }: Props, failure: string | null
     const time = new Date(view.updated_at_ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
     parts.push("Updated " + time);
   }
-  if (view.revising && !view.updating) parts.push("Awaiting revision");
+  if (view.revising) parts.push("Awaiting revision");
   if (view.gap) parts.push("Gap in the transcript");
   const error = failure ?? (view.on ? view.unavailable ?? view.error : null);
   if (error) parts.push(sentence(error));
@@ -198,17 +198,21 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
   };
 
   // Keep the first visible passage in place, even at the end of a draft.
-  const place = useRef<{ line: Element; text: string | null; offset: number } | null>(null);
+  const place = useRef<{ text: string; occurrence: number; offset: number } | null>(null);
   const remember = () => {
     const box = scroller.current;
     if (!box || !open) return;
     place.current = null;
     if (box.scrollTop <= 0) return;
     const top = box.getBoundingClientRect().top;
+    const seen = new Map<string, number>();
     for (const line of box.querySelectorAll("h3, p, li")) {
+      const text = line.textContent ?? "";
+      const occurrence = seen.get(text) ?? 0;
+      seen.set(text, occurrence + 1);
       const rect = line.getBoundingClientRect();
       if (rect.bottom > top) {
-        place.current = { line, text: line.textContent, offset: rect.top - top };
+        place.current = { text, occurrence, offset: rect.top - top };
         break;
       }
     }
@@ -218,18 +222,19 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
     if (!box || !open) return;
     const anchor = place.current;
     if (anchor) {
-      const line = anchor.line.isConnected && anchor.line.textContent === anchor.text
-        ? anchor.line
-        : Array.from(box.querySelectorAll("h3, p, li")).find((item) => item.textContent === anchor.text);
+      // Inserting a list can reuse the same element for a different occurrence.
+      const line = Array.from(box.querySelectorAll("h3, p, li"))
+        .filter((item) => item.textContent === anchor.text)[anchor.occurrence];
       if (line) {
-        anchor.line = line;
         box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.offset;
       }
     }
   }, [markdown, open, height, maxHeight]);
 
   const message = failure?.version === view.version ? failure.message : null;
-  const status = !open && !on && !message ? "Off" : statusText(props, message);
+  const compactOff = !open && !on && !message;
+  const status = compactOff ? "Off" : statusText(props, message);
+  const warning = message || (on && view.error) || (!compactOff && view.gap);
   const reason = updateUnavailable(props);
   return (
     <section
@@ -281,8 +286,9 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
           )}
           Live Summary
         </button>
-        <p role="status" title={status} className={`min-w-0 flex-1 wrap-anywhere text-[0.85rem] ${view.error || view.gap || message ? "text-caution" : "text-label-secondary"}`}>
+        <p role="status" title={status} className={`min-w-0 flex-1 wrap-anywhere text-[0.85rem] ${warning ? "text-caution" : "text-label-secondary"}`}>
           {status}
+          {view.updating && <span className="sr-only"> Updating live summary</span>}
         </p>
         <span className="inline-flex shrink-0" title={reason ?? undefined}>
           <button
