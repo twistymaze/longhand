@@ -835,3 +835,55 @@ fn a_type_prompt_that_this_computer_never_read_gives_no_prompt() {
         Some(&ActivePrompt::BuiltIn(summarize::prompts::topic_summary()))
     );
 }
+
+#[test]
+#[cfg(unix)]
+fn a_shared_live_prompt_alone_uses_the_cache_only_while_identity_is_uncertain() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let a = computer();
+    let b = computer();
+    a.join(root, JoinKind::ChangeOfFolder);
+    let prompt = create_prompt(root, "Brief", "Use one line.").unwrap();
+    a.save(
+        root,
+        &[SharedValue::DefaultLivePromptId(Some(prompt.id.clone()))],
+    );
+    let files = root.join(".longhand/prompts");
+    let path = files.join(&prompt.file_name);
+    let saved = fs::read(&path).unwrap();
+    b.join(root, JoinKind::ChangeOfFolder);
+    assert_eq!(
+        b.refresh(root).type_prompts[&prompt.id]
+            .prompt()
+            .unwrap()
+            .text,
+        "Use one line."
+    );
+    fs::write(&path, format!("---\nid: {}\n", prompt.id)).unwrap();
+    assert!(matches!(
+        b.refresh(root).type_prompts.get(&prompt.id),
+        Some(ActivePrompt::Custom {
+            from_cache: true,
+            ..
+        })
+    ));
+    fs::write(&path, saved).unwrap();
+    fs::write(root.join(".longhand/settings.json"), "{").unwrap();
+    let other = files.join("Other.md");
+    std::os::unix::fs::symlink("not-synced", &other).unwrap();
+    assert!(
+        shared_settings::prompts::delete_prompt(root, &prompt.id)
+            .unwrap()
+            .is_none()
+    );
+    assert!(matches!(
+        b.refresh(root).type_prompts.get(&prompt.id),
+        Some(ActivePrompt::Custom {
+            from_cache: true,
+            ..
+        })
+    ));
+    fs::remove_file(other).unwrap();
+    assert!(!b.refresh(root).type_prompts.contains_key(&prompt.id));
+}

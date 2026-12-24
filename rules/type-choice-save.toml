@@ -1,0 +1,9 @@
+family = "type-choice-save"
+rule = "Disable the other type choices while a type save is pending."
+state = "enforced"
+enforced_by = "npx vitest run src/settings/TypesAndTags.test.tsx -t 'a pending live prompt save'"
+
+[[negative]]
+apply = "rules/negatives/type-choice-save.patch"
+run = "npx vitest run src/settings/TypesAndTags.test.tsx -t 'a pending live prompt save'"
+expect = "a pending live prompt save"

@@ -52,6 +52,7 @@ pub const KEY_DEFAULT_NOTE_TYPE: &str = "default_note_type";
 pub const KEY_NOTE_TYPE_PROMPTS: &str = "note_type_prompts";
 pub const KEY_SHOW_RECORDING_WIDGET: &str = "show_recording_widget";
 pub const KEY_NOTE_TYPE_DEFINITIONS: &str = "note_type_definitions";
+pub const KEY_DEFAULT_LIVE_PROMPT_ID: &str = "default_live_prompt_id";
 pub const KEY_LIVE_SUMMARY: &str = "live_summary";
 pub const KEY_LIVE_SUMMARY_REFRESH_MINUTES: &str = "live_summary_refresh_minutes";
 pub const KEY_LIVE_SUMMARY_OVERLAP_MINUTES: &str = "live_summary_overlap_minutes";
@@ -364,6 +365,7 @@ pub struct SharedFields {
     /// on.
     pub show_recording_widget: Field<bool>,
     pub note_type_definitions: Field<Vec<Definition>>,
+    pub default_live_prompt_id: Field<Option<String>>,
     pub live_summary: Field<bool>,
     pub live_summary_refresh_minutes: Field<u32>,
     pub live_summary_overlap_minutes: Field<u32>,
@@ -417,6 +419,11 @@ impl SharedFields {
                 raw,
                 KEY_NOTE_TYPE_DEFINITIONS,
                 |defs: &Vec<Definition>| valid_definitions(defs),
+            ),
+            default_live_prompt_id: parse(
+                raw,
+                KEY_DEFAULT_LIVE_PROMPT_ID,
+                |id: &Option<String>| id.as_ref().is_none_or(|id| !id.is_empty()),
             ),
             live_summary: parse(raw, KEY_LIVE_SUMMARY, |_| true),
             live_summary_refresh_minutes: parse(
@@ -530,6 +537,10 @@ impl SharedFields {
                 KEY_NOTE_TYPE_DEFINITIONS,
                 unknown(&self.note_type_definitions),
             ),
+            (
+                KEY_DEFAULT_LIVE_PROMPT_ID,
+                unknown(&self.default_live_prompt_id),
+            ),
             (KEY_LIVE_SUMMARY, unknown(&self.live_summary)),
             (
                 KEY_LIVE_SUMMARY_REFRESH_MINUTES,
@@ -609,6 +620,7 @@ pub enum SharedValue {
     NoteTypePrompts(BTreeMap<String, String>),
     ShowRecordingWidget(bool),
     NoteTypeDefinitions(Vec<Definition>),
+    DefaultLivePromptId(Option<String>),
     LiveSummary(bool),
     LiveSummaryRefreshMinutes(u32),
     LiveSummaryOverlapMinutes(u32),
@@ -638,6 +650,7 @@ impl SharedValue {
             SharedValue::NoteTypePrompts(_) => KEY_NOTE_TYPE_PROMPTS,
             SharedValue::ShowRecordingWidget(_) => KEY_SHOW_RECORDING_WIDGET,
             SharedValue::NoteTypeDefinitions(_) => KEY_NOTE_TYPE_DEFINITIONS,
+            SharedValue::DefaultLivePromptId(_) => KEY_DEFAULT_LIVE_PROMPT_ID,
             SharedValue::LiveSummary(_) => KEY_LIVE_SUMMARY,
             SharedValue::LiveSummaryRefreshMinutes(_) => KEY_LIVE_SUMMARY_REFRESH_MINUTES,
             SharedValue::LiveSummaryOverlapMinutes(_) => KEY_LIVE_SUMMARY_OVERLAP_MINUTES,
@@ -667,6 +680,7 @@ impl SharedValue {
             SharedValue::NoteTypePrompts(map) => serde_json::to_value(map),
             SharedValue::ShowRecordingWidget(on) => serde_json::to_value(on),
             SharedValue::NoteTypeDefinitions(value) => serde_json::to_value(value),
+            SharedValue::DefaultLivePromptId(value) => serde_json::to_value(value),
             SharedValue::LiveSummary(value) => serde_json::to_value(value),
             SharedValue::LiveSummaryRefreshMinutes(value) => serde_json::to_value(value),
             SharedValue::LiveSummaryOverlapMinutes(value) => serde_json::to_value(value),
@@ -989,6 +1003,7 @@ pub fn default_settings() -> Map<String, Value> {
         SharedValue::AudioRemoval(AudioRemoval::default()),
         SharedValue::TranscriptRemoval(TranscriptRemoval::default()),
         SharedValue::ShowRecordingWidget(true),
+        SharedValue::DefaultLivePromptId(None),
         SharedValue::LiveSummary(false),
         SharedValue::LiveSummaryRefreshMinutes(DEFAULT_LIVE_SUMMARY_REFRESH_MINUTES),
         SharedValue::LiveSummaryOverlapMinutes(DEFAULT_LIVE_SUMMARY_OVERLAP_MINUTES),

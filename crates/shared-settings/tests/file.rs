@@ -1426,3 +1426,29 @@ fn definitions_alone_supply_the_compatible_fields_and_live_prompts() {
     );
     assert_eq!(on_disk(root.path()), raw);
 }
+
+#[test]
+fn live_prompt_references_keep_explicit_final_separate_from_inheritance() {
+    let root = folder();
+    let raw = json!({"default_live_prompt_id":"brief", "note_type_definitions":[
+        {"name":"General", "live_prompt_id":""},
+        {"name":"Work", "live_prompt_id":"brief", "extra":true},
+        {"name":"Home"}
+    ]});
+    write_raw(root.path(), &raw);
+    save_settings(root.path(), &[SharedValue::LiveSummary(true)]).unwrap();
+    let fields = parsed(root.path()).fields;
+    assert_eq!(
+        fields.type_prompt_ids().collect::<Vec<_>>(),
+        ["brief", "brief"]
+    );
+    shared_settings::prompts::clear_prompt_choices(root.path(), &["brief"]).unwrap();
+    let saved = on_disk(root.path());
+    assert_eq!(saved.get("default_live_prompt_id"), Some(&json!(null)));
+    assert_eq!(saved["note_type_definitions"][0]["live_prompt_id"], "");
+    assert_eq!(
+        saved["note_type_definitions"][2],
+        json!({"name":"Work","extra":true})
+    );
+    assert_eq!(saved["note_type_definitions"][1], json!({"name":"Home"}));
+}

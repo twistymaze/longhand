@@ -104,6 +104,7 @@ export const commands = {
 	 */
 	appIcon: (path: string, options?: InvokeOptions) => typedError<string | null, string>(__TAURI_INVOKE("app_icon", { path }, options)),
 	setLiveSummary: (enabled: boolean, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary", { enabled }, options)),
+	setDefaultLivePrompt: (id: string | null, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_default_live_prompt", { id }, options)),
 	setLiveSummaryRefreshMinutes: (minutes: number, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary_refresh_minutes", { minutes }, options)),
 	setLiveSummaryOverlapMinutes: (minutes: number, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary_overlap_minutes", { minutes }, options)),
 	/**
@@ -223,11 +224,12 @@ export const commands = {
 	setSummaryPromptText: (id: string, text: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_summary_prompt_text", { id, text }, options)),
 	/** Save the title text of a custom summary prompt. It can be empty (R4). */
 	setSummaryPromptTitleText: (id: string, text: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_summary_prompt_title_text", { id, text }, options)),
+	promptDeletion: (id: string, options?: InvokeOptions) => typedError<PromptDeletion_Serialize, string>(__TAURI_INVOKE("prompt_deletion", { id }, options)),
 	/**
 	 * Delete a custom summary prompt. The Topic summary becomes active when the
 	 * deleted prompt was active (R4).
 	 */
-	deleteSummaryPrompt: (id: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("delete_summary_prompt", { id }, options)),
+	deleteSummaryPrompt: (id: string, confirmed: PromptDeletion_Deserialize, options?: InvokeOptions) => typedError<DeleteResult_Serialize, string>(__TAURI_INVOKE("delete_summary_prompt", { id, confirmed }, options)),
 	/** Make a summary prompt the one that the next summary uses (R1). */
 	activateSummaryPrompt: (id: string, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("activate_summary_prompt", { id }, options)),
 	/**
@@ -1181,6 +1183,12 @@ export type DamagedFile_Serialize = {
 	line: number | null,
 };
 
+export type DeleteResult = DeleteResult_Serialize | DeleteResult_Deserialize;
+
+export type DeleteResult_Deserialize = { kind: "confirm"; effects: PromptDeletion_Deserialize } | { kind: "removed"; reset_failed: boolean };
+
+export type DeleteResult_Serialize = { kind: "confirm"; effects: PromptDeletion_Serialize } | { kind: "removed"; reset_failed: boolean };
+
 /**
  *  Why a delete did not complete (R8, R33). Nothing after the failed step
  *  changed.
@@ -2034,7 +2042,7 @@ export type NoteTypeEntry_Deserialize = {
 	prompt_choice?: string | null,
 	/**  None inherits the Recording setting. */
 	live_summary?: boolean | null,
-	/**  None follows the effective final prompt. */
+	/**  None inherits Recording. An empty ID follows this type’s final prompt. */
 	live_prompt_id?: string | null,
 	/**
 	 *  The name of the prompt of `prompt_choice`, from the last copy that
@@ -2080,7 +2088,7 @@ export type NoteTypeEntry_Serialize = {
 	prompt_choice: string | null,
 	/**  None inherits the Recording setting. */
 	live_summary: boolean | null,
-	/**  None follows the effective final prompt. */
+	/**  None inherits Recording. An empty ID follows this type’s final prompt. */
 	live_prompt_id: string | null,
 	/**
 	 *  The name of the prompt of `prompt_choice`, from the last copy that
@@ -2314,6 +2322,42 @@ export type PromisedFiles =
  *  settings snapshot of the recording.
  */
 export type Prompt = Prompt_Serialize | Prompt_Deserialize;
+
+/**
+ *  The choices a deletion can reset. Compare names as well as counts so
+ *  that a sync cannot replace one affected type with another unnoticed.
+ */
+export type PromptDeletion = PromptDeletion_Serialize | PromptDeletion_Deserialize;
+
+/**
+ *  The choices a deletion can reset. Compare names as well as counts so
+ *  that a sync cannot replace one affected type with another unnoticed.
+ */
+export type PromptDeletion_Deserialize = {
+	active: boolean,
+	shared_live?: string | null,
+	default_final: string,
+	type_finals: { [key in string]: string },
+	final_types: string[],
+	live_types: string[],
+	settings_unavailable: boolean,
+	types_unavailable: boolean,
+};
+
+/**
+ *  The choices a deletion can reset. Compare names as well as counts so
+ *  that a sync cannot replace one affected type with another unnoticed.
+ */
+export type PromptDeletion_Serialize = {
+	active: boolean,
+	shared_live: string | null,
+	default_final: string,
+	type_finals: { [key in string]: string },
+	final_types: string[],
+	live_types: string[],
+	settings_unavailable: boolean,
+	types_unavailable: boolean,
+};
 
 /**
  *  The prompt "Keep recording?" of the note that records (R5, R9). It
@@ -3460,6 +3504,7 @@ export type Settings_Deserialize = {
 	live_summary_overlap_minutes: number,
 	live_summary_refresh_minutes: number,
 	live_summary: boolean,
+	default_live_prompt_id?: string | null,
 	/**
 	 *  Whether a recording that stops and cannot restart plays the alert
 	 *  sound (R9, KTD1). On by default. Test Sound plays when it is off.
@@ -3650,6 +3695,7 @@ export type Settings_Serialize = {
 	live_summary_overlap_minutes: number,
 	live_summary_refresh_minutes: number,
 	live_summary: boolean,
+	default_live_prompt_id: string | null,
 	/**
 	 *  Whether a recording that stops and cannot restart plays the alert
 	 *  sound (R9, KTD1). On by default. Test Sound plays when it is off.

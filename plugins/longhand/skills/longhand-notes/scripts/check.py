@@ -444,8 +444,12 @@ def compare_new_note(report, note):
         )
 
 
+def readable_prompt(info):
+    return not (info["unreadable"] or info["open"] or info["empty"])
+
+
 def valid_prompt_ids(prompts):
-    return set(lh.BUILT_IN_PROMPT_IDS) | {info["id"] for info in prompts.values()}
+    return set(lh.BUILT_IN_PROMPT_IDS) | {info["id"] for info in prompts.values() if readable_prompt(info)}
 
 
 def effective_types(settings, after_state):
@@ -471,7 +475,9 @@ def check_setting(report, key, value, settings, after_state):
         minimum = 1 if key == "live_summary_refresh_minutes" else 0
         if not is_int(value) or not minimum <= value <= 4294967295:
             report.problems.append("%s must be whole minutes from %d to 4294967295." % (where, minimum))
-    elif key == "active_summary_prompt":
+    elif key == "default_live_prompt_id" and value is None:
+        return
+    elif key in ("active_summary_prompt", "default_live_prompt_id"):
         if not isinstance(value, str) or value not in ids:
             report.problems.append("%s must be the id of a prompt: %r is not." % (where, value))
     elif key == "audio_removal":
@@ -593,6 +599,8 @@ def check_definitions(report, old, settings, ids):
             report.problems.append("%s: %r needs true or false for live_summary." % (where, name))
         for key in ("prompt_id", "live_prompt_id"):
             if key not in entry or (isinstance(entry[key], str) and entry[key] in ids):
+                continue
+            if key == "live_prompt_id" and entry[key] in (None, ""):
                 continue
             if key == "live_prompt_id" and isinstance(entry[key], str) and entry[key] == previous.get(key):
                 report.not_checked.append(
@@ -722,6 +730,11 @@ def compare_prompts(report, before_state, after_state):
         if moved:
             continue
         report.changes.append("deleted: %s%s" % (folder, name))
+        if any(
+            readable_prompt(info) and info["id"] == old["id"] and info["texts"] == old["texts"]
+            for info in after.values()
+        ):
+            continue
         names_it = settings.get("active_summary_prompt") == old["id"] or (
             isinstance(settings.get("note_type_prompts"), dict)
             and old["id"] in settings["note_type_prompts"].values()
@@ -730,8 +743,10 @@ def compare_prompts(report, before_state, after_state):
         live = isinstance(definitions, list) and any(
             isinstance(entry, dict) and entry.get("live_prompt_id") == old["id"] for entry in definitions
         )
+        if settings.get("default_live_prompt_id") == old["id"]:
+            report.changes.append("  Recording returns to Same as final when Longhand clears the reference.")
         if live:
-            report.changes.append("  Live Summary uses Same as final when Longhand clears the reference.")
+            report.changes.append("  Live type choices return to Default when Longhand clears the reference.")
         if names_it:
             report.changes.append(
                 "  The settings that name it use the default prompt now. Longhand removes the references later."

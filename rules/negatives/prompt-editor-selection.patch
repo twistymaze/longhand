@@ -1,0 +1,7 @@
+--- a/src/settings/Prompts.tsx
++++ b/src/settings/Prompts.tsx
+@@ -649,3 +649,3 @@
+     const request = ++deletionRequest.current;
+-    const current = () => deletionRequest.current === request && selectedRef.current === id;
++    const current = () => true;
+     const preview = await commands.promptDeletion(id);

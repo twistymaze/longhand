@@ -1,0 +1,7 @@
+--- a/src-tauri/src/managers/shared.rs
++++ b/src-tauri/src/managers/shared.rs
+@@ -313,3 +313,3 @@
+         file::update_settings(root, |fields| {
+-            if &Self::effects(Some(fields), id) != self {
++            if false {
+                 return Ok((Vec::new(), false));

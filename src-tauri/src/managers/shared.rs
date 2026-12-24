@@ -235,6 +235,97 @@ pub fn seed_cache(
     Ok(true)
 }
 
+/// The choices a deletion can reset. Compare names as well as counts so
+/// that a sync cannot replace one affected type with another unnoticed.
+#[derive(Serialize, serde::Deserialize, Type, Debug, PartialEq, Eq, Default)]
+pub struct PromptDeletion {
+    pub active: bool,
+    pub shared_live: Option<String>,
+    pub default_final: String,
+    pub type_finals: std::collections::BTreeMap<String, String>,
+    pub final_types: Vec<String>,
+    pub live_types: Vec<String>,
+    pub settings_unavailable: bool,
+    pub types_unavailable: bool,
+}
+
+impl PromptDeletion {
+    fn effects(fields: Option<&file::SharedFields>, id: &str) -> Self {
+        let Some(fields) = fields else {
+            return Self {
+                settings_unavailable: true,
+                ..Self::default()
+            };
+        };
+        let mut live_types: Vec<_> = fields
+            .live_definitions()
+            .into_iter()
+            .filter(|d| d.live_prompt_id.as_deref() == Some(id))
+            .map(|d| d.name)
+            .collect();
+        live_types.sort();
+        let mut type_finals = fields.type_prompt_map();
+        let final_types: Vec<_> = type_finals
+            .iter()
+            .filter(|(_, choice)| choice.as_str() == id)
+            .map(|(name, _)| name.clone())
+            .collect();
+        let active = fields
+            .active_summary_prompt
+            .known()
+            .is_some_and(|active| active == id);
+        let shared_live = fields
+            .default_live_prompt_id
+            .known()
+            .cloned()
+            .flatten()
+            .filter(|choice| choice == id || !live_types.is_empty());
+        let uses_final = !final_types.is_empty()
+            || shared_live.as_deref() == Some(id)
+            || (shared_live.is_none() && !live_types.is_empty());
+        let default_final = fields
+            .active_summary_prompt
+            .known()
+            .filter(|_| uses_final && !active)
+            .cloned()
+            .unwrap_or_else(|| TOPIC_SUMMARY_ID.into());
+        type_finals.retain(|name, choice| {
+            choice != id
+                && (shared_live.as_deref() == Some(id)
+                    || (shared_live.is_none()
+                        && live_types.iter().any(|n| same_type_name(n, name))))
+        });
+        Self {
+            active,
+            default_final,
+            type_finals,
+            shared_live,
+            final_types,
+            live_types,
+            settings_unavailable: false,
+            types_unavailable: !fields.can_edit_types(),
+        }
+    }
+
+    // Sync clients do not take the app's writer lock. Compare the same
+    // settings snapshot that supplies the patch, after file removal.
+    fn reset(&self, root: &Path, id: &str) -> Result<bool, SaveError> {
+        file::update_settings(root, |fields| {
+            if &Self::effects(Some(fields), id) != self {
+                return Ok((Vec::new(), false));
+            }
+            Ok((prompts::patch_without_prompts(fields, &[id]), true))
+        })
+    }
+}
+
+#[derive(Serialize, Type, Debug, PartialEq, Eq)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DeleteResult {
+    Confirm { effects: PromptDeletion },
+    Removed { reset_failed: bool },
+}
+
 /// Why a change of the shared files failed.
 enum Failure {
     /// The folder has no settings file. A join fills it (KTD8).
@@ -585,18 +676,69 @@ impl SharedSettingsManager {
         })
     }
 
-    /// Remove a custom prompt. When it was active, the Topic summary becomes
-    /// active in the same change (R4). Each type that chose it changes to
-    /// "Default" in the same save (R5, KTD6).
-    pub fn delete_prompt(&self, id: &str) -> Result<(), String> {
-        self.change(|root| {
-            // While the settings file does not parse, the settings that name
-            // the prompt stay, and the prompt is missing (R20, R22).
-            if prompts::delete_prompt(root, id)?.is_some() {
-                prompts::clear_prompt_choices(root, &[id])?;
+    /// Read the impact first. Only remove the file when it still matches
+    /// the confirmation. A preview cannot trigger repair of missing files.
+    pub fn prompt_deletion(&self, id: &str) -> Result<PromptDeletion, String> {
+        let root = self
+            .lock()
+            .root
+            .clone()
+            .ok_or(ReadOnlyCause::NoStorageFolder.message())?;
+        let settings = prompts::ensure_writable(&root).map_err(|e| Failure::from(e).message())?;
+        Ok(PromptDeletion::effects(
+            settings.as_ref().map(|s| &s.fields),
+            id,
+        ))
+    }
+
+    pub fn delete_summary_prompt(
+        &self,
+        id: &str,
+        confirmed: &PromptDeletion,
+    ) -> Result<DeleteResult, String> {
+        self.delete_with_reset(id, confirmed, |root| confirmed.reset(root, id))
+    }
+
+    fn delete_with_reset(
+        &self,
+        id: &str,
+        confirmed: &PromptDeletion,
+        reset: impl Fn(&Path) -> Result<bool, SaveError>,
+    ) -> Result<DeleteResult, String> {
+        self.change_if(
+            |root| {
+                let (removed, settings) = prompts::delete_prompt_if(root, id, |fields| {
+                    &PromptDeletion::effects(fields, id) == confirmed
+                })?;
+                if !removed {
+                    let effects = PromptDeletion::effects(settings.as_ref().map(|s| &s.fields), id);
+                    return Ok(DeleteResult::Confirm { effects });
+                }
+                // Return a partial success so change_if cannot retry the removal.
+                let reset_failed = settings.is_none() || !reset(root).unwrap_or(false);
+                Ok(DeleteResult::Removed { reset_failed })
+            },
+            |result| {
+                matches!(
+                    result,
+                    DeleteResult::Removed {
+                        reset_failed: false
+                    }
+                )
+            },
+        )
+    }
+
+    #[cfg(test)]
+    fn delete_prompt(&self, id: &str) -> Result<(), String> {
+        let effects = self.prompt_deletion(id)?;
+        assert_eq!(
+            self.delete_summary_prompt(id, &effects)?,
+            DeleteResult::Removed {
+                reset_failed: false
             }
-            Ok(())
-        })
+        );
+        Ok(())
     }
 
     /// Save the Background text that each summary uses (R4, R5). Only a
@@ -604,6 +746,19 @@ impl SharedSettingsManager {
     /// file (KTD2).
     pub fn set_background(&self, text: &str) -> Result<(), String> {
         self.change(|root| background::save_background(root, text).map_err(Failure::from))
+    }
+
+    pub fn set_default_live_prompt(&self, id: Option<&str>) -> Result<(), String> {
+        self.change(|root| {
+            if id.is_some_and(|id| find_prompt(root, id).is_none()) {
+                return Err(Failure::Refused(NO_SUCH_PROMPT.into()));
+            }
+            file::save_settings(
+                root,
+                &[SharedValue::DefaultLivePromptId(id.map(str::to_owned))],
+            )?;
+            Ok(())
+        })
     }
 
     /// Make a prompt the one that the next summary uses (R1).
@@ -639,6 +794,14 @@ impl SharedSettingsManager {
     /// join, and `op` runs again (KTD8).
     /// The caller holds no lock: this takes the writer lock.
     fn change<T>(&self, op: impl Fn(&Path) -> Result<T, Failure>) -> Result<T, String> {
+        self.change_if(op, |_| true)
+    }
+
+    fn change_if<T>(
+        &self,
+        op: impl Fn(&Path) -> Result<T, Failure>,
+        changed: impl FnOnce(&T) -> bool,
+    ) -> Result<T, String> {
         let _writer = self.writer();
         let (root, join_first) = {
             let mut inner = self.lock();
@@ -656,7 +819,7 @@ impl SharedSettingsManager {
             self.join(Some(JoinKind::SameFolder));
             result = op(&root);
         }
-        if result.is_ok() {
+        if result.as_ref().is_ok_and(changed) {
             self.repair(&root);
             update_agent_block(&root);
         }
@@ -812,7 +975,7 @@ pub struct NoteTypeEntry {
     pub prompt_choice: Option<String>,
     /// None inherits the Recording setting.
     pub live_summary: Option<bool>,
-    /// None follows the effective final prompt.
+    /// None inherits Recording. An empty ID follows this type’s final prompt.
     pub live_prompt_id: Option<String>,
     /// The name of the prompt of `prompt_choice`, from the last copy that
     /// this computer read. Settings shows this name also when the file of
@@ -1013,10 +1176,7 @@ impl SharedSettingsManager {
         let definitions = fields.live_definitions();
         let live_choices = |name: Option<&str>| {
             let definition = note_types::definition_for(&definitions, name);
-            let prompt = definition
-                .and_then(|d| d.live_prompt_id.as_ref())
-                .filter(|id| view.type_prompts.contains_key(*id))
-                .cloned();
+            let prompt = definition.and_then(|d| d.live_prompt_id.as_ref()).cloned();
             let enabled = match definition {
                 Some(d) => d.live_summary,
                 None if fields.live_types_unresolved() => Some(false),
@@ -1157,9 +1317,12 @@ impl SharedSettingsManager {
         prompt_id: Option<&str>,
         folders: &StorageFolders,
     ) -> Result<NoteTypeList, String> {
-        self.change_type(name, folders, prompt_id, |definition| {
-            definition.live_prompt_id = prompt_id.map(str::to_owned)
-        })
+        self.change_type(
+            name,
+            folders,
+            prompt_id.filter(|id| !id.is_empty()),
+            |definition| definition.live_prompt_id = prompt_id.map(str::to_owned),
+        )
     }
 
     pub fn set_note_type_live_summary(
@@ -3563,6 +3726,128 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_reset_refreshes_the_snapshot_without_retrying_removal() {
+        let (folder, _computer, manager) = with_types(&["Work"]);
+        let id = custom_prompt(&manager, "Brief", "One line.");
+        manager.set_default_live_prompt(Some(&id)).unwrap();
+        let effects = manager.prompt_deletion(&id).unwrap();
+        let result = manager
+            .delete_with_reset(&id, &effects, |_| Err(SaveError::Missing))
+            .unwrap();
+        assert_eq!(result, DeleteResult::Removed { reset_failed: true });
+        assert!(find_prompt(folder.path(), &id).is_none());
+        let settings = settings_of(&manager);
+        assert_eq!(settings.default_live_prompt_id, Some(id));
+        assert_eq!(
+            settings.live_summary_prompt_for_type(None).id,
+            TOPIC_SUMMARY_ID
+        );
+    }
+
+    #[test]
+    fn a_live_assignment_synced_after_removal_survives_the_reset() {
+        let (folder, _, manager) = with_types(&["Work"]);
+        let id = custom_prompt(&manager, "Brief", "One line.");
+        let effects = manager.prompt_deletion(&id).unwrap();
+        let result = manager
+            .delete_with_reset(&id, &effects, |root| {
+                file::save_settings(root, &[SharedValue::DefaultLivePromptId(Some(id.clone()))])?;
+                effects.reset(root, &id)
+            })
+            .unwrap();
+        assert_eq!(result, DeleteResult::Removed { reset_failed: true });
+        assert!(find_prompt(folder.path(), &id).is_none());
+        assert_eq!(settings_of(&manager).default_live_prompt_id, Some(id));
+    }
+
+    #[test]
+    fn unrelated_defaults_do_not_interrupt_prompt_deletion() {
+        let (_folder, _, manager) = with_types(&["Work"]);
+        let id = custom_prompt(&manager, "Unused", "One line.");
+        let effects = manager.prompt_deletion(&id).unwrap();
+        manager
+            .set_default_live_prompt(Some(PLAY_BY_PLAY_ID))
+            .unwrap();
+        manager.activate_prompt(PLAY_BY_PLAY_ID).unwrap();
+        assert_eq!(manager.prompt_deletion(&id).unwrap(), effects);
+    }
+
+    #[test]
+    fn changing_the_final_fallback_requires_a_new_deletion_confirmation() {
+        let (folder, _, manager) = with_types(&["Work"]);
+        let id = custom_prompt(&manager, "Brief", "One line.");
+        manager
+            .set_note_type_live_prompt("Work", Some(&id), &StorageFolders::default())
+            .unwrap();
+        let effects = manager.prompt_deletion(&id).unwrap();
+        manager.activate_prompt(PLAY_BY_PLAY_ID).unwrap();
+        assert!(matches!(
+            manager.delete_summary_prompt(&id, &effects).unwrap(),
+            DeleteResult::Confirm { .. }
+        ));
+        assert!(find_prompt(folder.path(), &id).is_some());
+    }
+
+    #[test]
+    fn a_synced_live_default_requires_a_new_deletion_confirmation() {
+        let (folder, _, manager) = with_types(&["Work"]);
+        let id = custom_prompt(&manager, "Brief", "One line.");
+        let effects = manager.prompt_deletion(&id).unwrap();
+        file::save_settings(
+            folder.path(),
+            &[SharedValue::DefaultLivePromptId(Some(id.clone()))],
+        )
+        .unwrap();
+        let DeleteResult::Confirm { effects } =
+            manager.delete_summary_prompt(&id, &effects).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(effects.shared_live.as_ref(), Some(&id));
+        assert!(find_prompt(folder.path(), &id).is_some());
+        manager.delete_prompt(&id).unwrap();
+        assert_eq!(settings_of(&manager).default_live_prompt_id, None);
+    }
+
+    #[test]
+    fn inherited_live_prompts_follow_recording_but_equal_overrides_stay_pinned() {
+        let (folder, computer, manager) = with_types(&["Work", "Calls"]);
+        let folders = StorageFolders::default();
+        manager
+            .set_note_type_live_prompt("Work", Some(PLAY_BY_PLAY_ID), &folders)
+            .unwrap();
+        manager
+            .set_note_type_live_prompt("Calls", Some(""), &folders)
+            .unwrap();
+        manager
+            .set_default_live_prompt(Some(PLAY_BY_PLAY_ID))
+            .unwrap();
+        let restarted = computer.manager(Some(folder.path()));
+        restarted.join_at_launch();
+        let settings = settings_of(&restarted);
+        assert_eq!(
+            settings.live_summary_prompt_for_type(None).id,
+            PLAY_BY_PLAY_ID
+        );
+        assert_eq!(
+            settings.live_summary_prompt_for_type(Some("Calls")).id,
+            TOPIC_SUMMARY_ID
+        );
+        assert_eq!(settings.summary_prompt_for_type(None).id, TOPIC_SUMMARY_ID);
+        assert!(restarted.set_default_live_prompt(Some("missing")).is_err());
+        restarted.set_default_live_prompt(None).unwrap();
+        let settings = settings_of(&restarted);
+        assert_eq!(
+            settings.live_summary_prompt_for_type(Some("Work")).id,
+            PLAY_BY_PLAY_ID
+        );
+        assert_eq!(
+            settings.live_summary_prompt_for_type(None).id,
+            TOPIC_SUMMARY_ID
+        );
+    }
+
+    #[test]
     fn a_live_only_choice_uses_the_cache_and_observes_the_sync_wait() {
         let (folder, computer, manager) = with_types(&["Work"]);
         let folders = StorageFolders::default();
@@ -3728,6 +4013,7 @@ mod tests {
         manager.join_at_launch();
         let recap = custom_prompt(&manager, "Recap", "Recap text.");
         manager.activate_prompt(&recap).unwrap();
+        manager.set_default_live_prompt(Some(&recap)).unwrap();
         manager
             .set_note_type_prompt("General", Some(&recap), &StorageFolders::default())
             .unwrap();
@@ -3738,6 +4024,7 @@ mod tests {
         assert_eq!(tree(folder.path()), before, "a read never writes");
         manager.save(&[SharedValue::LiveTranscript(false)]).unwrap();
         let written = file_of(folder.path());
+        assert_eq!(written.get("default_live_prompt_id"), Some(&Value::Null));
         assert_eq!(written["active_summary_prompt"], TOPIC_SUMMARY_ID);
         assert_eq!(written["note_type_prompts"], json!({}));
         assert_eq!(written["live_transcript"], false);

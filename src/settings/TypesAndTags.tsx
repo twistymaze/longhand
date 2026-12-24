@@ -10,6 +10,7 @@ import {
 import { GENERAL, sameType, tagKey } from "../lib/Labels";
 import { useReloadOn } from "../lib/useReloadOn";
 import { SessionMenu } from "../session/SessionMenu";
+import { LivePrompt } from "./LivePrompt";
 import { Button, ErrorText, fieldClass, Group, NameField, OpenIcon, Pane, Row, notes, useConfirm } from "./ui";
 
 /// Runs a command. A command that does not run gives `fallback` as its
@@ -134,11 +135,13 @@ function PromptChoice({
 
 export function TypesAndTags({
   liveDefault = false,
+  livePrompt = null,
   readOnly = null,
   onPage,
 }: {
   /// Why the shared settings are read-only now, or null (R19).
   liveDefault?: boolean;
+  livePrompt?: string | null;
   readOnly?: string | null;
   /// The lists or the page of a type took the place of the other.
   onPage?: () => void;
@@ -228,9 +231,12 @@ export function TypesAndTags({
   }, [focusTo, types, tags]);
 
   // Runs a type command. On success the pane shows the new list.
+  const [savingType, setSavingType] = useState(false);
   const runType = async <T,>(op: () => Promise<Result<T, string>>, listOf: (data: T) => NoteTypeList) => {
     setTypeNotice(null);
+    setSavingType(true);
     const result = await attempt(op, "The type could not be changed.");
+    setSavingType(false);
     if (result.status === "error") {
       setTypeError(result.error);
       return false;
@@ -363,7 +369,7 @@ export function TypesAndTags({
               prompts={prompts}
               choice={page.prompt_choice}
               name={page.prompt_name}
-              disabled={locked}
+              disabled={locked || savingType}
               onChoose={(id) => setPrompt(page, id)}
             />
           </Row>
@@ -374,7 +380,7 @@ export function TypesAndTags({
               aria-label="Live Summary"
               className={`${fieldClass} w-[14rem]`}
               value={page.live_summary === null ? NONE : page.live_summary ? "on" : "off"}
-              disabled={locked}
+              disabled={locked || savingType}
               onChange={(e) => setLive(page, e.target.value === NONE ? null : e.target.value === "on")}
             >
               <option value={NONE}>{liveDefault ? "Default (On)" : "Default (Off)"}</option>
@@ -383,13 +389,11 @@ export function TypesAndTags({
             </select>
           </Row>
           <Row label="Live prompt">
-            <PromptChoice
-              fallback="Same as final"
-              label="Live prompt"
+            <LivePrompt
+              shared={livePrompt}
               prompts={prompts}
               choice={page.live_prompt_id}
-              name={"Unavailable prompt"}
-              disabled={locked}
+              disabled={locked || savingType}
               onChoose={(id) => void runType(() => commands.setNoteTypeLivePrompt(page.name, id), (l) => l)}
             />
           </Row>
@@ -408,7 +412,7 @@ export function TypesAndTags({
               aria-label="New notes get the type"
               className={`${fieldClass} w-[14rem]`}
               value={defaultValue}
-              disabled={locked}
+              disabled={locked || savingType}
               onChange={(e) => setDefault(e.target.value === NONE ? null : e.target.value)}
             >
               <option value={NONE}>{GENERAL}</option>
@@ -470,7 +474,7 @@ export function TypesAndTags({
                       <SessionMenu
                         floating
                         label={`Actions for ${t.name}`}
-                        disabled={locked}
+                        disabled={locked || savingType}
                         items={menuItems(
                           () => setEditing({ list: "types", name: t.name }),
                           () => void deleteType(t),
@@ -498,7 +502,7 @@ export function TypesAndTags({
                 />
               </div>
             ) : (
-              <Button ref={addButton} disabled={locked} onClick={() => setEditing({ list: "add" })}>
+              <Button ref={addButton} disabled={locked || savingType} onClick={() => setEditing({ list: "add" })}>
                 Add Type…
               </Button>
             )}

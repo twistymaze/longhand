@@ -1,0 +1,9 @@
+--- a/plugins/longhand/skills/longhand-notes/scripts/check.py
++++ b/plugins/longhand/skills/longhand-notes/scripts/check.py
+@@ -451,5 +451,5 @@
+ def valid_prompt_ids(prompts):
+-    return set(lh.BUILT_IN_PROMPT_IDS) | {info["id"] for info in prompts.values() if readable_prompt(info)}
++    return set(lh.BUILT_IN_PROMPT_IDS) | {info["id"] for info in prompts.values()}
+
+
+ def effective_types(settings, after_state):

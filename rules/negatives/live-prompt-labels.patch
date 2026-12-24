@@ -1,0 +1,7 @@
+--- a/src/settings/LivePrompt.tsx
++++ b/src/settings/LivePrompt.tsx
+@@ -11,3 +11,3 @@
+       let suffix = 2;
+-      while (names.has(label.toLowerCase())) label = `${name} (prompt ${suffix++})`;
++      while (false) label = `${name} (prompt ${suffix++})`;
+       names.add(label.toLowerCase());

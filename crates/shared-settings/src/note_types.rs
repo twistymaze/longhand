@@ -36,6 +36,7 @@ pub struct Definition {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub live_summary: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    /// None inherits Recording. An empty string explicitly follows the final prompt.
     pub live_prompt_id: Option<String>,
     #[serde(flatten)]
     pub extra: BTreeMap<String, serde_json::Value>,
@@ -140,8 +141,10 @@ impl SharedFields {
             .chain(
                 self.live_definitions()
                     .into_iter()
-                    .filter_map(|d| d.live_prompt_id),
+                    .filter_map(|d| d.live_prompt_id)
+                    .filter(|id| !id.is_empty()),
             )
+            .chain(self.default_live_prompt_id.known().cloned().flatten())
     }
 }
 
