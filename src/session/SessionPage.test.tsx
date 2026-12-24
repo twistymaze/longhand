@@ -110,6 +110,7 @@ function captureOf(over: Partial<Capture> = {}): Capture {
     status: idle,
     input: "idle",
     levels: [],
+    microphoneLevels: [],
     recordedMs: 0,
     lostReason: null,
     prompt: null,
@@ -514,9 +515,11 @@ describe("SessionPage", () => {
     expect(within(bar).queryByText(/hears almost nothing/)).toBeNull();
     expect(within(bar).queryByRole("img", { name: /Audio level/ })).toBeNull();
 
-    view.rerenderWith(recordingCapture("rec", { input: "quiet", levels: [0, 0, 0] }), sessionsOf([e]));
+    view.rerenderWith(recordingCapture("rec", { input: "quiet", levels: [0.5], microphoneLevels: [0] }), sessionsOf([e]));
     expect(within(bar).getByText(/hears almost nothing/)).toBeTruthy();
-    expect(within(bar).getByRole("img", { name: /Audio level/ })).toBeTruthy();
+    const history = within(bar).getByRole("img", { name: /Audio level/ });
+    expect((history.lastElementChild as HTMLElement).style.height).toBe("2px");
+    expect(tab("Transcript").querySelector("[data-meter]")?.getAttribute("data-signal")).toBe("true");
   });
 
   test("the recording bar shows a warning only while its condition exists", () => {

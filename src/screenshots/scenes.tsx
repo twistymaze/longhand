@@ -290,6 +290,7 @@ function recording(): Scene {
     status: { ...idle, note_id: e.id, state: "capturing", recording: true, recorded_ms: 18 * 60_000 + 24_000 },
     input: "capturing",
     levels,
+    microphoneLevels: levels,
     recordedMs: 18 * 60_000 + 24_000,
     lostReason: null,
     prompt: null,
@@ -344,7 +345,7 @@ const teamDocument = () =>
 
 function summary(): Scene {
   const e = teamMeeting;
-  const capture: Capture = { status: idle, input: "idle", levels: [], recordedMs: 0, lostReason: null, prompt: null, refresh: async () => {} };
+  const capture: Capture = { status: idle, input: "idle", levels: [], microphoneLevels: [], recordedMs: 0, lostReason: null, prompt: null, refresh: async () => {} };
   return {
     handlers: {
       ...common(recordingNotes),

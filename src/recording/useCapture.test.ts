@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { Prompt_Serialize as Prompt, RecordingStatus_Serialize as RecordingStatus } from "../bindings";
 import { mockTauri } from "../test/tauri";
 import { useCapture } from "./useCapture";
+import { QUIET_TICKS } from "./inputStatus";
 
 const idle: RecordingStatus = {
   note_id: null,
@@ -23,6 +24,24 @@ const idle: RecordingStatus = {
   paused: false,
   recorded_ms: 0,
 };
+
+test("the Transcript meter follows the louder source while a quiet microphone still triggers a warning", async () => {
+  const tauri = mockTauri({
+    recording_status: () => ({ ...idle, recording: true, note_id: "rec", state: "capturing" }),
+  });
+  const hook = renderHook(() => useCapture());
+  await act(async () => {
+    await tauri.emit("capture-tick", { note_id: "rec", recorded_ms: 250, peak: 0.8, speaker_peak: 0.2 });
+    for (let i = 0; i < QUIET_TICKS; i++) {
+      await tauri.emit("capture-tick", { note_id: "rec", recorded_ms: 500 + i * 250, peak: 0, speaker_peak: 0.5 });
+    }
+  });
+  expect(hook.result.current.levels[0]).toBe(0.8);
+  expect(hook.result.current.levels[QUIET_TICKS]).toBe(0.5);
+  expect(hook.result.current.microphoneLevels[QUIET_TICKS]).toBe(0);
+  expect(hook.result.current.input).toBe("quiet");
+  hook.unmount();
+});
 
 // A window that reloads while the note is paused gets no ticks, so the
 // time comes from the status.

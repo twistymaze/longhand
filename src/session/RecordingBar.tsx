@@ -274,7 +274,7 @@ export function RecordingBar({
         </span>
         <span className="shrink-0 tabular-nums text-label-secondary">{formatPosition(capture.recordedMs)}</span>
         <MicrophoneText status={status} />
-        {showsLevel.includes(capture.input) ? <LevelMeter levels={capture.levels} /> : <span className="flex-1" />}
+        {showsLevel.includes(capture.input) ? <LevelMeter levels={capture.microphoneLevels} /> : <span className="flex-1" />}
         {speakers && <SpeakerField onDone={onSpeakersDone} />}
         {interruption && id && (
           <Button prominent disabled={busy} onClick={() => void act(() => commands.resumeRecording(id))}>
