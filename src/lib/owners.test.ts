@@ -7,6 +7,12 @@ type Owner = { name: string; pattern: RegExp; owners: string[]; use: string };
 
 const OWNERS: Owner[] = [
   {
+    name: "switch control",
+    pattern: /\brole\s*=\s*\{?\s*["']switch["']/g,
+    owners: ["src/lib/Switch.tsx"],
+    use: "reuse Switch (src/lib/Switch.tsx) so On and Off look and behave the same across screens",
+  },
+  {
     name: "markdown-it",
     pattern: /from\s+["']markdown-it["']/g,
     owners: ["src/editor/markdown/parser.ts", "src/session/copy.ts"],

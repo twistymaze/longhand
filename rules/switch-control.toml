@@ -1,0 +1,9 @@
+family = "switch-control"
+rule = "Reuse the shared Switch for on/off controls so the same state looks and behaves the same across screens."
+state = "enforced"
+enforced_by = "npx vitest run src/lib/owners.test.ts"
+
+[[negative]]
+apply = "rules/negatives/switch-control.patch"
+run = "npx vitest run src/lib/owners.test.ts"
+expect = "src/session/SheetSwitch.tsx:2: reuse Switch (src/lib/Switch.tsx)"

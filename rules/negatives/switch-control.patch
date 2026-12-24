@@ -1,0 +1,8 @@
+diff --git a/src/session/SheetSwitch.tsx b/src/session/SheetSwitch.tsx
+new file mode 100644
+--- /dev/null
++++ b/src/session/SheetSwitch.tsx
+@@ -0,0 +1,3 @@
++export function SheetSwitch({ checked }: { checked: boolean }) {
++  return <button role="switch" aria-checked={checked} />;
++}
