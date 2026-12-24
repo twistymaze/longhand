@@ -1,0 +1,4 @@
+family = "reuse-ui-controls"
+rule = "Before building a control, look for one with the same interaction in shared components and existing screens, and share it when the behavior fits."
+state = "judgment"
+judgment = "A reviewer can compare the intended interaction, keyboard behavior and accessibility needs across screens. The switch-control check covers the known duplicate switch case."
