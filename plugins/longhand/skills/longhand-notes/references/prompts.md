@@ -51,11 +51,12 @@ Change `name` in the file. Do not change `id`. Longhand renames the file to matc
 
 ## Delete a prompt
 
-Tell the user which types use the prompt for final or live summaries and whether it is the default. Delete the file. After sync, Longhand clears references on a later save. Final choices return to Default and live choices return to Same as final.
+Tell the user which types use the prompt for final or live summaries and whether it is the default for final summaries or for Live Summary in Recording. Delete the file. Longhand can use cached text while the file identity is uncertain. A missing live prompt uses the effective final prompt until the file returns or Longhand clears the reference. Keep missing IDs during sync. After Longhand has seen the prompt and the wait period ends, a later save can clear the reference. Type choices return to Default. The default live prompt returns to Same as final. The default final prompt returns to Topic summary.
 
 ## Choose the prompts that summaries use
 
 - `active_summary_prompt` in `settings.json` is the id of the default prompt. It writes the summary of each note type whose choice is "Default".
+- Set `default_live_prompt_id` in `settings.json` for types that inherit the live prompt. Set it to `null` for Same as final.
 - Set `prompt_id` for the final summary and `live_prompt_id` for Live Summary in the type object. Follow “Save type settings” in `types.md`.
 - `note_type_prompts` in `settings.json` gives the prompt of a note type: the type name ("General" for General) and the prompt id. A type with no entry uses the default prompt.
 

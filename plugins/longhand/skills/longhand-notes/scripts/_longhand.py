@@ -107,6 +107,7 @@ SETTINGS_KEYS = frozenset(
         "check_updates_automatically",
         "default_note_type",
         "default_speaker_count",
+        "default_live_prompt_id",
         "live_summary",
         "live_summary_overlap_minutes",
         "live_summary_refresh_minutes",

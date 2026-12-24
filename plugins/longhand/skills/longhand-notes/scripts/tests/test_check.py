@@ -691,6 +691,35 @@ class SettingsTests(support.StorageFolderTest):
                 self.assertEqual(code, expected, out)
                 self.assertIn(key, out)
 
+    def test_a_delete_reports_both_live_fallbacks(self):
+        value = self.settings()
+        prompt = "8b2e4f60-7a13-4d9c-b5e2-1c0d9f3a6e21"
+        value["default_live_prompt_id"] = prompt
+        value["note_type_definitions"] = [{"name": "General", "live_prompt_id": prompt}]
+        self.write_settings(value)
+        snapshot = self.snapshot()
+        os.remove(self.path(".longhand/prompts", "Action items.md"))
+        code, out, _ = self.compare(snapshot)
+        self.assertEqual(code, PASS, out)
+        self.assertIn("Recording returns to Same as final", out)
+        self.assertIn("type choices return to Default", out)
+
+    def test_default_live_prompt_and_three_type_choices(self):
+        value = self.settings()
+        value["note_types"] = ["Calls", "Work"]
+        value["note_type_prompts"] = {}
+        value["note_type_definitions"] = [
+            {"name": "General", "live_prompt_id": ""},
+            {"name": "Calls", "live_prompt_id": None},
+            {"name": "Work", "live_prompt_id": "play-by-play"},
+        ]
+        for choice in ["play-by-play", None]:
+            snapshot = self.snapshot()
+            value["default_live_prompt_id"] = choice
+            self.write_settings(value)
+            code, out, _ = self.compare(snapshot)
+            self.assertEqual(code, PASS, out)
+
     def test_only_an_unchanged_missing_live_prompt_can_wait_for_sync(self):
         value = self.settings()
         value["note_types"] = []
@@ -712,6 +741,9 @@ class SettingsTests(support.StorageFolderTest):
 
     def test_settings_values_that_are_not_valid_are_problems(self):
         cases = [
+            ("default_live_prompt_id", ""),
+            ("default_live_prompt_id", "missing"),
+            ("default_live_prompt_id", False),
             ("live_summary", "no"),
             ("live_summary_refresh_minutes", 0),
             ("live_summary_overlap_minutes", -1),

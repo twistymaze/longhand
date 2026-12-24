@@ -6,7 +6,9 @@ The shared settings also have a list of the types (`note_types` in `settings.jso
 
 ## Save type settings
 
-Use one object per type in `note_type_definitions`. Include `{"name":"General"}` once for the built-in type. A folder named General cannot use its choices. Each other object has a valid `name`. Omit `prompt_id` for the default final prompt, `live_summary` to inherit the Recording switch, and `live_prompt_id` for “Same as final”. Set `live_summary` to `true` or `false` to override the switch.
+Use one object per type in `note_type_definitions`. Include `{"name":"General"}` once for the built-in type. A folder named General cannot use its choices. Each other object has a valid `name`. Omit `prompt_id` for the default final prompt, `live_summary` to inherit the Recording switch, and `live_prompt_id` for Default. Set `live_summary` to `true` or `false` to override the switch.
+
+Default (omitted or null `live_prompt_id`) follows `default_live_prompt_id` in Recording. Set `live_prompt_id` to `""` for Same as final. This uses the type’s effective final prompt. A nonempty ID selects that prompt even if it matches Recording. Preserve the ID when Recording changes. Older builds use the final prompt for Default and can lose a live choice on rename.
 
 When you edit types, read the latest file. Use `note_types` and `note_type_prompts` for names and final choices if an older build changed them or the objects are absent. Include valid types from note folders and keep their prompt choices. Keep other properties for matching names. If you cannot interpret an object, stop before writing it. Save the objects, `note_types` (all names except General), `note_type_prompts` (each explicit final choice) and any change to `default_note_type` together. Do not migrate on a read.
 

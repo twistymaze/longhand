@@ -3,6 +3,7 @@
   "asr_model": "parakeet-unified-en-0.6b-q80",
   "audio_removal": 30,
   "check_updates_automatically": true,
+  "default_live_prompt_id": null,
   "default_speaker_count": null,
   "live_summary": false,
   "live_summary_overlap_minutes": 15,
