@@ -948,6 +948,27 @@ fn default_type(fields: &file::SharedFields) -> Option<String> {
     fields.default_note_type.known().cloned().flatten()
 }
 
+fn type_patch(
+    fields: &file::SharedFields,
+    names: &[String],
+    definitions: Vec<note_types::Definition>,
+) -> Vec<SharedValue> {
+    let mut patch = note_types::definition_patch(definitions);
+    // Type edits can run before the scan discovers every type folder.
+    for value in &mut patch {
+        if let SharedValue::NoteTypePrompts(prompts) = value {
+            for (name, id) in fields.type_prompt_map() {
+                if session_save::naming::check_type_name(&name).as_deref() == Ok(&name)
+                    && !names.iter().any(|t| same_type_name(t, &name))
+                {
+                    prompts.insert(name, id);
+                }
+            }
+        }
+    }
+    patch
+}
+
 /// Move the whole definition on rename. A merge or delete simply omits
 /// the source. Reconcile legacy choices even for a folder-only source.
 fn edit_patch(
@@ -973,19 +994,7 @@ fn edit_patch(
             source.name = to.to_owned();
         }
     }
-    let mut patch = note_types::definition_patch(fields.definitions_for(&list));
-    // Recovery can run before the scan discovers every type folder.
-    for value in &mut patch {
-        if let SharedValue::NoteTypePrompts(prompts) = value {
-            for (name, id) in fields.type_prompt_map() {
-                if session_save::naming::check_type_name(&name).as_deref() == Ok(&name)
-                    && !list.iter().any(|t| same_type_name(t, &name))
-                {
-                    prompts.insert(name, id);
-                }
-            }
-        }
-    }
+    let mut patch = type_patch(&fields, &list, fields.definitions_for(&list));
     if let Some(default) = note_types::default_after(default_type(&fields).as_deref(), from, to) {
         patch.push(SharedValue::DefaultNoteType(default));
     }
@@ -1099,7 +1108,7 @@ impl SharedSettingsManager {
                         ..Default::default()
                     };
                 }
-                Ok((note_types::definition_patch(definitions), name))
+                Ok((type_patch(fields, &list, definitions), name))
             })
         })
     }
@@ -1119,7 +1128,7 @@ impl SharedSettingsManager {
                     .map_err(|e| Failure::Refused(e.to_string()))?;
                 let names =
                     list.unwrap_or_else(|| note_types::list_to_save(&shared, &folders.types));
-                let mut patch = note_types::definition_patch(fields.definitions_for(&names));
+                let mut patch = type_patch(fields, &names, fields.definitions_for(&names));
                 patch.push(SharedValue::DefaultNoteType(default));
                 Ok((patch, ()))
             })
@@ -1187,7 +1196,7 @@ impl SharedSettingsManager {
                         Failure::Refused(note_types::NoteTypeError::NoSuchType.to_string())
                     })?;
                 update(definition);
-                Ok((note_types::definition_patch(definitions), ()))
+                Ok((type_patch(fields, &names, definitions), ()))
             })
         })?;
         Ok(self.note_types(folders))
@@ -3169,7 +3178,7 @@ mod tests {
         let (folder, _computer, manager) = with_types(&["Work"]);
         let mut older = file_of(folder.path());
         older["note_types"] = json!(["Work", "Calls"]);
-        older["note_type_prompts"] = json!({"Work":PLAY_BY_PLAY_ID,"Calls":PLAY_BY_PLAY_ID});
+        older["note_type_prompts"] = json!({"Work":PLAY_BY_PLAY_ID,"Calls":PLAY_BY_PLAY_ID,"Pending":PLAY_BY_PLAY_ID});
         std::fs::write(
             file::settings_path(folder.path()),
             serde_json::to_vec(&older).unwrap(),
