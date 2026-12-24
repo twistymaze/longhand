@@ -253,7 +253,7 @@ export function SettingsWindow() {
           {pane === "destination" && (
             <DestinationPicker settings={settings} status={readiness.destination} onSettings={onSettings} />
           )}
-          {pane === "types" && <TypesAndTags liveDefault={settings.live_summary} readOnly={readOnlyReason(settings)} onPage={toTop} />}
+          {pane === "types" && <TypesAndTags livePrompt={settings.default_live_prompt_id} liveDefault={settings.live_summary} readOnly={readOnlyReason(settings)} onPage={toTop} />}
           {pane === "provider" && <ProviderForm settings={settings} onSettings={onSettings} />}
           <PromptPane active={pane === "background"}>
             <Pane title="Background">

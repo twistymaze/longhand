@@ -13,11 +13,13 @@ import {
   type RunningApp,
   type Settings_Serialize as Settings,
   type ShortcutStatus,
+  type SummaryPromptEntry,
 } from "../bindings";
 import { sentence } from "../processing/describe";
 import { Menu, type MenuEntry } from "../session/SessionMenu";
 import { CheckIcon, ChevronIcon } from "./icons";
 import { isMac, isWindows, MicrophoneAccessRow, SystemAudioAccessRow } from "./Permissions";
+import { LivePrompt } from "./LivePrompt";
 import { ShortcutField } from "./ShortcutField";
 import { RecordingGuards, TimeRow, useSave } from "./RecordingGuards";
 import { readOnlyReason } from "./shared";
@@ -349,6 +351,22 @@ function LiveSummary({ settings, onSettings }: Pick<PaneProps, "settings" | "onS
   const { busy, save, error } = useSave(onSettings);
   const disabled = busy || readOnlyReason(settings) !== null;
   const overlap = settings.live_summary_overlap_minutes;
+  const [prompts, setPrompts] = useState<SummaryPromptEntry[] | null>(null);
+  const [loadError, setLoadError] = useState(false);
+  useEffect(() => {
+    let current = true;
+    commands.summaryPrompts().then(
+      (list) => {
+        if (!current) return;
+        setLoadError(false);
+        setPrompts(list.prompts);
+      },
+      () => {
+        if (current) setLoadError(true);
+      },
+    );
+    return () => { current = false; };
+  }, [settings]);
   return (
     <Group footer="When speech changes, Live Summary sends transcript text, My Notes, Background and the current draft to your AI provider. Turning it on during a recording includes the conversation so far. After Stop, Longhand writes a new summary from the completed transcript.">
       <SettingSwitch
@@ -359,6 +377,15 @@ function LiveSummary({ settings, onSettings }: Pick<PaneProps, "settings" | "onS
         onSettings={onSettings}
         disabled={disabled}
       />
+      <Row label="Live prompt" detail="Same as final uses each type’s final summary prompt.">
+        <LivePrompt
+          prompts={prompts}
+          choice={settings.default_live_prompt_id}
+          disabled={disabled || loadError}
+          onChoose={(id) => void save(() => commands.setDefaultLivePrompt(id), "user")}
+        />
+      </Row>
+      {loadError && <ErrorText>The prompts could not be read.</ErrorText>}
       <TimeRow
         label="Refresh every"
         fieldLabel="Refresh every, in minutes"

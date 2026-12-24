@@ -37,7 +37,7 @@ const baseSettings: Settings = {
   microphone: null,
   apps: [],
   new_note_records: true,
-  live_summary: false, live_summary_refresh_minutes: 5, live_summary_overlap_minutes: 15,
+  default_live_prompt_id: null, live_summary: false, live_summary_refresh_minutes: 5, live_summary_overlap_minutes: 15,
   alert_sound: true,
   show_recording_widget: true,
   hide_from_dock: false,
@@ -70,6 +70,9 @@ const readiness: Readiness = {
 
 /// A fake of the prompt commands that keeps its own list, as the backend does.
 /// The backend lists the custom prompts by name.
+const noChoices = { active: false, shared_live: null, final_types: [], live_types: [], settings_unavailable: false, types_unavailable: false };
+const removed = { kind: "removed", reset_failed: false };
+
 function backend(over: Record<string, CommandHandler> = {}) {
   const builtIns = [
     { id: "topic-summary", name: "Topic summary", text: "Topic text", title_text: "Built-in title text", built_in: true, over_limit: false, too_large: false },
@@ -113,10 +116,11 @@ function backend(over: Record<string, CommandHandler> = {}) {
       custom = custom.map((p) => (p.id === id ? { ...p, title_text: text as string } : p));
       return settings();
     },
+    prompt_deletion: () => noChoices,
     delete_summary_prompt: ({ id }) => {
       custom = custom.filter((p) => p.id !== id);
       if (active === id) active = "topic-summary";
-      return settings();
+      return removed;
     },
     activate_summary_prompt: ({ id }) => {
       active = id as string;
@@ -614,7 +618,7 @@ describe("Prompts", () => {
       },
       delete_summary_prompt: () => {
         savedFirst = done;
-        return baseSettings;
+        return removed;
       },
     });
     renderPrompts();
@@ -786,20 +790,43 @@ describe("Prompts", () => {
     await user.click(button("Delete"));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Team sync/ })).toBeNull());
-    expect(tauri.calls.find((c) => c.cmd === "delete_summary_prompt")?.args).toEqual({ id: "c1" });
+    expect(tauri.calls.find((c) => c.cmd === "delete_summary_prompt")?.args).toEqual({ id: "c1", confirmed: noChoices });
     expect(title()).toBe("Summaries");
   });
 
   const typeEntry = (name: string, prompt_choice: string | null, summary_prompt_id = prompt_choice ?? "topic-summary") => ({
     name, valid: true, shared: true, notes: 0, general: false, prompt_choice, prompt_name: null, summary_prompt_id, live_prompt_id: null as string | null,
   });
-  const noteTypes = (types: ReturnType<typeof typeEntry>[]) => ({ note_types: () => ({ types, default_type: null }) });
+  const noteTypes = (types: ReturnType<typeof typeEntry>[]) => ({
+    prompt_deletion: () => ({
+      ...noChoices,
+      final_types: types.filter((t) => t.prompt_choice === "c1").map((t) => t.name),
+      live_types: types.filter((t) => t.live_prompt_id === "c1").map((t) => t.name),
+    }),
+  });
   const deleteCustom = async () => {
     const user = userEvent.setup();
     await selectCustom(user);
     await user.click(button("Delete"));
     return within(await screen.findByRole("alertdialog"));
   };
+
+  test("a new shared assignment asks again and reports a failed reset after removal", async () => {
+    let attempts = 0;
+    backend({
+      delete_summary_prompt: () => ++attempts === 1
+        ? { kind: "confirm", effects: { ...noChoices, shared_live: "c1", active: true } }
+        : { ...removed, reset_failed: true },
+    });
+    renderPrompts();
+    const dialog = await deleteCustom();
+    const user = userEvent.setup();
+    await user.click(dialog.getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(/Recording changes to Same as final.*Topic summary/)).toBeTruthy();
+    await user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Delete" }));
+    expect(await screen.findByText(/deleted.*couldn’t reset/)).toBeTruthy();
+    expect(attempts).toBe(2);
+  });
 
   test("Delete of a prompt that one type uses says that one type uses it", async () => {
     backend(noteTypes([typeEntry("Standup", "c1"), typeEntry("Review", null, "c1"), typeEntry("Plan", "play-by-play")]));
@@ -1500,9 +1527,10 @@ describe("own saves of prompts", () => {
         restored.push({ id, name: name as string, text: text as string, title_text: titleText as string });
         return { id, settings: baseSettings };
       },
+      prompt_deletion: () => noChoices,
       delete_summary_prompt: () => {
         state.present = false;
-        return baseSettings;
+        return removed;
       },
       "plugin:window|destroy": () => null,
       log_from_webview: () => null,

@@ -35,7 +35,7 @@ function settings(extra: Partial<Settings> = {}): Settings {
     microphone: null,
     apps: [],
     new_note_records: true,
-    live_summary: false, live_summary_refresh_minutes: 5, live_summary_overlap_minutes: 15,
+    default_live_prompt_id: null, live_summary: false, live_summary_refresh_minutes: 5, live_summary_overlap_minutes: 15,
     alert_sound: true,
     show_recording_widget: true,
     hide_from_dock: false,
@@ -86,6 +86,8 @@ async function open({
   const listed = (id: string) => state.settings.apps.some((a) => a.id === id);
   const entry = (app: RunningApp): ListedApp => ({ id: app.id, name: app.name, path: app.path });
   const mock = mockTauri({
+    summary_prompts: () => ({ prompts: [{ id: "final", name: "Same as final" }] }),
+    set_default_live_prompt: ({ id }) => ({ ...state.settings, default_live_prompt_id: id }),
     get_settings: () => state.settings,
     move_status: () => null,
     agent_instructions_status: () => ({ kind: "not_added" }),
@@ -164,6 +166,15 @@ const checked = (group: HTMLElement) =>
     .map((r) => r.getAttribute("aria-label"));
 
 describe("Recording pane", () => {
+  test("the live prompt stays editable while off and distinguishes custom names", async () => {
+    const { mock, user } = await open();
+    const picker = screen.getByRole("combobox", { name: "Live prompt" });
+    await user.selectOptions(picker, await within(picker).findByRole("option", { name: "Same as final (prompt)" }));
+    expect(calls(mock, "set_default_live_prompt")[0]).toEqual({ id: "final" });
+    await user.selectOptions(picker, "Same as final");
+    expect(calls(mock, "set_default_live_prompt")[1]).toEqual({ id: null });
+  });
+
   test("with two inputs and no choice, System default is selected", async () => {
     const { group } = await open();
     const radios = within(group).getAllByRole("radio");

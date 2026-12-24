@@ -10,6 +10,7 @@ import {
 import { GENERAL, sameType, tagKey } from "../lib/Labels";
 import { useReloadOn } from "../lib/useReloadOn";
 import { SessionMenu } from "../session/SessionMenu";
+import { LivePrompt } from "./LivePrompt";
 import { Button, ErrorText, fieldClass, Group, NameField, OpenIcon, Pane, Row, notes, useConfirm } from "./ui";
 
 /// Runs a command. A command that does not run gives `fallback` as its
@@ -134,11 +135,13 @@ function PromptChoice({
 
 export function TypesAndTags({
   liveDefault = false,
+  livePrompt = null,
   readOnly = null,
   onPage,
 }: {
   /// Why the shared settings are read-only now, or null (R19).
   liveDefault?: boolean;
+  livePrompt?: string | null;
   readOnly?: string | null;
   /// The lists or the page of a type took the place of the other.
   onPage?: () => void;
@@ -228,9 +231,12 @@ export function TypesAndTags({
   }, [focusTo, types, tags]);
 
   // Runs a type command. On success the pane shows the new list.
+  const [savingType, setSavingType] = useState(false);
   const runType = async <T,>(op: () => Promise<Result<T, string>>, listOf: (data: T) => NoteTypeList) => {
     setTypeNotice(null);
+    setSavingType(true);
     const result = await attempt(op, "The type could not be changed.");
+    setSavingType(false);
     if (result.status === "error") {
       setTypeError(result.error);
       return false;
@@ -383,13 +389,11 @@ export function TypesAndTags({
             </select>
           </Row>
           <Row label="Live prompt">
-            <PromptChoice
-              fallback="Same as final"
-              label="Live prompt"
+            <LivePrompt
+              shared={livePrompt}
               prompts={prompts}
               choice={page.live_prompt_id}
-              name={"Unavailable prompt"}
-              disabled={locked}
+              disabled={locked || savingType}
               onChoose={(id) => void runType(() => commands.setNoteTypeLivePrompt(page.name, id), (l) => l)}
             />
           </Row>

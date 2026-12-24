@@ -242,6 +242,19 @@ describe("TypesAndTags", () => {
     ]);
   });
 
+  test("General can inherit or follow its final prompt independently", async () => {
+    const tauri = backend();
+    render(<TypesAndTags livePrompt="play-by-play" />);
+    const user = userEvent.setup();
+    await loaded();
+    await openType("General");
+    const picker = promptPopup("Live prompt");
+    expect(selectedText(picker)).toBe("Default (Play-by-play summary)");
+    await user.selectOptions(picker, "Same as final");
+    await user.selectOptions(picker, "Default (Play-by-play summary)");
+    expect(called(tauri, "set_note_type_live_prompt").map((call) => call.args.promptId)).toEqual(["", null]);
+  });
+
   test("the page of a type turns Live Summary on and chooses its prompt, and the list shows it", async () => {
     const tauri = backend();
     renderPane();
