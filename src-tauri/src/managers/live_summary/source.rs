@@ -30,9 +30,12 @@ pub(super) fn extends(now: &[Row], prior: &[Row]) -> bool {
             row == last
                 || (row.key == last.key
                     && matches!(row.key, Key::Part(..))
-                    && row.text.strip_prefix(&last.text).is_some_and(|tail| {
-                        tail.is_empty() || tail.starts_with(char::is_whitespace)
-                    }))
+                    && row.text.starts_with(&last.text)
+                    && (row.text.len() == last.text.len()
+                        || row
+                            .text
+                            .split_word_bound_indices()
+                            .any(|(start, _)| start == last.text.len())))
         })
 }
 
@@ -301,6 +304,14 @@ mod tests {
         now[1].text = "correction".into();
         assert!(!extends(&now, &old));
     }
+    #[test]
+    fn unspaced_words_added_during_a_request_are_new_speech() {
+        let prior = [part(0, 500, "明天发布")];
+        let now = [part(0, 900, "明天发布新版本")];
+        assert!(extends(&now, &prior));
+        assert_eq!(split(&now, &prior, 0).1[0].text, "新版本");
+    }
+
     #[test]
     fn distinct_sources_at_one_time_are_not_interchangeable() {
         let old = vec![part(0, 500, "first")];
