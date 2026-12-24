@@ -38,9 +38,10 @@ function deletionMessage(id: string, effects: PromptDeletion) {
     if (live_types.length) {
       const fallback = shared_live && shared_live !== id ? "the live prompt in Recording" : "Same as final";
       messages.push(`Live prompts using it change to Default (${fallback}).`);
-      if (final_types.length) messages.push("Final prompts using it change to Default.");
-    } else {
-      messages.push(users === 1 ? "It changes to Default." : "They change to Default.");
+    }
+    if (final_types.length) {
+      const fallback = users === 1 ? "It changes to Default." : "They change to Default.";
+      messages.push(live_types.length ? "Final prompts using it change to Default." : fallback);
     }
   }
   if (shared_live === id) messages.push("The live prompt in Recording changes to Same as final.");

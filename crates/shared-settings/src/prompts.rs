@@ -767,7 +767,7 @@ fn resolve(entries: Vec<Entry>) -> PromptScan {
 /// Returns the settings file that it read, or `None` when the settings
 /// file exists and does not parse. The prompt files can still change then,
 /// because a change of a prompt does not write the settings file (R22).
-fn ensure_writable(root: &Path) -> Result<Option<SettingsFile>, PromptError> {
+pub fn ensure_writable(root: &Path) -> Result<Option<SettingsFile>, PromptError> {
     match read_settings(root) {
         FileRead::Parsed(settings) => Ok(Some(settings)),
         FileRead::NotAvailable(Unavailable::DoesNotParse(_)) => Ok(None),

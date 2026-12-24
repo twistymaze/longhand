@@ -249,17 +249,13 @@ pub struct PromptDeletion {
 
 impl PromptDeletion {
     fn read(root: &Path, id: &str) -> Result<Self, Failure> {
-        let fields = match file::read_settings(root) {
-            file::FileRead::Parsed(settings) => settings.fields,
-            file::FileRead::Missing => return Err(Failure::Missing),
-            file::FileRead::NotAvailable(Unavailable::DoesNotParse(_)) => {
-                return Ok(Self {
-                    settings_unavailable: true,
-                    ..Self::default()
-                });
-            }
-            file::FileRead::NotAvailable(cause) => return Err(Failure::NotAvailable(cause)),
+        let Some(settings) = prompts::ensure_writable(root)? else {
+            return Ok(Self {
+                settings_unavailable: true,
+                ..Self::default()
+            });
         };
+        let fields = settings.fields;
         let mut live_types: Vec<_> = fields
             .live_definitions()
             .into_iter()
@@ -674,7 +670,6 @@ impl SharedSettingsManager {
                 if &effects != confirmed {
                     return Ok(DeleteResult::Confirm { effects });
                 }
-                // Once the file is gone, a reset error must never retry the deletion.
                 let reset_failed =
                     prompts::delete_prompt(root, id)?.is_none() || reset(root, &[id]).is_err();
                 Ok(DeleteResult::Removed { reset_failed })
