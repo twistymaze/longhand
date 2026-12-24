@@ -16,4 +16,4 @@ AI Provider gets an optional outline model from the same provider. The outline u
 The outline runs many times in a meeting. A faster or cheaper model can be sufficient for it, while the final summary keeps a stronger model.
 
 ## Notes / Current state
-The first version of the [live outline](../next/live-outline.md) always uses the summary model, to keep Settings simple.
+The first version of the [live outline](../done/live-outline.md) always uses the summary model, to keep Settings simple.

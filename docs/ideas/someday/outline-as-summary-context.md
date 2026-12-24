@@ -16,5 +16,5 @@ Compare summaries of the same recordings with and without the live outline as mo
 The outline could help the writer find the main topics. It could also bring back mistakes, because it comes from provisional live text.
 
 ## Notes / Current state
-- Needs the [live outline](../next/live-outline.md) first.
+- Needs the [live outline](../done/live-outline.md) first.
 - `crates/summary-lab` can compare the two variants.

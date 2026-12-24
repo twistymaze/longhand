@@ -13,7 +13,7 @@ related: [live-outline]
 An optional mode in which the model writes the outline into the note while the user types. The user adds text below the topics and bullets of the outline.
 
 ## Why
-The user wants the model to write the main topics and to add their own notes to them. The first version of the [live outline](../next/live-outline.md) keeps the two apart.
+The user wants the model to write the main topics and to add their own notes to them. The first version of the [live outline](../done/live-outline.md) keeps the two apart.
 
 ## Notes / Current state
 - The main question: what occurs when the model wants to change a bullet that the user edited, or remove one that has the user's text below it?

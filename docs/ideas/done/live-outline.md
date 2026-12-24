@@ -18,3 +18,7 @@ The user wants to catch up after a distraction in a meeting, and to look back in
 
 ## Notes / Current state
 The [plan](../../plans/2026-12-21-1734-feat-live-outline-plan.md) has the requirements.
+
+## Outcome
+
+After comparing the [Live Outline experiment](https://github.com/twistymaze/longhand/pull/147) with [Live Summary](../../plans/2026-12-23-0631-feat-live-summary-plan.md), the maintainer chose Live Summary. [PR #148](https://github.com/twistymaze/longhand/pull/148) shipped the catch-up pane below My Notes as a rolling draft. After Stop, Longhand generates the final summary from the complete transcript.
