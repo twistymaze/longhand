@@ -30,12 +30,15 @@ pub(super) fn extends(now: &[Row], prior: &[Row]) -> bool {
             row == last
                 || (row.key == last.key
                     && matches!(row.key, Key::Part(..))
-                    && row.text.starts_with(&last.text)
-                    && (row.text.len() == last.text.len()
-                        || row
-                            .text
-                            .split_word_bound_indices()
-                            .any(|(start, _)| start == last.text.len())))
+                    && row.text.strip_prefix(&last.text).is_some_and(|tail| {
+                        // Attached punctuation can change the preceding sentence.
+                        tail.is_empty()
+                            || tail.starts_with(char::is_whitespace)
+                            || row
+                                .text
+                                .unicode_word_indices()
+                                .any(|(start, _)| start == last.text.len())
+                    }))
         })
 }
 
@@ -304,6 +307,13 @@ mod tests {
         now[1].text = "correction".into();
         assert!(!extends(&now, &old));
     }
+    #[test]
+    fn attached_question_mark_revises_the_covered_sentence() {
+        let prior = [part(0, 500, "We ship today")];
+        let now = [part(0, 900, "We ship today?")];
+        assert!(!extends(&now, &prior));
+    }
+
     #[test]
     fn unspaced_words_added_during_a_request_are_new_speech() {
         let prior = [part(0, 500, "明天发布")];
