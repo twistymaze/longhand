@@ -35,6 +35,7 @@ function settings(extra: Partial<Settings> = {}): Settings {
     microphone: null,
     apps: [],
     new_note_records: true,
+    live_summary: false, live_summary_refresh_minutes: 5, live_summary_overlap_minutes: 15,
     alert_sound: true,
     show_recording_widget: true,
     hide_from_dock: false,
@@ -134,6 +135,14 @@ async function open({
     set_show_recording_widget: ({ enabled }) => {
       state.settings = { ...state.settings, show_recording_widget: enabled as boolean };
       return state.settings;
+    },
+    set_live_summary_refresh_minutes: ({ minutes }) => {
+      state.settings.live_summary_refresh_minutes = Number(minutes);
+      return { ...state.settings };
+    },
+    set_live_summary_overlap_minutes: ({ minutes }) => {
+      state.settings.live_summary_overlap_minutes = Number(minutes);
+      return { ...state.settings };
     },
     ...handlers,
   });
@@ -573,17 +582,35 @@ describe("Recording pane", () => {
     expect(await screen.findByText("no output device")).toBeTruthy();
   });
 
-  test("the pane is after Storage in the sidebar and opens with the arrow keys", async () => {
+  test("the pane is after AI Provider in the sidebar and opens with the arrow keys", async () => {
     const { user } = await open();
     const tabs = screen.getAllByRole("tab").map((t) => t.getAttribute("data-pane"));
-    expect(tabs.slice(0, 3)).toEqual(["status", "destination", "recording"]);
+    expect(tabs.slice(0, 4)).toEqual(["status", "destination", "provider", "recording"]);
 
     await user.click(screen.getByRole("tab", { name: /Storage/ }));
     screen.getByRole("tab", { name: /Storage/ }).focus();
+    await user.keyboard("{ArrowDown}");
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("tab", { name: /Recording/ }).getAttribute("aria-selected")).toBe("true");
     expect(await screen.findByRole("radiogroup", { name: "Microphone" })).toBeTruthy();
     await user.keyboard("{ArrowDown}");
     expect(screen.getByRole("tab", { name: /Transcription/ }).getAttribute("aria-selected")).toBe("true");
   });
+});
+
+test("Live Summary starts off and saves refresh and overlap independently", async () => {
+  const { user, mock } = await open();
+  expect(screen.getByRole("switch", { name: "Live Summary" }).getAttribute("aria-checked")).toBe("false");
+  const refresh = screen.getByLabelText("Refresh every, in minutes") as HTMLInputElement;
+  expect(refresh.value).toBe("5");
+  await user.clear(refresh);
+  await user.type(refresh, "3{Enter}");
+  await user.click(screen.getByText("Advanced"));
+  const overlap = screen.getByLabelText("Transcript overlap, in minutes") as HTMLInputElement;
+  expect(overlap.value).toBe("15");
+  await user.clear(overlap);
+  await user.type(overlap, "10{Enter}");
+  await screen.findByText(/last 10 minutes of speech already summarized/);
+  expect(calls(mock, "set_live_summary_refresh_minutes")).toEqual([{ minutes: 3 }]);
+  expect(calls(mock, "set_live_summary_overlap_minutes")).toEqual([{ minutes: 10 }]);
 });

@@ -11,6 +11,8 @@ const entry = (name: string, general = false): NoteTypeEntry => ({
   shared: !general,
   notes: 0,
   general,
+  live_summary: null,
+  live_prompt_id: null,
   prompt_choice: null,
   prompt_name: null,
   summary_prompt_id: "",

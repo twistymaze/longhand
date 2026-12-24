@@ -74,6 +74,9 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::settings::add_call_apps,
             commands::settings::remove_app,
             commands::settings::app_icon,
+            commands::settings::set_live_summary,
+            commands::settings::set_live_summary_refresh_minutes,
+            commands::settings::set_live_summary_overlap_minutes,
             commands::settings::set_new_note_records,
             commands::settings::set_alert_sound,
             commands::settings::set_show_recording_widget,
@@ -101,6 +104,8 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::settings::note_types,
             commands::settings::add_note_type,
             commands::settings::set_default_note_type,
+            commands::settings::set_note_type_live_summary,
+            commands::settings::set_note_type_live_prompt,
             commands::settings::set_note_type_prompt,
             commands::settings::rename_note_type,
             commands::settings::delete_note_type,
@@ -168,6 +173,10 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             commands::session::list_tags,
             commands::session::session_document,
             commands::session::live_transcript,
+            managers::live_summary::live_summary,
+            managers::live_summary::set_live_summary_on,
+            managers::live_summary::live_summary_shown,
+            managers::live_summary::update_live_summary,
             commands::session::delete_session,
             commands::session::delete_session_permanently,
             commands::session::leave_note,
@@ -211,6 +220,7 @@ pub fn specta_builder() -> Builder<tauri::Wry> {
             managers::live::LiveTranscriptEvent,
             managers::live::LiveRecognitionEvent,
             managers::live::LivePartSaved,
+            managers::live_summary::LiveSummaryChanged,
             managers::live::LiveTranscriptStatus,
             tray::ShowSession,
             shortcut::ShortcutFailed,
@@ -384,6 +394,7 @@ fn setup_app(
         &models,
     )));
     app.manage(std::sync::Arc::clone(&live));
+    app.manage(managers::live_summary::Summaries::default());
     let processing = std::sync::Arc::new(managers::processing::ProcessingManager::new(
         &handle,
         &capture,
@@ -547,6 +558,7 @@ pub fn run() {
         // Stop the live workers and free the recognition engine before
         // static destructors run.
         tauri::RunEvent::Exit => {
+            managers::live_summary::shutdown(app);
             log::info!("app exit");
             if let Some(processing) =
                 app.try_state::<std::sync::Arc<managers::processing::ProcessingManager>>()

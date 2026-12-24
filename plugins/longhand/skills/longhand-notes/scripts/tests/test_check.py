@@ -616,6 +616,9 @@ class SettingsTests(support.StorageFolderTest):
     def test_a_valid_settings_edit_passes(self):
         snapshot = self.snapshot()
         value = self.settings()
+        value["live_summary"] = False
+        value["live_summary_refresh_minutes"] = 2
+        value["live_summary_overlap_minutes"] = 15
         value["show_recording_widget"] = False
         value["audio_removal"] = "off"
         value["transcript_removal"] = 90
@@ -627,8 +630,93 @@ class SettingsTests(support.StorageFolderTest):
         self.assertEqual(code, PASS, out)
         self.assertIn("show_recording_widget", out)
 
+    def test_live_choices_need_matching_final_choices(self):
+        snapshot = self.snapshot()
+        value = self.settings()
+        value["note_types"] = ["Meetings"]
+        value["note_type_prompts"] = {"Meetings": "topic-summary"}
+        value["note_type_definitions"] = [
+            {"name": "General", "live_summary": False},
+            {"name": "Meetings", "prompt_id": "topic-summary", "live_prompt_id": "play-by-play"},
+        ]
+        self.write_settings(value)
+        code, out, _ = self.compare(snapshot)
+        self.assertEqual(code, PASS, out)
+        value["note_type_prompts"] = {}
+        self.write_settings(value)
+        code, out, _ = self.compare(snapshot)
+        self.assertEqual(code, PROBLEM, out)
+        self.assertIn("update note_type_prompts", out)
+
+    def test_equal_numbers_cannot_replace_live_settings_of_another_type(self):
+        value = self.settings()
+        value["live_summary"] = True
+        value["live_summary_refresh_minutes"] = 2
+        value["note_types"] = []
+        value["note_type_prompts"] = {}
+        value["note_type_definitions"] = [{"name": "General", "live_summary": False}]
+        self.write_settings(value)
+        snapshot = self.snapshot()
+        for key, replacement in (
+            ("live_summary", 1),
+            ("live_summary_refresh_minutes", 2.0),
+            ("note_type_definitions", [{"name": "General", "live_summary": 0}]),
+        ):
+            with self.subTest(key=key):
+                self.write_settings({**value, key: replacement})
+                code, out, _ = self.compare(snapshot)
+                self.assertEqual(code, PROBLEM, out)
+                self.assertIn(key, out)
+
+    def test_keep_unknown_properties_on_matching_types(self):
+        value = self.settings()
+        value["note_types"] = ["Meetings"]
+        value["note_type_prompts"] = {}
+        general = {"name": "General"}
+        value["note_type_definitions"] = [general, {"name": "Meetings", "future": [False]}]
+        self.write_settings(value)
+        snapshot = self.snapshot()
+        value["note_types"] = ["meetings"]
+        for properties, expected, key in (
+            ({"future": [False]}, PASS, "note_type_definitions"),
+            ({"future": [False], "live_summmary": True}, NOT_CHECKED, "live_summmary"),
+            ({"future": [0]}, NOT_CHECKED, "future"),
+            ({}, PROBLEM, "future"),
+        ):
+            with self.subTest(properties=properties):
+                entry = {"name": "meetings", "live_summary": True, **properties}
+                value["note_type_definitions"] = [entry, general]
+                self.write_settings(value)
+                code, out, _ = self.compare(snapshot)
+                self.assertEqual(code, expected, out)
+                self.assertIn(key, out)
+
+    def test_only_an_unchanged_missing_live_prompt_can_wait_for_sync(self):
+        value = self.settings()
+        value["note_types"] = []
+        value["note_type_prompts"] = {}
+        general = {"name": "General", "live_prompt_id": "gone"}
+        value["note_type_definitions"] = [general]
+        self.write_settings(value)
+        snapshot = self.snapshot()
+        general["live_summary"] = False
+        self.write_settings(value)
+        code, out, _ = self.compare(snapshot)
+        self.assertEqual(code, NOT_CHECKED, out)
+        self.assertIn("sync", out)
+        general["live_prompt_id"] = "another-missing-prompt"
+        self.write_settings(value)
+        code, out, _ = self.compare(snapshot)
+        self.assertEqual(code, PROBLEM, out)
+        self.assertIn("live_prompt_id", out)
+
     def test_settings_values_that_are_not_valid_are_problems(self):
         cases = [
+            ("live_summary", "no"),
+            ("live_summary_refresh_minutes", 0),
+            ("live_summary_overlap_minutes", -1),
+            ("note_type_definitions", [{"name": "General", "live_summary": "yes"}]),
+            ("note_type_definitions", [{"name": "General", "live_prompt_id": "gone"}]),
             ("show_recording_widget", "no"),
             ("audio_removal", 0),
             ("transcript_removal", 0),

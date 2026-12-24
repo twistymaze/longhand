@@ -197,7 +197,14 @@ impl LiveSink for Seen {
     fn status(&mut self, status: LiveStatus) {
         self.statuses.lock().unwrap().push(status);
     }
-    fn text(&mut self, part: u32, text: &LiveText, word_start: u32, words: &[LiveWord]) {
+    fn text(
+        &mut self,
+        part: u32,
+        _commit_ms: u64,
+        text: &LiveText,
+        word_start: u32,
+        words: &[LiveWord],
+    ) {
         self.texts.fetch_add(1, Ordering::SeqCst);
         self.calls.lock().unwrap().push(TextCall {
             part,

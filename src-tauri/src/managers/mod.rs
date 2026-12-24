@@ -7,6 +7,7 @@ pub mod guard;
 pub mod import;
 pub mod library;
 pub mod live;
+pub mod live_summary;
 pub mod local_store;
 pub mod models;
 pub mod processing;

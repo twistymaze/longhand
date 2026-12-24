@@ -341,7 +341,7 @@ impl pipeline::live::LiveSink for PreviewSink {
         self.failures.push(message.to_string());
     }
 
-    fn text(&mut self, _: u32, _: &asr::LiveText, _: u32, _: &[asr::LiveWord]) {
+    fn text(&mut self, _: u32, _: u64, _: &asr::LiveText, _: u32, _: &[asr::LiveWord]) {
         self.text_calls.fetch_add(1, Ordering::SeqCst);
     }
 }

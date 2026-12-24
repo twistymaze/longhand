@@ -565,6 +565,11 @@ impl Runner {
         self.wake.notify_one();
     }
 
+    /// A job of the summary queue runs or waits.
+    pub fn summary_active(&self) -> bool {
+        self.summary.is_active()
+    }
+
     /// Stop work on `note_id` at its next checkpoint (a resume took it
     /// back), also while it waits for the summary queue. Completed
     /// checkpoints stand.

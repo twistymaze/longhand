@@ -382,7 +382,7 @@ const NO_PROVIDER: &str = "no AI provider is set, so the note is saved without a
 /// request gate (R12) applies: no provider, or a cloud provider with no
 /// saved key, gives `Unconfigured`, and no request goes out. A job takes
 /// this snapshot when it starts (R25).
-fn endpoint_from_settings(
+pub(super) fn endpoint_from_settings(
     s: settings::Settings,
     read_key: impl FnOnce(&settings::KeyLocation) -> Result<Option<String>, SecretError>,
 ) -> Result<SummaryEndpoint, EndpointProblem> {
@@ -860,7 +860,28 @@ impl ProcessingManager {
             }),
             suspended: Box::new(suspended(capture, live)),
             events: Box::new(move |event| {
-                if let RunnerEvent::Saved { path, summary, .. } = &event {
+                if let RunnerEvent::StageFailed { note_id, .. }
+                | RunnerEvent::Saved {
+                    note_id,
+                    summary: false,
+                    ..
+                } = &event
+                    && !events
+                        .state::<crate::commands::session::ShownNote>()
+                        .shows(note_id)
+                {
+                    super::live_summary::clear(&events, note_id);
+                }
+                if let RunnerEvent::Saved {
+                    note_id,
+                    path,
+                    summary,
+                    ..
+                } = &event
+                {
+                    if *summary {
+                        super::live_summary::clear(&events, note_id);
+                    }
                     notify_saved(&events, path, *summary);
                 }
                 if ends_work(&event)
@@ -1014,6 +1035,22 @@ impl ProcessingManager {
             .removal(destination.as_deref())
             .leave_unless_shown(id, chrono::Local::now().fixed_offset(), shown)
             .map_err(|e| e.to_string())?;
+        let pending = self
+            .store
+            .lock()
+            .ok()
+            .and_then(|store| store.session(id).ok().flatten())
+            .is_some_and(|record| {
+                matches!(
+                    record.state,
+                    session_core::SessionState::Queued { .. }
+                        | session_core::SessionState::Processing { .. }
+                        | session_core::SessionState::AwaitingDestination { .. }
+                )
+            });
+        if !pending && !shown(id) {
+            super::live_summary::clear(&self.app, id);
+        }
         if left == Leave::Removed {
             self.removed_empty_notes(vec![id.to_string()]);
         }
@@ -1069,6 +1106,10 @@ impl ProcessingManager {
     /// and the earlier runs on this computer (KTD5).
     pub fn own_runs(&self) -> &[String] {
         &self.own_runs
+    }
+
+    pub(super) fn summary_active(&self) -> bool {
+        self.runner.summary_active()
     }
 
     /// True while the summary of `note_id` is regenerated or waits to
@@ -2196,7 +2237,9 @@ impl ProcessingManager {
                     let Some(shared) = self.app.try_state::<Arc<SharedSettingsManager>>() else {
                         continue;
                     };
-                    if let Err(e) = shared.finish_type_edit(&open.edit) {
+                    if let Err(e) = crate::commands::settings::storage_folders(&self.app)
+                        .and_then(|folders| shared.finish_type_edit(&open.edit, &folders))
+                    {
                         log::warn!("the type edit {} continues later: {e}", open.id);
                         continue;
                     }
@@ -2323,6 +2366,7 @@ impl ProcessingManager {
         self.runner
             .regenerate_summary(note_id)
             .await
+            .inspect(|_| super::live_summary::clear(&self.app, note_id))
             .map(|path| path.to_string_lossy().into_owned())
             .map_err(|e| e.to_string())
     }

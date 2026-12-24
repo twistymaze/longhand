@@ -15,7 +15,9 @@ pub const WIDGET_WINDOW: &str = "widget";
 /// The window size in logical points. The pill page draws the pill and the
 /// × inside it.
 const WIDTH: f64 = 288.0;
-const HEIGHT: f64 = 64.0;
+// Keep just four points of shadow on each side of the 48-point pill.
+// Transparent padding intercepts presses on the collapsed Live Summary divider.
+const HEIGHT: f64 = 56.0;
 
 /// The window height in logical points while the "Keep recording?" prompt
 /// shows (KTD11). The page draws the prompt row above the pill. The window
@@ -1100,11 +1102,11 @@ mod tests {
         // 1512 x 982 points; the work area ends at 947 points.
         assert_eq!(
             logical_origin(&LAPTOP, HEIGHT),
-            (612.0, 947.0 - 64.0 - 12.0)
+            (612.0, 947.0 - 56.0 - 12.0)
         );
         assert_eq!(
             logical_origin(&EXTERNAL, HEIGHT),
-            (3024.0 + 816.0, 1032.0 - 76.0)
+            (3024.0 + 816.0, 1032.0 - 68.0)
         );
     }
 
@@ -1154,7 +1156,7 @@ mod tests {
         let moved = Moved {
             display: EXTERNAL.key,
             x: 3100,
-            bottom: 40 + 64,
+            bottom: 40 + 56,
         };
         let same = placement(
             &[LAPTOP, EXTERNAL],
@@ -1198,7 +1200,7 @@ mod tests {
         let moved = Moved {
             display: EXTERNAL.key,
             x: 3100,
-            bottom: 40 + 64,
+            bottom: 40 + 56,
         };
         let placed = placement(
             &[LAPTOP, EXTERNAL],
@@ -1224,7 +1226,7 @@ mod tests {
         let moved = Moved {
             display: EXTERNAL.key,
             x: 3100,
-            bottom: 40 + 64,
+            bottom: 40 + 56,
         };
         let placed = placement(&[LAPTOP], None, None, None, None, Some(moved), HEIGHT);
         let (x, y) = default_position(&LAPTOP, HEIGHT);
@@ -1241,13 +1243,13 @@ mod tests {
     #[test]
     fn a_pill_at_its_default_place_keeps_no_dragged_place() {
         let (x, y) = default_position(&LAPTOP, HEIGHT);
-        assert_eq!(moved_place(&LAPTOP, x + 1, y - 2, 128), None);
+        assert_eq!(moved_place(&LAPTOP, x + 1, y - 2, 112), None);
         assert_eq!(
-            moved_place(&LAPTOP, x + 200, y, 128),
+            moved_place(&LAPTOP, x + 200, y, 112),
             Some(Moved {
                 display: LAPTOP.key,
                 x: x + 200,
-                bottom: y + 128
+                bottom: y + 112
             })
         );
     }
@@ -1256,11 +1258,11 @@ mod tests {
     fn the_physical_bounds_are_the_bottom_centre_of_the_work_area() {
         assert_eq!(
             physical_bounds(&EXTERNAL, 1.0, HEIGHT),
-            (3024 + 816, 1032 - 76, 288, 64)
+            (3024 + 816, 1032 - 68, 288, 56)
         );
         assert_eq!(
             physical_bounds(&LAPTOP, 1.0, HEIGHT),
-            (1224, 1894 - 128 - 24, 576, 128)
+            (1224, 1894 - 112 - 24, 576, 112)
         );
     }
 
@@ -1269,12 +1271,12 @@ mod tests {
         let (_, y, _, height) = physical_bounds(&EXTERNAL, 1.0, HEIGHT);
         let bottom = y + height;
         let (x, y, width, height) = physical_bounds(&EXTERNAL, 1.5, HEIGHT);
-        assert_eq!((x, y, width, height), (3024 + 744, 924, 432, 96));
+        assert_eq!((x, y, width, height), (3024 + 744, 936, 432, 84));
         assert_eq!(y + height, bottom);
         // The offset under the window grows with the display scale only.
         assert_eq!(
             physical_bounds(&LAPTOP, 1.25, HEIGHT),
-            (1152, 1894 - 160 - 24, 720, 160)
+            (1152, 1894 - 140 - 24, 720, 140)
         );
     }
 
@@ -1313,7 +1315,7 @@ mod tests {
     #[test]
     fn a_shown_pill_grows_only_while_the_prompt_shows() {
         let started = step(Some("a"), None, true, Request::Sync);
-        assert_eq!(shown_height(started.as_ref(), false), Some(64.0));
+        assert_eq!(shown_height(started.as_ref(), false), Some(56.0));
         assert_eq!(shown_height(started.as_ref(), true), Some(152.0));
     }
 
@@ -1324,7 +1326,7 @@ mod tests {
         let (x, y) = logical_origin(&LAPTOP, PROMPT_HEIGHT);
         assert_eq!((x, y), (612.0, 947.0 - 152.0 - 12.0));
         let (_, pill_y) = logical_origin(&LAPTOP, HEIGHT);
-        assert_eq!(pill_y + 64.0, y + 152.0);
+        assert_eq!(pill_y + 56.0, y + 152.0);
     }
 
     // KTD11: a resize keeps the bottom edge, so the pill stays where it is.
@@ -1362,7 +1364,7 @@ mod tests {
         let moved = Moved {
             display: EXTERNAL.key,
             x: 3100,
-            bottom: 10 + 64,
+            bottom: 10 + 56,
         };
         let pill = placement(&[EXTERNAL], None, None, None, None, Some(moved), HEIGHT);
         assert_eq!(

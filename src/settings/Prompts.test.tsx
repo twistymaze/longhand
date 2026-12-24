@@ -6,7 +6,7 @@ import type { Readiness_Serialize as Readiness, Settings_Serialize as Settings, 
 import { type CommandHandler, type TauriMock, mockTauri, shortcutStatuses } from "../test/tauri";
 import { SettingsWindow } from "./SettingsWindow";
 import { Background } from "./Background";
-import { SummaryPrompts } from "./SummaryPrompts";
+import { Prompts } from "./Prompts";
 
 const baseSettings: Settings = {
   settings_schema_version: 4,
@@ -37,6 +37,7 @@ const baseSettings: Settings = {
   microphone: null,
   apps: [],
   new_note_records: true,
+  live_summary: false, live_summary_refresh_minutes: 5, live_summary_overlap_minutes: 15,
   alert_sound: true,
   show_recording_widget: true,
   hide_from_dock: false,
@@ -128,7 +129,7 @@ function backend(over: Record<string, CommandHandler> = {}) {
 function renderPrompts(closeSaveLimit?: number) {
   mockWindows("settings");
   const onSettings: Settings[] = [];
-  render(<SummaryPrompts onSettings={(s) => onSettings.push(s)} closeSaveLimit={closeSaveLimit} />);
+  render(<Prompts onSettings={(s) => onSettings.push(s)} closeSaveLimit={closeSaveLimit} />);
   return onSettings;
 }
 
@@ -136,7 +137,16 @@ const called = (tauri: TauriMock, cmd: string) => tauri.calls.filter((c) => c.cm
 const logLines = (tauri: TauriMock) =>
   tauri.calls.filter((c) => c.cmd === "log_from_webview").map((c) => `${c.args.level}: ${c.args.message}`);
 
-const row = (name: string) => screen.getByRole("radio", { name: new RegExp(`^${name}`) });
+const row = (name: string) => screen.getByRole("button", { name: new RegExp(`^${name}`) });
+/// The title of the page: the name of the open prompt, or of the list.
+const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+const back = () => screen.queryByRole("button", { name: "Summaries" });
+/// Opens a prompt from the list. An open editor closes first.
+async function openPrompt(name: string, user = userEvent.setup()) {
+  const open = back();
+  if (open) await user.click(open);
+  await user.click(await screen.findByRole("button", { name: new RegExp(`^${name}`) }));
+}
 // The two prompt editors, found by their accessible names.
 const textArea = () => screen.getByRole("textbox", { name: "Prompt text" });
 const button = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -183,21 +193,21 @@ const titleCalls = (tauri: TauriMock) =>
   tauri.calls.filter((c) => c.cmd === "set_summary_prompt_title_text").map((c) => c.args);
 
 async function selectCustom(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole("radio", { name: /^Team sync/ }));
+  await openPrompt("Team sync", user);
   await waitFor(() => expect(textArea().textContent).toBe("Sync text"));
 }
 
-describe("SummaryPrompts", () => {
+describe("Prompts", () => {
   test("the list shows the built-in prompts first and marks the one in use", async () => {
     backend();
     renderPrompts();
-    const radios = await screen.findAllByRole("radio");
+    const radios = await screen.findAllByRole("listitem");
     expect(radios.map((r) => r.textContent)).toEqual([
       expect.stringContaining("Topic summary"),
       expect.stringContaining("Play-by-play summary"),
       expect.stringContaining("Team sync"),
     ]);
-    const group = screen.getByRole("radiogroup", { name: "Summary prompts" });
+    const group = screen.getByRole("list", { name: "Summary prompts" });
     expect(within(group).getAllByText("Default")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Make default Topic summary" })).toBeNull();
     expect(button("Make default Play-by-play summary")).toBeTruthy();
@@ -207,8 +217,9 @@ describe("SummaryPrompts", () => {
   test("a built-in prompt shows read-only text and Duplicate, with no Delete or count", async () => {
     backend();
     renderPrompts();
+    await openPrompt("Topic summary");
     await waitFor(() => expect(textArea().textContent).toBe("Topic text"));
-    expect(row("Topic summary").getAttribute("aria-checked")).toBe("true");
+    expect(title()).toBe("Topic summary");
     expect(textArea().getAttribute("aria-readonly")).toBe("true");
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).disabled).toBe(true);
     expect(screen.getByText(/Built-in prompts can’t be changed/)).toBeTruthy();
@@ -222,7 +233,7 @@ describe("SummaryPrompts", () => {
     const onSettings = renderPrompts();
     const user = userEvent.setup();
     await user.click(await screen.findByRole("button", { name: "New Prompt" }));
-    await waitFor(() => expect(row("New prompt").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(title()).toBe("New prompt"));
     expect(tauri.calls.some((c) => c.cmd === "create_summary_prompt")).toBe(true);
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).value).toBe("New prompt");
     expect(textArea().getAttribute("aria-readonly")).toBeNull();
@@ -233,9 +244,10 @@ describe("SummaryPrompts", () => {
     const tauri = backend();
     renderPrompts();
     const user = userEvent.setup();
+    await openPrompt("Topic summary", user);
     await waitFor(() => expect(textArea().textContent).toBe("Topic text"));
     await user.click(button("Duplicate"));
-    await waitFor(() => expect(row("Topic summary copy").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(title()).toBe("Topic summary copy"));
     expect(tauri.calls.find((c) => c.cmd === "duplicate_summary_prompt")?.args).toEqual({ id: "topic-summary" });
   });
 
@@ -283,13 +295,13 @@ describe("SummaryPrompts", () => {
     renderPrompts();
     await selectCustom(user);
     await setText(textArea(), "Changed", user);
-    await user.click(row("Topic summary"));
+    await openPrompt("Topic summary", user);
     expect(screen.queryByRole("alertdialog")).toBeNull();
     await settle();
     expect(textArea().textContent).toBe("Topic text");
     expect(textCalls(tauri)).toEqual([{ id: "c1", text: "Changed" }]);
 
-    await user.click(row("Team sync"));
+    await openPrompt("Team sync", user);
     await waitFor(() => expect(textArea().textContent).toBe("Changed"));
   });
 
@@ -306,10 +318,12 @@ describe("SummaryPrompts", () => {
     expect(textCalls(tauri)).toEqual([]);
     expect(textArea().textContent).toBe("   ");
 
-    // A change of prompt drops the text that is not valid.
-    await user.click(row("Topic summary"));
-    await user.click(row("Team sync"));
-    await waitFor(() => expect(textArea().textContent).toBe("Sync text"));
+    // Back keeps the draft for correction without saving it.
+    await openPrompt("Topic summary", user);
+    await openPrompt("Team sync", user);
+    expect(textArea().textContent?.trim()).toBe("");
+    expect(screen.getByText("A prompt can’t be empty.")).toBeTruthy();
+    expect(textCalls(tauri)).toEqual([]);
   });
 
   test("a save error shows inline and keeps the edit", async () => {
@@ -339,13 +353,13 @@ describe("SummaryPrompts", () => {
     const user = userEvent.setup();
     await selectCustom(user);
     await setText(textArea(), "Changed");
-    await user.click(row("Topic summary"));
+    await openPrompt("Topic summary", user);
     await waitFor(() => expect(textCalls(tauri)).toHaveLength(1));
     await settle();
     expect(textArea().textContent).toBe("Topic text");
     expect(screen.queryByText("The prompt text cannot be saved.")).toBeNull();
 
-    await user.click(row("Team sync"));
+    await openPrompt("Team sync", user);
     expect(textArea().textContent).toBe("Changed");
     expect(screen.getByText("The prompt text cannot be saved.")).toBeTruthy();
 
@@ -357,7 +371,7 @@ describe("SummaryPrompts", () => {
     await waitFor(() => expect(screen.queryByText("The prompt text cannot be saved.")).toBeNull());
   });
 
-  test("New and Duplicate stop when the save of the selected prompt fails", async () => {
+  test("Duplicate stops when the save of the open prompt fails", async () => {
     const tauri = backend({
       set_summary_prompt_text: () => {
         throw "The prompt text cannot be saved.";
@@ -367,13 +381,11 @@ describe("SummaryPrompts", () => {
     const user = userEvent.setup();
     await selectCustom(user);
     await setText(textArea(), "Changed");
-    await user.click(screen.getByRole("button", { name: "New Prompt" }));
-    expect(await screen.findByText("The prompt text cannot be saved.")).toBeTruthy();
     await user.click(button("Duplicate"));
+    expect(await screen.findByText("The prompt text cannot be saved.")).toBeTruthy();
     await settle();
-    expect(tauri.calls.some((c) => c.cmd === "create_summary_prompt")).toBe(false);
     expect(tauri.calls.some((c) => c.cmd === "duplicate_summary_prompt")).toBe(false);
-    expect(row("Team sync").getAttribute("aria-checked")).toBe("true");
+    expect(title()).toBe("Team sync");
     expect(textArea().textContent).toBe("Changed");
   });
 
@@ -489,7 +501,7 @@ describe("SummaryPrompts", () => {
     // after the destroy thus reaches no listener.
     const tauri = backend({ "plugin:window|destroy": () => null, log_from_webview: () => null });
     renderPrompts();
-    await screen.findByRole("radio", { name: /^Team sync/ });
+    await screen.findByRole("button", { name: /^Team sync/ });
     await closeListener(tauri);
 
     await tauri.emit("tauri://close-requested");
@@ -521,7 +533,7 @@ describe("SummaryPrompts", () => {
       log_from_webview: () => null,
     });
     renderPrompts();
-    await screen.findByRole("radio", { name: /^Team sync/ });
+    await screen.findByRole("button", { name: /^Team sync/ });
     await closeListener(tauri);
 
     await tauri.emit("tauri://close-requested");
@@ -555,7 +567,7 @@ describe("SummaryPrompts", () => {
     render(
       <>
         <Background settings={baseSettings} onSettings={() => {}} />
-        <SummaryPrompts onSettings={() => {}} />
+        <Prompts onSettings={() => {}} />
       </>,
     );
     await selectCustom(user);
@@ -581,7 +593,7 @@ describe("SummaryPrompts", () => {
     // With no log handler, each log call fails.
     const tauri = backend({ "plugin:window|destroy": () => null });
     renderPrompts();
-    await screen.findByRole("radio", { name: /^Team sync/ });
+    await screen.findByRole("button", { name: /^Team sync/ });
     await closeListener(tauri);
 
     await tauri.emit("tauri://close-requested");
@@ -738,18 +750,22 @@ describe("SummaryPrompts", () => {
     const name = screen.getByRole("textbox", { name: "Name" });
     await user.clear(name);
     await user.type(name, "1:1{Enter}");
-    await waitFor(() => expect(row("1:1")).toBeTruthy());
+    await waitFor(() => expect(title()).toBe("1:1"));
     expect(tauri.calls.find((c) => c.cmd === "rename_summary_prompt")?.args).toEqual({ id: "c1", name: "1:1" });
   });
 
-  test("rows select with Enter and Space from the keyboard", async () => {
+  test("rows open from the keyboard, and Back gives the focus to the row", async () => {
     backend();
     renderPrompts();
     const user = userEvent.setup();
-    await waitFor(() => expect(textArea().textContent).toBe("Topic text"));
+    await screen.findByRole("button", { name: /^Team sync/ });
     row("Play-by-play summary").focus();
     await user.keyboard("{Enter}");
     await waitFor(() => expect(textArea().textContent).toBe("Play text"));
+    back()!.focus();
+    await user.keyboard("{Enter}");
+    expect(title()).toBe("Summaries");
+    expect(document.activeElement).toBe(row("Play-by-play summary"));
     row("Team sync").focus();
     await user.keyboard(" ");
     await waitFor(() => expect(textArea().textContent).toBe("Sync text"));
@@ -769,13 +785,13 @@ describe("SummaryPrompts", () => {
 
     await user.click(button("Delete"));
     await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete" }));
-    await waitFor(() => expect(screen.queryByRole("radio", { name: /^Team sync/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Team sync/ })).toBeNull());
     expect(tauri.calls.find((c) => c.cmd === "delete_summary_prompt")?.args).toEqual({ id: "c1" });
-    expect(row("Topic summary").getAttribute("aria-checked")).toBe("true");
+    expect(title()).toBe("Summaries");
   });
 
   const typeEntry = (name: string, prompt_choice: string | null, summary_prompt_id = prompt_choice ?? "topic-summary") => ({
-    name, valid: true, shared: true, notes: 0, general: false, prompt_choice, prompt_name: null, summary_prompt_id,
+    name, valid: true, shared: true, notes: 0, general: false, prompt_choice, prompt_name: null, summary_prompt_id, live_prompt_id: null as string | null,
   });
   const noteTypes = (types: ReturnType<typeof typeEntry>[]) => ({ note_types: () => ({ types, default_type: null }) });
   const deleteCustom = async () => {
@@ -790,6 +806,16 @@ describe("SummaryPrompts", () => {
     renderPrompts();
     const dialog = await deleteCustom();
     expect(dialog.getByText(/^1 type uses this prompt\. It changes to Default\./)).toBeTruthy();
+  });
+
+  test("Delete counts a type once when both prompts use it and includes live-only choices", async () => {
+    backend(noteTypes([
+      { ...typeEntry("Standup", "c1"), live_prompt_id: "c1" },
+      { ...typeEntry("Review", null), live_prompt_id: "c1" },
+    ]));
+    renderPrompts();
+    const dialog = await deleteCustom();
+    expect(dialog.getByText(/^2 types use this prompt.*Same as final/)).toBeTruthy();
   });
 
   test("Delete of a prompt that no type uses shows no type count", async () => {
@@ -813,12 +839,13 @@ describe("SummaryPrompts", () => {
     expect(await screen.findByText(/The default prompt writes the summary of each type set to “Default”/)).toBeTruthy();
   });
 
-  test("clicking a row only selects it, and its Use button makes it the prompt in use", async () => {
+  test("opening a row does not make it the default, and Make default does", async () => {
     const tauri = backend();
     renderPrompts();
     const user = userEvent.setup();
     await selectCustom(user);
     expect(tauri.calls.some((c) => c.cmd === "activate_summary_prompt")).toBe(false);
+    await user.click(back()!);
     expect(within(row("Topic summary").parentElement!).getByText("Default")).toBeTruthy();
 
     await user.click(button("Make default Team sync"));
@@ -877,15 +904,15 @@ describe("SummaryPrompts", () => {
     });
     renderPrompts();
     const user = userEvent.setup();
-    expect((await screen.findByRole("radio", { name: /^Team sync/ })).textContent).toContain("5,000 / 4,000 characters");
-    await user.click(row("Team sync"));
+    expect((await screen.findByRole("button", { name: /^Team sync/ })).textContent).toContain("5,000 / 4,000 characters");
+    expect((button("Make default Team sync") as HTMLButtonElement).disabled).toBe(false);
+    await openPrompt("Team sync", user);
     await waitFor(() => expect(textArea().textContent).toBe(long));
     expect(screen.getByText("5,000 / 4,000").className).toContain("text-negative");
     expect(screen.getByText(/The prompt text is over the limit. Summaries use the whole text./)).toBeTruthy();
-    // Rename, delete and Make default stay available.
+    // Rename and delete stay available.
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).disabled).toBe(false);
     expect((button("Delete") as HTMLButtonElement).disabled).toBe(false);
-    expect((button("Make default Team sync") as HTMLButtonElement).disabled).toBe(false);
     fireEvent.blur(textArea());
     await settle();
     expect(textCalls(tauri)).toEqual([]);
@@ -903,8 +930,8 @@ describe("SummaryPrompts", () => {
     });
     renderPrompts();
     const user = userEvent.setup();
-    expect((await screen.findByRole("radio", { name: /^Team sync/ })).textContent).toContain("Title 1,200 / 1,000 characters");
-    await user.click(row("Team sync"));
+    expect((await screen.findByRole("button", { name: /^Team sync/ })).textContent).toContain("Title 1,200 / 1,000 characters");
+    await openPrompt("Team sync", user);
     expect(await screen.findByText(/The title instructions are over the limit/)).toBeTruthy();
   });
 
@@ -916,8 +943,8 @@ describe("SummaryPrompts", () => {
     });
     renderPrompts();
     const user = userEvent.setup();
-    expect((await screen.findByRole("radio", { name: /^Team sync/ })).textContent).toContain("File too large");
-    await user.click(row("Team sync"));
+    expect((await screen.findByRole("button", { name: /^Team sync/ })).textContent).toContain("File too large");
+    await openPrompt("Team sync", user);
     expect(await screen.findByText(/The file of this prompt is too large to show/)).toBeTruthy();
     expect(textArea().getAttribute("aria-readonly")).toBe("true");
     expect(screen.queryByText("A prompt can’t be empty.")).toBeNull();
@@ -931,18 +958,18 @@ describe("SummaryPrompts", () => {
     backend();
     mockWindows("settings");
     render(
-      <SummaryPrompts
+      <Prompts
         onSettings={() => {}}
         readOnly={null}
         settingsReadOnly="The settings file in the storage folder has an error."
       />,
     );
     const user = userEvent.setup();
-    await selectCustom(user);
-    expect((button("Make default Team sync") as HTMLButtonElement).disabled).toBe(true);
-    expect(textArea().getAttribute("aria-readonly")).toBeNull();
+    expect(((await screen.findByRole("button", { name: "Make default Team sync" })) as HTMLButtonElement).disabled).toBe(true);
     expect((button("New Prompt") as HTMLButtonElement).disabled).toBe(false);
     expect(screen.getByText(/has an error. The default prompt can’t be changed now./)).toBeTruthy();
+    await selectCustom(user);
+    expect(textArea().getAttribute("aria-readonly")).toBeNull();
   });
 
   test("the count counts characters, not UTF-16 units", async () => {
@@ -959,6 +986,7 @@ describe("SummaryPrompts", () => {
   test("a built-in prompt shows its title text read-only, with no count", async () => {
     backend();
     renderPrompts();
+    await openPrompt("Topic summary");
     await waitFor(() => expect(titleArea().textContent).toBe("Built-in title text"));
     expect(titleArea().getAttribute("aria-readonly")).toBe("true");
     expect(screen.queryByText(/ \/ 1,000$/)).toBeNull();
@@ -1045,19 +1073,19 @@ describe("SummaryPrompts", () => {
     expect(textCalls(tauri)).toEqual([{ id: "c1", text: "New summary text" }]);
   });
 
-  test("a change of prompt drops a title text over the limit and saves a valid one", async () => {
+  test("Back keeps title instructions over the limit and saves a later correction", async () => {
     const user = fakeClock();
     const tauri = backend();
     renderPrompts();
     await selectCustom(user);
     await setText(titleArea(), "a".repeat(1001), user);
-    await user.click(row("Topic summary"));
-    await user.click(row("Team sync"));
-    await waitFor(() => expect(titleArea().textContent).toBe("Sync title"));
+    await openPrompt("Topic summary", user);
+    await openPrompt("Team sync", user);
+    expect(titleArea().textContent).toBe("a".repeat(1001));
     expect(titleCalls(tauri)).toEqual([]);
 
     await setText(titleArea(), "Changed title", user);
-    await user.click(row("Topic summary"));
+    await openPrompt("Topic summary", user);
     await settle();
     expect(titleCalls(tauri)).toEqual([{ id: "c1", text: "Changed title" }]);
   });
@@ -1076,6 +1104,7 @@ describe("SummaryPrompts", () => {
     });
     renderPrompts();
     const user = userEvent.setup();
+    await openPrompt("Topic summary", user);
     await waitFor(() => expect(textArea().querySelector("h2")?.textContent).toBe("Topics"));
     expect(textArea().querySelectorAll("li")).toHaveLength(2);
     expect(textArea().getAttribute("aria-readonly")).toBe("true");
@@ -1093,10 +1122,11 @@ describe("SummaryPrompts", () => {
     backend();
     renderPrompts();
     const user = userEvent.setup();
+    await openPrompt("Topic summary", user);
     await waitFor(() => expect(textArea().textContent).toBe("Topic text"));
     await selectCustom(user);
     expect(titleArea().textContent).toBe("Sync title");
-    await user.click(row("Play-by-play summary"));
+    await openPrompt("Play-by-play summary", user);
     await waitFor(() => expect(textArea().textContent).toBe("Play text"));
     expect(titleArea().textContent).toBe("Built-in title text");
     expect(textArea().getAttribute("aria-readonly")).toBe("true");
@@ -1112,12 +1142,12 @@ describe("SummaryPrompts", () => {
     const user = userEvent.setup();
     await selectCustom(user);
     await setText(titleArea(), "Changed title");
-    await user.click(row("Topic summary"));
+    await openPrompt("Topic summary", user);
     await waitFor(() => expect(titleCalls(tauri)).toHaveLength(1));
     await settle();
     expect(titleArea().textContent).toBe("Built-in title text");
 
-    await user.click(row("Team sync"));
+    await openPrompt("Team sync", user);
     await waitFor(() => expect(titleArea().textContent).toBe("Changed title"));
     expect(screen.getByText("The title instructions could not be saved. disk full")).toBeTruthy();
     expect(textArea().textContent).toBe("Sync text");
@@ -1167,25 +1197,29 @@ describe("SummaryPrompts", () => {
   test("a change to the read-only state does not remount the editor", async () => {
     backend();
     mockWindows("settings");
-    const view = render(<SummaryPrompts onSettings={() => {}} />);
+    const view = render(<Prompts onSettings={() => {}} />);
     await selectCustom(userEvent.setup());
     const before = textArea();
     expect(before.getAttribute("aria-readonly")).toBeNull();
-    view.rerender(<SummaryPrompts onSettings={() => {}} readOnly="The storage folder is not available." />);
+    view.rerender(<Prompts onSettings={() => {}} readOnly="The storage folder is not available." />);
     expect(textArea()).toBe(before);
     expect(textArea().getAttribute("aria-readonly")).toBe("true");
   });
 });
 
 
+const windowCommands = {
+  get_settings: () => baseSettings,
+  readiness: () => readiness,
+  shortcut_status: () => shortcutStatuses,
+  login_item_status: () => "disabled",
+  model_statuses: () => [],
+};
+
 test("a pane change in the Settings window saves the prompt text and asks nothing", async () => {
   mockWindows("settings");
   const tauri = backend({
-    get_settings: () => baseSettings,
-    readiness: () => readiness,
-    shortcut_status: () => shortcutStatuses,
-    login_item_status: () => "disabled",
-    model_statuses: () => [],
+    ...windowCommands,
     speaker_models_status: () => ({ ids: [], size_bytes: 0, state: { state: "present" } }),
   });
   const user = fakeClock();
@@ -1199,6 +1233,39 @@ test("a pane change in the Settings window saves the prompt text and asks nothin
   // The clock does not move, so the save timer does not start the save.
   await settle();
   expect(textCalls(tauri)).toEqual([{ id: "c1", text: "Changed" }]);
+});
+
+test("Background keeps a failed edit across sidebar navigation", async () => {
+  mockWindows("settings");
+  const user = fakeClock();
+  const tauri = backend({
+    ...windowCommands,
+    set_background: () => {
+      throw "The Background could not be written.";
+    },
+  });
+  render(<SettingsWindow />);
+  await user.click(await screen.findByRole("tab", { name: "Background" }));
+  const box = () => screen.getByRole("textbox", { name: "Background" });
+  await setText(box(), "Keep this draft", user);
+  fireEvent.click(screen.getByRole("tab", { name: "Summaries" }));
+  await settle();
+  expect(called(tauri, "set_background")).toBe(1);
+  await user.click(screen.getByRole("tab", { name: "Background" }));
+  expect(box().textContent).toBe("Keep this draft");
+  expect(screen.getByText("The Background could not be written.")).toBeTruthy();
+});
+
+test("a click on Prompts in the sidebar opens Background", async () => {
+  mockWindows("settings");
+  backend(windowCommands);
+  render(<SettingsWindow />);
+  const user = userEvent.setup();
+  const group = await screen.findByRole("group", { name: "Prompts" });
+  expect(within(group).getAllByRole("tab").map((t) => t.textContent)).toEqual(["Background", "Summaries"]);
+  await user.click(within(group).getByText("Prompts"));
+  expect(screen.getByRole("tab", { name: "Background" }).getAttribute("aria-selected")).toBe("true");
+  expect(title()).toBe("Background");
 });
 
 describe("shared prompts", () => {
@@ -1234,7 +1301,7 @@ describe("shared prompts", () => {
   }
 
   const inUseRow = () =>
-    within(screen.getByRole("radiogroup", { name: "Summary prompts" })).getByText("Default").closest(".settings-row")
+    within(screen.getByRole("list", { name: "Summary prompts" })).getByText("Default").closest(".settings-row")
       ?.textContent;
 
   test("a change from another computer refreshes the prompt in use", async () => {
@@ -1365,14 +1432,14 @@ describe("shared prompts", () => {
   test("a read-only state disables the prompt editor and the prompt in use", async () => {
     sharedBackend();
     mockWindows("settings");
-    render(<SummaryPrompts onSettings={() => {}} readOnly="The storage folder is not available." />);
+    render(<Prompts onSettings={() => {}} readOnly="The storage folder is not available." />);
+    expect(await screen.findByText("The storage folder is not available. Prompts can’t be changed now.")).toBeTruthy();
+    expect((button("New Prompt") as HTMLButtonElement).disabled).toBe(true);
     await selectCustom(userEvent.setup());
     expect(screen.getByText("The storage folder is not available. Prompts can’t be changed now.")).toBeTruthy();
     expect(textArea().getAttribute("aria-readonly")).toBe("true");
     expect(titleArea().getAttribute("aria-readonly")).toBe("true");
     expect((screen.getByRole("textbox", { name: "Name" }) as HTMLInputElement).disabled).toBe(true);
-    expect((button("New Prompt") as HTMLButtonElement).disabled).toBe(true);
-    expect((button("Make default Team sync") as HTMLButtonElement).disabled).toBe(true);
     expect((button("Duplicate") as HTMLButtonElement).disabled).toBe(true);
     expect((button("Delete") as HTMLButtonElement).disabled).toBe(true);
   });
@@ -1405,6 +1472,7 @@ describe("own saves of prompts", () => {
       title_text_limit: 1000,
     });
     const tauri = backend({
+      ...windowCommands,
       // The list is made when the read starts, as the backend reads the
       // files then.
       summary_prompts: async () => {
@@ -1472,7 +1540,7 @@ describe("own saves of prompts", () => {
     await act(async () => void fireEvent.click(button(/^Save as New Prompt/)));
     await waitFor(() => expect(restoreCalls(b.tauri)).toEqual([{ name: "Team sync", text: "Mine", titleText: "Sync title" }]));
     await waitFor(() => expect(textArea().textContent).toBe("Mine"));
-    expect(row("Team sync").getAttribute("aria-checked")).toBe("true");
+    expect(title()).toBe("Team sync");
     expect(screen.queryByText(deletedNotice)).toBeNull();
     expect(textCalls(b.tauri)).toEqual([]);
   });
@@ -1514,7 +1582,7 @@ describe("own saves of prompts", () => {
     expect(await screen.findByText(deletedNotice)).toBeTruthy();
     await act(async () => void fireEvent.click(button(/^Save as New Prompt/)));
     await waitFor(() => expect(restoreCalls(b.tauri)).toEqual([{ name: "Team sync", text: "Sync text", titleText: "Sync title" }]));
-    await waitFor(() => expect(row("Team sync").getAttribute("aria-checked")).toBe("true"));
+    await waitFor(() => expect(title()).toBe("Team sync"));
     expect(textArea().textContent).toBe("");
     expect(screen.getByText("A prompt can’t be empty.")).toBeTruthy();
   });
@@ -1544,7 +1612,7 @@ describe("own saves of prompts", () => {
     const dialog = await screen.findByRole("alertdialog");
     await act(async () => void fireEvent.click(within(dialog).getByRole("button", { name: "Delete" })));
     await waitFor(() => expect(called(b.tauri, "delete_summary_prompt")).toBe(1));
-    await waitFor(() => expect(screen.queryByRole("radio", { name: /^Team sync/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("button", { name: /^Team sync/ })).toBeNull());
     expect(screen.queryByText(deletedNotice)).toBeNull();
   });
 
@@ -1569,6 +1637,34 @@ describe("own saves of prompts", () => {
 
   // Types into the editor that has the focus, after the pasted text.
   const typeAtEnd = (text: string, user = userEvent.setup()) => user.keyboard(text);
+
+  test("sidebar navigation keeps prompt edits in order during a slow reload", async () => {
+    mockWindows("settings");
+    const user = fakeClock();
+    const b = heldBackend();
+    render(<SettingsWindow />);
+    await user.click(await screen.findByRole("tab", { name: "Summaries" }));
+    await selectCustom(user);
+    await setText(textArea(), "First", user);
+    b.reads.holdNext = true;
+    await advance(saveDelay);
+    expect(b.state.text).toBe("First");
+    await setText(textArea(), "Second", user);
+    await user.click(screen.getByRole("tab", { name: "Background" }));
+    await user.click(screen.getByRole("tab", { name: "Summaries" }));
+    await user.click(row("Team sync"));
+    const reopened = textArea().textContent;
+    await setText(textArea(), "Third", user);
+    await user.click(back()!);
+    await b.releaseRead();
+    expect(textCalls(b.tauri).map((args) => args.text)).toEqual(["First", "Second", "Third"]);
+    expect(reopened).toBe("Second");
+    expect(b.state.text).toBe("Third");
+    await user.click(screen.getByRole("tab", { name: "Background" }));
+    await user.click(screen.getByRole("tab", { name: "Summaries" }));
+    await user.click(row("Team sync"));
+    expect(textArea().textContent).toBe("Third");
+  });
 
   test("text typed while the list is read again after a save is saved", async () => {
     const user = fakeClock();
@@ -1631,7 +1727,7 @@ describe("own saves of prompts", () => {
     const user = fakeClock();
     const b = heldBackend();
     mockWindows("settings");
-    const { unmount } = render(<SummaryPrompts onSettings={() => {}} />);
+    const { unmount } = render(<Prompts onSettings={() => {}} />);
     await selectCustom(user);
     const release = b.holdSaves();
     await setText(textArea(), "A", user);
@@ -1657,7 +1753,7 @@ describe("own saves of prompts", () => {
     await selectCustom(user);
     await user.type(screen.getByRole("textbox", { name: "Name" }), " notes");
     // A click in WKWebView does not move the focus, so no blur comes.
-    act(() => void fireEvent.click(row("Topic summary")));
+    act(() => void fireEvent.click(back()!));
     await waitFor(() =>
       expect(b.tauri.calls.filter((c) => c.cmd === "rename_summary_prompt").map((c) => c.args)).toEqual([
         { id: "c1", name: "Team sync notes" },
@@ -1680,6 +1776,7 @@ describe("own saves of prompts", () => {
     await waitFor(() => expect(textArea().textContent).toBe("Theirs"));
     await act(async () => void fireEvent.click(button("Duplicate")));
     await waitFor(() => expect(called(b.tauri, "duplicate_summary_prompt")).toBe(1));
+    await act(async () => void fireEvent.click(back()!));
     await act(async () => void fireEvent.click(button("New Prompt")));
     await waitFor(() => expect(called(b.tauri, "create_summary_prompt")).toBe(1));
   });

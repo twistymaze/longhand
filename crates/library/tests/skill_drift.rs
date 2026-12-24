@@ -33,6 +33,7 @@ use shared_settings::file::{
     AudioRemoval, CheckTime, Field, FileRead, SCHEMA_VERSION, SharedFields, SharedValue,
     TranscriptRemoval, default_settings, read_settings, save_settings, settings_path,
 };
+use shared_settings::note_types::Definition;
 use shared_settings::prompts::{
     prompts_folder, render_prompt_file, render_prompt_file_with_title, scan_prompts,
 };
@@ -216,6 +217,10 @@ fn field_of(value: &SharedValue) -> &'static str {
         SharedValue::DefaultNoteType(_) => "default_note_type",
         SharedValue::NoteTypePrompts(_) => "note_type_prompts",
         SharedValue::ShowRecordingWidget(_) => "show_recording_widget",
+        SharedValue::LiveSummary(_) => "live_summary",
+        SharedValue::LiveSummaryRefreshMinutes(_) => "live_summary_refresh_minutes",
+        SharedValue::LiveSummaryOverlapMinutes(_) => "live_summary_overlap_minutes",
+        SharedValue::NoteTypeDefinitions(_) => "note_type_definitions",
         SharedValue::NewNoteRecords(_) => "new_note_records",
         SharedValue::SilenceCheckMinutes(_) => "silence_check_minutes",
         SharedValue::RecordingTimeLimitHours(_) => "recording_time_limit_hours",
@@ -246,6 +251,22 @@ fn every_setting() -> Vec<SharedValue> {
             "play-by-play".to_string(),
         )])),
         SharedValue::ShowRecordingWidget(true),
+        SharedValue::LiveSummary(false),
+        SharedValue::LiveSummaryRefreshMinutes(2),
+        SharedValue::LiveSummaryOverlapMinutes(15),
+        SharedValue::NoteTypeDefinitions(vec![
+            Definition {
+                name: "General".into(),
+                ..Default::default()
+            },
+            Definition {
+                name: "Meetings".into(),
+                prompt_id: Some("play-by-play".into()),
+                live_summary: Some(true),
+                live_prompt_id: Some("topic-summary".into()),
+                ..Default::default()
+            },
+        ]),
         SharedValue::NewNoteRecords(true),
         SharedValue::SilenceCheckMinutes(CheckTime::After(45)),
         SharedValue::RecordingTimeLimitHours(CheckTime::Off),
@@ -301,6 +322,10 @@ fn every_setting_writes_a_known_value_for_each_shared_setting() {
         default_note_type,
         note_type_prompts,
         show_recording_widget,
+        live_summary,
+        live_summary_refresh_minutes,
+        live_summary_overlap_minutes,
+        note_type_definitions,
         new_note_records,
         silence_check_minutes,
         recording_time_limit_hours,
@@ -342,6 +367,22 @@ fn every_setting_writes_a_known_value_for_each_shared_setting() {
         &mut checked,
         "show_recording_widget",
         &show_recording_widget,
+    );
+    assert_known(&mut checked, "live_summary", &live_summary);
+    assert_known(
+        &mut checked,
+        "live_summary_refresh_minutes",
+        &live_summary_refresh_minutes,
+    );
+    assert_known(
+        &mut checked,
+        "live_summary_overlap_minutes",
+        &live_summary_overlap_minutes,
+    );
+    assert_known(
+        &mut checked,
+        "note_type_definitions",
+        &note_type_definitions,
     );
     assert_known(&mut checked, "new_note_records", &new_note_records);
     assert_known(

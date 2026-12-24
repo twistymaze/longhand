@@ -16,9 +16,46 @@ import { ConfirmDialog } from "../lib/ConfirmDialog";
 import { registerCloseSave } from "./closeSaves";
 import { isImeComposing } from "../lib/keyboard";
 
-export function Pane({ title, children }: { title: string; children: ReactNode }) {
+export function BackIcon() {
   return (
-    <div className="mx-auto settings-pane w-full max-w-[56rem] px-[clamp(0.5rem,3vw,2rem)] pt-7 pb-10">
+    <svg aria-hidden viewBox="0 0 10 16" className="h-[13px] w-[8px]">
+      <path d="M8 1.5L2 8l6 6.5" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/// The mark at the end of a row that opens a page.
+export function OpenIcon() {
+  return (
+    <svg aria-hidden viewBox="0 0 10 16" className="h-[11px] w-[7px] shrink-0 text-label-tertiary">
+      <path d="M2 1.5L8 8l-6 6.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/// `back` is the page that this page opened from: its name, and the action
+/// of the Back button.
+export function Pane({
+  title,
+  back,
+  children,
+}: {
+  title: string;
+  back?: { label: string; onBack: () => void };
+  children: ReactNode;
+}) {
+  return (
+    <div className={`mx-auto settings-pane w-full max-w-[56rem] px-[clamp(0.5rem,3vw,2rem)] pb-10 ${back ? "pt-4" : "pt-7"}`}>
+      {back && (
+        <button
+          type="button"
+          onClick={back.onBack}
+          className="mb-2 -ml-1.5 flex items-center gap-1 rounded-md py-[3px] pr-2 pl-1.5 text-accent select-none hover:bg-fill active:bg-fill-pressed outline-offset-1 focus-visible:outline-2 focus-visible:outline-accent"
+        >
+          <BackIcon />
+          {back.label}
+        </button>
+      )}
       <h1 className="mb-5 text-[1.6rem] leading-tight font-bold tracking-[-0.025em]">{title}</h1>
       {/* minmax(0, 1fr): a group never grows past the pane to fit a line that does not wrap. */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-6">{children}</div>
@@ -258,41 +295,7 @@ export function ProgressBar({
   );
 }
 
-// An on/off switch after the macOS switch. The knob moves to its new side
-// with no overshoot, and without motion when the user asks for reduced
-// motion.
-export function Switch({
-  label,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (next: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-label={label}
-      aria-checked={checked}
-      disabled={disabled}
-      onClick={() => onChange(!checked)}
-      className={`relative h-[18px] w-[32px] shrink-0 rounded-full transition-colors duration-150 select-none ${
-        checked ? "bg-accent" : "bg-fill-pressed"
-      } outline-offset-2 focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-40`}
-    >
-      <span
-        aria-hidden
-        className={`absolute top-[2px] left-[2px] size-[14px] rounded-full bg-white shadow-[0_0.5px_1.5px_rgb(0_0_0/0.3)] transition-transform duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none ${
-          checked ? "translate-x-[14px]" : ""
-        }`}
-      />
-    </button>
-  );
-}
+export { Switch } from "../lib/Switch";
 
 /// A small label beside a row title, for example "Recommended".
 export function Tag({ children, accent }: { children: ReactNode; accent?: boolean }) {

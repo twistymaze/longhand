@@ -207,6 +207,10 @@ impl LivePartText {
 /// The text of the part that is open now.
 #[derive(Serialize, Clone, Type, Debug, PartialEq, Eq)]
 pub struct LiveCurrent {
+    /// Worker time of the latest committed text. Tentative changes do not advance it.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub commit_ms: u64,
     pub segment: u32,
     pub part: u32,
     /// The start of the segment, in milliseconds from the start of the note.
@@ -310,6 +314,7 @@ impl LiveManager {
     ) -> Option<(LiveTap, LiveWorker)> {
         self.keep_offset(note_id, segment, offset_ms);
         let sink = || AppSink {
+            last_commit: None,
             app: app.clone(),
             models: Arc::clone(&self.models),
             report: Report {
@@ -373,6 +378,14 @@ impl LiveManager {
             .segments(note_id)
             .map_err(|e| e.to_string())?;
         offsets.extend(segments.iter().map(|s| (s.index, s.offset_ms)));
+        // Read open text first. A part saved during this read may occur
+        // in both snapshots. Consumers prefer the saved row by segment and part.
+        let now = self
+            .now
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .filter(|now| now.note_id == note_id);
         let parts = pipeline::live::rows(store, note_id)
             .map_err(|e| e.to_string())?
             .iter()
@@ -387,12 +400,6 @@ impl LiveManager {
                 LivePartText::new(row, offset)
             })
             .collect();
-        let now = self
-            .now
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-            .filter(|now| now.note_id == note_id);
         let mut recognition = recognition_catchup(store, note_id)?;
         if let Some(failure) = now.as_ref().and_then(|n| n.failure.clone()) {
             recognition.push(failure);
@@ -411,6 +418,7 @@ impl LiveManager {
 
 /// Reports a worker's work to the surface and to the models manager.
 struct AppSink {
+    last_commit: Option<(u32, u64)>,
     app: AppHandle,
     models: Arc<ModelsManager>,
     report: Report,
@@ -445,6 +453,7 @@ impl Report {
 
     fn empty(&self, part: u32) -> LiveCurrent {
         LiveCurrent {
+            commit_ms: 0,
             segment: self.segment,
             part,
             offset_ms: self.offset_ms,
@@ -459,6 +468,7 @@ impl Report {
     fn text(
         &mut self,
         part: u32,
+        commit_ms: u64,
         text: &LiveText,
         word_start: u32,
         words: &[asr::LiveWord],
@@ -470,6 +480,7 @@ impl Report {
                 now.current = self.empty(part);
             }
             let current = &mut now.current;
+            current.commit_ms = commit_ms;
             current.committed = text.committed.clone();
             current.tentative = text.tentative.clone();
             current
@@ -558,7 +569,12 @@ impl LiveSink for AppSink {
     }
 
     fn recognition(&mut self, block: &session_core::recognition::OutputBlock) {
-        let _ = recognition_event(&self.report.note_id, block).emit(&self.app);
+        let event = recognition_event(&self.report.note_id, block);
+        if event.phase == LiveRecognitionPhase::Patch && event.rows.iter().any(|row| row.text_final)
+        {
+            super::live_summary::source_changed(&self.app, &self.report.note_id);
+        }
+        let _ = event.emit(&self.app);
     }
 
     fn model(&mut self, held: Option<&str>) {
@@ -568,6 +584,9 @@ impl LiveSink for AppSink {
 
     fn status(&mut self, status: LiveStatus) {
         let state = LiveState::from(status);
+        if state == LiveState::Behind {
+            super::live_summary::gap(&self.app, &self.report.note_id);
+        }
         self.report.update(|now| now.state = state);
         let _ = LiveTranscriptStatus {
             note_id: self.report.note_id.clone(),
@@ -577,15 +596,25 @@ impl LiveSink for AppSink {
         .emit(&self.app);
     }
 
-    fn text(&mut self, part: u32, text: &LiveText, word_start: u32, words: &[asr::LiveWord]) {
-        let _ = self
-            .report
-            .text(part, text, word_start, words)
-            .emit(&self.app);
+    fn text(
+        &mut self,
+        part: u32,
+        commit_ms: u64,
+        text: &LiveText,
+        word_start: u32,
+        words: &[asr::LiveWord],
+    ) {
+        let event = self.report.text(part, commit_ms, text, word_start, words);
+        if self.last_commit != Some((part, commit_ms)) {
+            self.last_commit = Some((part, commit_ms));
+            super::live_summary::source_changed(&self.app, &event.note_id);
+        }
+        let _ = event.emit(&self.app);
     }
 
     fn saved(&mut self, row: &LiveRow) {
         let _ = self.report.saved(row).emit(&self.app);
+        super::live_summary::source_changed(&self.app, &self.report.note_id);
     }
 }
 
@@ -862,6 +891,7 @@ mod tests {
             failure: None,
             note_id: note_id.into(),
             current: LiveCurrent {
+                commit_ms: 0,
                 segment: 0,
                 part: 2,
                 offset_ms: 0,
@@ -1416,6 +1446,7 @@ mod tests {
         let mut report = report(&live, "a", 1, 75_000);
         report.text(
             2,
+            0,
             &LiveText {
                 committed: "so".into(),
                 tentative: String::new(),
@@ -1443,6 +1474,7 @@ mod tests {
         };
         let first = report.text(
             0,
+            0,
             &text("a b c"),
             0,
             &[word(0, "a"), word(300, "b"), word(600, "c")],
@@ -1452,13 +1484,14 @@ mod tests {
         // A revision of word 2 and one new word.
         let second = report.text(
             0,
+            0,
             &text("a b see d"),
             2,
             &[word(600, "see"), word(900, "d")],
         );
         assert_eq!(second.word_start, 2);
         assert_eq!(shown(&second.words), vec!["see", "d"]);
-        report.text(0, &text("a b see d e"), 4, &[word(1_200, "e")]);
+        report.text(0, 0, &text("a b see d e"), 4, &[word(1_200, "e")]);
 
         let current = live.transcript(&store, "a").unwrap().current.unwrap();
         assert_eq!((current.segment, current.part), (1, 0));
@@ -1468,7 +1501,7 @@ mod tests {
         // A saved part starts the next part with no words.
         save(&store, "a", 1, 0);
         report.saved(&pipeline::live::segment_rows(&store, "a", 1).unwrap()[0]);
-        report.text(1, &text("f"), 0, &[word(1_500, "f")]);
+        report.text(1, 0, &text("f"), 0, &[word(1_500, "f")]);
         let current = live.transcript(&store, "a").unwrap().current.unwrap();
         assert_eq!(current.part, 1);
         assert_eq!(shown(&current.words), vec!["f"]);

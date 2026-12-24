@@ -15,6 +15,10 @@ The shared settings are the settings that every computer with the same storage f
 |---|---|---|
 | `schema_version` | A number | The version of the file. Do not change it. |
 | `active_summary_prompt` | A prompt id | The default prompt. `topic-summary`, `play-by-play`, or the `id` of a file in `.longhand/prompts/`. |
+| `live_summary` | `true` or `false` | Live Summary during recording. Off by default. |
+| `live_summary_refresh_minutes` | Positive whole minutes | Refresh every. Default 5. |
+| `live_summary_overlap_minutes` | Whole minutes, 0 or more | Transcript overlap. Default 15. Each update includes all new speech and this much speech already summarized. |
+| `note_type_definitions` | A list of objects | Each type's name, final prompt and Live Summary choices. See `types.md`. |
 | `note_types` | A list of type names | The note types, in the order that Settings shows them. See `types.md`. |
 | `default_note_type` | A type name, or `null` | The type of a new note. `null` is General. |
 | `note_type_prompts` | An object: type name to prompt id | The prompt of each note type. "General" is the key for General. A type with no key uses the default prompt. |
@@ -39,6 +43,8 @@ The shared settings are the settings that every computer with the same storage f
 A change to `silence_check_minutes`, `recording_time_limit_hours`, `stop_countdown_minutes` or `long_silence_cut_minutes` applies to the next recording, not to a recording that runs now.
 
 A change to a recognition setting (`asr_model`, `live_transcript`, `speaker_source`, `speaker_processing_mode`, `default_speaker_count`, `recognition_language`) can make each computer download models.
+
+Before you turn on Live Summary, explain that each computer sends transcript text, manual notes, Background and the previous draft to its configured summary provider at the selected interval. The recording switch applies only to that recording. Longhand keeps drafts in memory.
 
 ## Settings that are not in the file
 

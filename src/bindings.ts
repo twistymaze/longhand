@@ -103,6 +103,9 @@ export const commands = {
 	 * cannot be read. The UI then shows a generic icon (R5).
 	 */
 	appIcon: (path: string, options?: InvokeOptions) => typedError<string | null, string>(__TAURI_INVOKE("app_icon", { path }, options)),
+	setLiveSummary: (enabled: boolean, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary", { enabled }, options)),
+	setLiveSummaryRefreshMinutes: (minutes: number, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary_refresh_minutes", { minutes }, options)),
+	setLiveSummaryOverlapMinutes: (minutes: number, options?: InvokeOptions) => typedError<Settings_Serialize, string>(__TAURI_INVOKE("set_live_summary_overlap_minutes", { minutes }, options)),
 	/**
 	 * Choose what New Note and the recording shortcut do (R8): start a note
 	 * that records, or open a note that does not record. The value goes into
@@ -244,6 +247,8 @@ export const commands = {
 	addNoteType: (name: string, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("add_note_type", { name }, options)),
 	/** Make a note type the default type, or General for `None` (R7, R23). */
 	setDefaultNoteType: (name: string | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_default_note_type", { name }, options)),
+	setNoteTypeLiveSummary: (name: string, enabled: boolean | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_live_summary", { name, enabled }, options)),
+	setNoteTypeLivePrompt: (name: string, promptId: string | null, options?: InvokeOptions) => typedError<NoteTypeList_Serialize, string>(__TAURI_INVOKE("set_note_type_live_prompt", { name, promptId }, options)),
 	/**
 	 * Choose the summary prompt of a note type, or "Default" for `None` (R1,
 	 * R2). The name "General" is General.
@@ -606,6 +611,10 @@ export const commands = {
 	 * recording, and then follows the live events.
 	 */
 	liveTranscript: (noteId: string, options?: InvokeOptions) => typedError<LiveTranscript_Serialize, string>(__TAURI_INVOKE("live_transcript", { noteId }, options)),
+	liveSummary: (noteId: string, options?: InvokeOptions) => typedError<LiveSummaryView_Serialize, string>(__TAURI_INVOKE("live_summary", { noteId }, options)),
+	setLiveSummaryOn: (noteId: string, instance: number, on: boolean, options?: InvokeOptions) => typedError<LiveSummaryView_Serialize, string>(__TAURI_INVOKE("set_live_summary_on", { noteId, instance, on }, options)),
+	liveSummaryShown: (noteId: string, instance: number, generation: number, options?: InvokeOptions) => typedError<LiveSummaryView_Serialize, string>(__TAURI_INVOKE("live_summary_shown", { noteId, instance, generation }, options)),
+	updateLiveSummary: (noteId: string, instance: number, options?: InvokeOptions) => typedError<LiveSummaryView_Serialize, string>(__TAURI_INVOKE("update_live_summary", { noteId, instance }, options)),
 	/**
 	 * Move the session's folder to the Trash and remove the session from
 	 * Longhand (R8). Refused while it records or is processed.
@@ -742,6 +751,7 @@ export const events = {
 	libraryChanged: makeEvent<LibraryChanged, LibraryChanged>("library-changed"),
 	livePartSaved: makeEvent<LivePartSaved, LivePartSaved>("live-part-saved"),
 	liveRecognitionEvent: makeEvent<LiveRecognitionEvent_Serialize, LiveRecognitionEvent_Deserialize>("live-recognition-event"),
+	liveSummaryChanged: makeEvent<LiveSummaryChanged_Serialize, LiveSummaryChanged_Deserialize>("live-summary-changed"),
 	liveTranscriptEvent: makeEvent<LiveTranscriptEvent, LiveTranscriptEvent>("live-transcript-event"),
 	liveTranscriptStatus: makeEvent<LiveTranscriptStatus, LiveTranscriptStatus>("live-transcript-status"),
 	mainWindowHidden: makeEvent<MainWindowHidden, MainWindowHidden>("main-window-hidden"),
@@ -1624,6 +1634,60 @@ export type LiveState =
 /**  No live transcript for this segment: it is transcribed after Stop. */
 "unavailable" | "ended";
 
+export type LiveSummaryChanged = LiveSummaryChanged_Serialize | LiveSummaryChanged_Deserialize;
+
+export type LiveSummaryChanged_Deserialize = {
+	view: LiveSummaryView_Deserialize,
+};
+
+export type LiveSummaryChanged_Serialize = {
+	view: LiveSummaryView_Serialize,
+};
+
+export type LiveSummaryView = LiveSummaryView_Serialize | LiveSummaryView_Deserialize;
+
+export type LiveSummaryView_Deserialize = {
+	note_id: string,
+	instance: number,
+	generation: number,
+	version: number,
+	recording: boolean,
+	on: boolean,
+	endpoint?: EndpointView | null,
+	interval_minutes: number,
+	overlap_minutes: number,
+	markdown: string,
+	updated_at_ms?: number | null,
+	coverage_ms: number,
+	behind: boolean,
+	gap: boolean,
+	revising: boolean,
+	updating: boolean,
+	error?: string | null,
+	unavailable?: string | null,
+};
+
+export type LiveSummaryView_Serialize = {
+	note_id: string,
+	instance: number,
+	generation: number,
+	version: number,
+	recording: boolean,
+	on: boolean,
+	endpoint: EndpointView | null,
+	interval_minutes: number,
+	overlap_minutes: number,
+	markdown: string,
+	updated_at_ms: number | null,
+	coverage_ms: number,
+	behind: boolean,
+	gap: boolean,
+	revising: boolean,
+	updating: boolean,
+	error: string | null,
+	unavailable: string | null,
+};
+
 /**
  *  The live transcript so far: the catch-up for a tab that opens during
  *  recording (KTD10).
@@ -1968,6 +2032,10 @@ export type NoteTypeEntry_Deserialize = {
 	 *  choice (R18).
 	 */
 	prompt_choice?: string | null,
+	/**  None inherits the Recording setting. */
+	live_summary?: boolean | null,
+	/**  None follows the effective final prompt. */
+	live_prompt_id?: string | null,
 	/**
 	 *  The name of the prompt of `prompt_choice`, from the last copy that
 	 *  this computer read. Settings shows this name also when the file of
@@ -2010,6 +2078,10 @@ export type NoteTypeEntry_Serialize = {
 	 *  choice (R18).
 	 */
 	prompt_choice: string | null,
+	/**  None inherits the Recording setting. */
+	live_summary: boolean | null,
+	/**  None follows the effective final prompt. */
+	live_prompt_id: string | null,
 	/**
 	 *  The name of the prompt of `prompt_choice`, from the last copy that
 	 *  this computer read. Settings shows this name also when the file of
@@ -3294,7 +3366,7 @@ export type SettingsChanged_Serialize = {
  *  A pane of the Settings window. The values agree with `PaneId` in
  *  src/settings/Status.tsx.
  */
-export type SettingsPane = "status" | "recording" | "destination" | "types" | "provider" | "summarization" | "recognition" | "about";
+export type SettingsPane = "status" | "recording" | "destination" | "types" | "provider" | "background" | "summarization" | "recognition" | "about";
 
 /**
  *  An open Settings window must show this pane (KTD10). A new Settings
@@ -3385,6 +3457,9 @@ export type Settings_Deserialize = {
 	 *  record. On by default.
 	 */
 	new_note_records: boolean,
+	live_summary_overlap_minutes: number,
+	live_summary_refresh_minutes: number,
+	live_summary: boolean,
 	/**
 	 *  Whether a recording that stops and cannot restart plays the alert
 	 *  sound (R9, KTD1). On by default. Test Sound plays when it is off.
@@ -3572,6 +3647,9 @@ export type Settings_Serialize = {
 	 *  record. On by default.
 	 */
 	new_note_records: boolean,
+	live_summary_overlap_minutes: number,
+	live_summary_refresh_minutes: number,
+	live_summary: boolean,
 	/**
 	 *  Whether a recording that stops and cannot restart plays the alert
 	 *  sound (R9, KTD1). On by default. Test Sound plays when it is off.

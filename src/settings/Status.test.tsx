@@ -45,6 +45,7 @@ const baseSettings: Settings = {
   microphone: null,
   apps: [],
   new_note_records: true,
+  live_summary: false, live_summary_refresh_minutes: 5, live_summary_overlap_minutes: 15,
   alert_sound: true,
   show_recording_widget: true,
   hide_from_dock: false,

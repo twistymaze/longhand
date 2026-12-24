@@ -321,7 +321,15 @@ pub trait LiveSink: Send {
     /// segment, with the replay removed. The words before `word_start` did
     /// not change since the last call for this part. A stream that has no
     /// word times gives no words.
-    fn text(&mut self, _part: u32, _text: &LiveText, _word_start: u32, _words: &[LiveWord]) {}
+    fn text(
+        &mut self,
+        _part: u32,
+        _commit_ms: u64,
+        _text: &LiveText,
+        _word_start: u32,
+        _words: &[LiveWord],
+    ) {
+    }
     /// A part was saved.
     fn saved(&mut self, _row: &LiveRow) {}
     fn recognition(&mut self, _block: &session_core::recognition::OutputBlock) {}
@@ -823,7 +831,8 @@ impl<'a> Work<'a> {
                 .take_while(|(a, b)| a == b)
                 .count();
             let word_start = u32::try_from(same).unwrap_or(u32::MAX);
-            self.sink.text(self.part, &text, word_start, &words[same..]);
+            self.sink
+                .text(self.part, self.commit_ms, &text, word_start, &words[same..]);
             self.sent_words = words;
         }
         Ok(fed.cut)
@@ -946,11 +955,18 @@ impl LiveSink for SharedSink {
             .unwrap_or_else(|e| e.into_inner())
             .status(status);
     }
-    fn text(&mut self, part: u32, text: &LiveText, word_start: u32, words: &[LiveWord]) {
+    fn text(
+        &mut self,
+        part: u32,
+        commit_ms: u64,
+        text: &LiveText,
+        word_start: u32,
+        words: &[LiveWord],
+    ) {
         self.0
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .text(part, text, word_start, words);
+            .text(part, commit_ms, text, word_start, words);
     }
     fn saved(&mut self, row: &LiveRow) {
         self.0.lock().unwrap_or_else(|e| e.into_inner()).saved(row);

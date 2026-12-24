@@ -37,7 +37,7 @@ use uuid::Uuid;
 
 use crate::file::{
     FileRead, SaveError, SettingsFile, SharedFields, SharedValue, Unavailable, check_root,
-    longhand_folder, read_settings, save_settings, write_new,
+    longhand_folder, read_settings, update_settings, write_new,
 };
 use crate::inside::{check_write_folder, inside_file, open_checked, read_checked};
 
@@ -1035,10 +1035,37 @@ pub fn patch_without_prompts(fields: &SharedFields, ids: &[&str]) -> Vec<SharedV
             map = without;
         }
     }
-    if map != before {
-        patch.push(SharedValue::NoteTypePrompts(map));
+    // A repair has no folder scan. Keep choices for folder-only types
+    // in the legacy map until the next explicit edit of the type list.
+    if fields.can_edit_types() {
+        let mut definitions = fields.definitions();
+        let mut changed = false;
+        for definition in &mut definitions {
+            for choice in [&mut definition.prompt_id, &mut definition.live_prompt_id] {
+                if choice.as_deref().is_some_and(|id| ids.contains(&id)) {
+                    *choice = None;
+                    changed = true;
+                }
+            }
+        }
+        if changed || map != before {
+            patch.push(SharedValue::NoteTypePrompts(map));
+            patch.push(SharedValue::NoteTypeDefinitions(definitions));
+        }
     }
     patch
+}
+
+/// A sync can change the type assignments while we edit the prompt files.
+pub fn clear_prompt_choices(root: &Path, ids: &[&str]) -> Result<bool, SaveError> {
+    if ids.is_empty() {
+        return Ok(false);
+    }
+    update_settings(root, |fields| {
+        let patch = patch_without_prompts(fields, ids);
+        let changed = !patch.is_empty();
+        Ok((patch, changed))
+    })
 }
 
 /// What [`repair_prompts`] wrote.
@@ -1102,19 +1129,17 @@ pub fn repair_prompts(root: &Path, missing: &BTreeSet<String>) -> Result<Repaire
             }
         }
     }
-    if let Some(settings) = settings {
+    if settings.is_some() {
         let gone: Vec<&str> = missing
             .iter()
             .map(String::as_str)
             .filter(|id| !is_built_in(id) && scan.is_missing(id))
             .collect();
-        let patch = patch_without_prompts(&settings.fields, &gone);
-        if !patch.is_empty() {
-            save_settings(root, &patch).map_err(|e| match e {
-                SaveError::NotAvailable(cause) => PromptError::NotAvailable(cause),
-                SaveError::Missing => PromptError::NoSettingsFile,
-                SaveError::Io(e) => PromptError::Io(e),
-            })?;
+        if clear_prompt_choices(root, &gone).map_err(|e| match e {
+            SaveError::NotAvailable(cause) => PromptError::NotAvailable(cause),
+            SaveError::Missing => PromptError::NoSettingsFile,
+            SaveError::Io(e) => PromptError::Io(e),
+        })? {
             repaired.cleared = gone.iter().map(|id| id.to_string()).collect();
         }
     }

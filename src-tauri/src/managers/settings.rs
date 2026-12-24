@@ -19,7 +19,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use shared_settings::file::{
-    AudioRemoval, CheckTime, Field, SharedValue, TranscriptRemoval, is_catalog_asr_model,
+    AudioRemoval, CheckTime, DEFAULT_LIVE_SUMMARY_OVERLAP_MINUTES,
+    DEFAULT_LIVE_SUMMARY_REFRESH_MINUTES, Field, SharedValue, TranscriptRemoval,
+    is_catalog_asr_model,
 };
 use shared_settings::view::ActivePrompt;
 use specta::Type;
@@ -890,6 +892,9 @@ pub struct Settings {
     /// R10): start a note that records, or open a note that does not
     /// record. On by default.
     pub new_note_records: bool,
+    pub live_summary_overlap_minutes: u32,
+    pub live_summary_refresh_minutes: u32,
+    pub live_summary: bool,
     /// Whether a recording that stops and cannot restart plays the alert
     /// sound (R9, KTD1). On by default. Test Sound plays when it is off.
     pub alert_sound: bool,
@@ -970,7 +975,11 @@ pub struct Settings {
     /// The Types and Tags pane reads the choices from the type list.
     #[serde(skip)]
     pub note_type_prompts: std::collections::BTreeMap<String, String>,
-    /// The prompt of each id that `note_type_prompts` names, by id: the
+    #[serde(skip)]
+    pub live_types: Vec<shared_settings::note_types::Definition>,
+    #[serde(skip)]
+    pub live_types_unresolved: bool,
+    /// The final and live prompts of the types, by id: the
     /// folder copy, or the last copy that this computer read (R7, KTD2).
     /// A prompt that this computer never read is not here.
     #[serde(skip)]
@@ -1141,6 +1150,9 @@ impl Default for Settings {
             recognition: RecognitionState::default(),
             microphone: None,
             apps: Vec::new(),
+            live_summary: false,
+            live_summary_refresh_minutes: DEFAULT_LIVE_SUMMARY_REFRESH_MINUTES,
+            live_summary_overlap_minutes: DEFAULT_LIVE_SUMMARY_OVERLAP_MINUTES,
             new_note_records: true,
             alert_sound: true,
             hide_from_dock: false,
@@ -1168,6 +1180,8 @@ impl Default for Settings {
             background_read_only: background_read_only(&SharedSnapshot::default()),
             cached_active_prompt: None,
             note_type_prompts: Default::default(),
+            live_types: Vec::new(),
+            live_types_unresolved: false,
             type_prompts: Default::default(),
             too_large_prompts: Default::default(),
         }
@@ -1209,6 +1223,15 @@ impl Settings {
             chosen_recognition,
             microphone: local.microphone,
             apps: local.apps,
+            live_summary: known_or(&fields.live_summary, defaults.live_summary),
+            live_summary_refresh_minutes: known_or(
+                &fields.live_summary_refresh_minutes,
+                defaults.live_summary_refresh_minutes,
+            ),
+            live_summary_overlap_minutes: known_or(
+                &fields.live_summary_overlap_minutes,
+                defaults.live_summary_overlap_minutes,
+            ),
             new_note_records: known_or(&fields.new_note_records, defaults.new_note_records),
             alert_sound: local.alert_sound,
             hide_from_dock: local.hide_from_dock,
@@ -1266,6 +1289,16 @@ impl Settings {
                 _ => None,
             },
             note_type_prompts: fields.type_prompt_map(),
+            live_types: fields
+                .live_definitions()
+                .into_iter()
+                .filter(|d| {
+                    fields.live_types_unresolved()
+                        || d.live_summary.is_some()
+                        || d.live_prompt_id.is_some()
+                })
+                .collect(),
+            live_types_unresolved: fields.live_types_unresolved(),
             type_prompts: shared
                 .view
                 .type_prompts
@@ -1549,6 +1582,21 @@ impl Settings {
             .unwrap_or_else(|| self.active_summary_prompt_snapshot())
     }
 
+    pub fn live_summary_enabled_for_type(&self, note_type: Option<&str>) -> bool {
+        match shared_settings::note_types::definition_for(&self.live_types, note_type) {
+            Some(definition) => definition.live_summary.unwrap_or(self.live_summary),
+            None => !self.live_types_unresolved && self.live_summary,
+        }
+    }
+
+    pub fn live_summary_prompt_for_type(&self, note_type: Option<&str>) -> summarize::Prompt {
+        shared_settings::note_types::definition_for(&self.live_types, note_type)
+            .and_then(|d| d.live_prompt_id.as_ref())
+            .and_then(|id| self.type_prompts.get(id))
+            .cloned()
+            .unwrap_or_else(|| self.summary_prompt_for_type(note_type))
+    }
+
     pub fn summary_prompt_list(&self) -> SummaryPromptList {
         let built_ins = summarize::prompts::built_ins()
             .into_iter()
@@ -1651,6 +1699,19 @@ pub fn shared_patch(before: &Settings, after: &Settings) -> Vec<SharedValue> {
     if before.show_recording_widget != after.show_recording_widget {
         patch.push(SharedValue::ShowRecordingWidget(
             after.show_recording_widget,
+        ));
+    }
+    if before.live_summary != after.live_summary {
+        patch.push(SharedValue::LiveSummary(after.live_summary));
+    }
+    if before.live_summary_refresh_minutes != after.live_summary_refresh_minutes {
+        patch.push(SharedValue::LiveSummaryRefreshMinutes(
+            after.live_summary_refresh_minutes,
+        ));
+    }
+    if before.live_summary_overlap_minutes != after.live_summary_overlap_minutes {
+        patch.push(SharedValue::LiveSummaryOverlapMinutes(
+            after.live_summary_overlap_minutes,
         ));
     }
     if before.new_note_records != after.new_note_records {
@@ -2454,6 +2515,13 @@ fn apply_shared(settings: &mut Settings, value: &SharedValue) {
         SharedValue::AudioRemoval(removal) => settings.audio_removal = (*removal).into(),
         SharedValue::TranscriptRemoval(removal) => settings.transcript_removal = (*removal).into(),
         SharedValue::ShowRecordingWidget(on) => settings.show_recording_widget = *on,
+        SharedValue::LiveSummary(value) => settings.live_summary = *value,
+        SharedValue::LiveSummaryRefreshMinutes(value) => {
+            settings.live_summary_refresh_minutes = *value
+        }
+        SharedValue::LiveSummaryOverlapMinutes(value) => {
+            settings.live_summary_overlap_minutes = *value
+        }
         SharedValue::NewNoteRecords(on) => settings.new_note_records = *on,
         SharedValue::SilenceCheckMinutes(time) => settings.silence_check_minutes = (*time).into(),
         SharedValue::RecordingTimeLimitHours(time) => {
@@ -2463,7 +2531,8 @@ fn apply_shared(settings: &mut Settings, value: &SharedValue) {
             settings.long_silence_cut_minutes = (*time).into()
         }
         SharedValue::StopCountdownMinutes(minutes) => settings.stop_countdown_minutes = *minutes,
-        SharedValue::NoteTypes(_)
+        SharedValue::NoteTypeDefinitions(_)
+        | SharedValue::NoteTypes(_)
         | SharedValue::DefaultNoteType(_)
         | SharedValue::NoteTypePrompts(_) => {}
     }
@@ -4242,9 +4311,12 @@ mod tests {
         after.chosen_recognition.recognition_language = Some("de".into());
         after.check_updates_automatically = !before.check_updates_automatically;
         after.show_recording_widget = !before.show_recording_widget;
+        after.live_summary = true;
+        after.live_summary_refresh_minutes = 7;
+        after.live_summary_overlap_minutes = 7;
         after.new_note_records = !before.new_note_records;
         let patch = shared_patch(&before, &after);
-        assert_eq!(patch.len(), 8);
+        assert_eq!(patch.len(), 11);
         let mut applied = before.clone();
         for value in &patch {
             apply_shared(&mut applied, value);

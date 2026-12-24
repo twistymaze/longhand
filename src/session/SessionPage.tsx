@@ -37,6 +37,7 @@ import { useRunningApps } from "../settings/Recording";
 import { Button } from "../settings/ui";
 import { useDeleteSession } from "./DeleteSession";
 import { LevelBars } from "./LevelBars";
+import { LiveSummaryPane } from "./LiveSummaryPane";
 import { NotesTab } from "./NotesTab";
 import { ProcessingStatus, RegenerateStatus } from "./ProcessingStatus";
 import { PauseButton, RecordingBar, StopButton } from "./RecordingBar";
@@ -44,7 +45,8 @@ import { REMOVED_REASON, useRemoveAudio } from "./RemoveAudio";
 import { SUMMARY_REMOVED_REASON, TRANSCRIPT_REMOVED_REASON, useRemoveTranscript } from "./RemoveTranscript";
 import { tabHtml, tabMarkdown } from "./copy";
 import { canDelete, type MenuItem, remoteReasons, remoteSentences, SessionMenu } from "./SessionMenu";
-import { SummaryTab } from "./SummaryTab";
+import { SummaryBody, SummaryTab } from "./SummaryTab";
+import { useLiveSummary } from "./useLiveSummary";
 import { type Notice, TitleField, type TitleFieldHandle } from "./TitleField";
 import { TranscriptTab } from "./TranscriptTab";
 import { TypeAndTags } from "./TypeAndTags";
@@ -274,6 +276,7 @@ export function SessionPage({
         ? tabs.filter((t) => t.value !== "transcript")
         : tabs;
   const tab = visibleTabs.some((t) => t.value === chosen) ? chosen : "notes";
+  const { view: liveSummary, run } = useLiveSummary(id);
   const [doc, setDoc] = useState<SessionDocument | null>(null);
   const [staleDocument, setStaleDocument] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1101,6 +1104,18 @@ export function SessionPage({
         {tab !== "notes" && (
           <div role="tabpanel" className="note-column pt-5 pb-12">
             {content(tab)}
+            {tab === "summary" && !deleted && !transcriptRemoved && phase !== "missing" && liveSummary?.markdown && (
+              <section className="mt-6 border-t border-separator pt-4">
+                <h2 className="mb-3 font-medium text-label-secondary">Provisional Live Summary</h2>
+                {(liveSummary.gap || liveSummary.revising) && (
+                  <p role="status" className="mb-3 text-[0.85rem] text-caution">
+                    {liveSummary.gap && "Gap in the transcript. "}
+                    {liveSummary.revising && "This draft was awaiting revision."}
+                  </p>
+                )}
+                <SummaryBody markdown={liveSummary.markdown} />
+              </section>
+            )}
           </div>
         )}
         {/* My Notes stays mounted, so the editor keeps its document, cursor
@@ -1122,6 +1137,15 @@ export function SessionPage({
           />
         </div>
       </main>
+      {open && tab === "notes" && !deleted && liveSummary?.recording && (
+        <LiveSummaryPane
+          key={liveSummary.instance}
+          view={liveSummary}
+          run={run}
+          paused={paused}
+          interrupted={!pausable || !!capture.status?.reconnecting}
+        />
+      )}
       {open && (
         <RecordingBar
           capture={capture}

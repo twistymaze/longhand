@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import type {
   LiveTranscript_Serialize as LiveTranscript,
+  LiveSummaryView,
   Readiness_Serialize as Readiness,
   RecordingStatus_Serialize as RecordingStatus,
   SessionDetail_Serialize as SessionDetail,
@@ -147,6 +148,7 @@ function sessionsOf(entries: SessionEntry[]): Sessions {
 
 function mockPage(e: SessionEntry, over: Partial<SessionDetail> = {}, extra: Record<string, CommandHandler> = {}) {
   return mockTauri({
+    live_summary: () => ({ ...draft, note_id: e.id, recording: false, markdown: "", version: 0 }),
     load_session_notes: () => ({ markdown: "", fingerprint: "f0" }),
     save_session_notes: () => ({ kind: "saved", fingerprint: "f1" }),
     session_detail: () => detail(e, over),
@@ -2543,6 +2545,8 @@ describe("SessionPage regenerate offer", () => {
     shared: !general,
     notes: 1,
     general,
+    live_summary: null,
+    live_prompt_id: null,
     prompt_choice: id === "topic-summary" ? null : id,
     prompt_name: null,
     summary_prompt_id: id,
@@ -2714,5 +2718,302 @@ describe("SessionPage regenerate offer", () => {
     await screen.findByRole("button", { name: "Type: Pathfinder" });
     await act(async () => {});
     expect(dismiss()).toBeNull();
+  });
+});
+
+const draft: LiveSummaryView = {
+  note_id: "rec", instance: 3, generation: 4, version: 5, recording: true, on: true,
+  endpoint: { provider: "ollama", host: "localhost", model: "local", encrypted: true },
+  interval_minutes: 2, overlap_minutes: 15, markdown: "## Launch\n\nFriday", updated_at_ms: 1234,
+  coverage_ms: 93000, behind: false, gap: false, revising: false, updating: false, error: null, unavailable: null,
+};
+
+describe("Live Summary", () => {
+  const rec = entry("rec", { state: "capturing" });
+  const sessions = sessionsOf([rec]);
+  const start = () => renderPage({ id: rec.id, capture: recordingCapture(rec.id), sessions });
+  const sheet = () => within(screen.getByRole("region", { name: "Live Summary" }));
+  const setup = (extra: Record<string, CommandHandler> = {}) => mockPage(rec, {}, {
+    live_summary: () => draft,
+    "plugin:window|is_visible": () => true,
+    "plugin:window|is_minimized": () => false,
+    live_summary_shown: () => draft,
+    ...extra,
+  });
+
+  test("a shortcut start waits for the window even when collapsed", async () => {
+    let visible = false;
+    const shown = vi.fn(() => draft);
+    const ipc = setup({ "plugin:window|is_visible": () => visible, live_summary_shown: shown });
+    const page = renderPage({ id: rec.id, sessions });
+    await act(async () => page.rerenderWith(recordingCapture(rec.id), sessions));
+    expect(sheet().getByRole("heading", { name: "Launch" }).tagName).toBe("H3");
+    const toggle = sheet().getByRole("button", { name: "Live Summary" });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(shown).not.toHaveBeenCalled();
+    visible = true;
+    await act(async () => window.dispatchEvent(new Event("focus")));
+    expect(shown).toHaveBeenCalledWith({ noteId: "rec", instance: 3, generation: 4 });
+    expect(sheet().queryByText(/Sends the transcript/)).toBeNull();
+    await act(async () => ipc.emit("live-summary-changed", { view: {
+      ...draft, generation: 6, version: 7, endpoint: { ...draft.endpoint!, host: "new.example" },
+    } }));
+    expect(shown).toHaveBeenLastCalledWith({ noteId: "rec", instance: 3, generation: 6 });
+    expect(sheet().queryByText(/new.example/)).toBeNull();
+    fireEvent.click(toggle);
+  });
+
+  test("a delayed read and old events cannot overwrite a revision or move the My Notes selection", async () => {
+    let resolve!: (value: LiveSummaryView) => void;
+    const pending = new Promise<LiveSummaryView>((done) => { resolve = done; });
+    const ipc = setup({
+      live_summary: () => pending,
+      load_session_notes: () => ({ markdown: "my thought", fingerprint: "f" }),
+    });
+    start();
+    const editor = await screen.findByRole("textbox", { name: "My Notes" });
+    await screen.findByText("my thought");
+    await userEvent.setup().keyboard(/Mac/.test(navigator.platform) ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}");
+    const selection = window.getSelection()!;
+    expect(selection.isCollapsed).toBe(false);
+    const anchor = selection.anchorNode;
+    const revised = { ...draft, version: 7, markdown: "Monday", revising: true, gap: true, behind: true };
+    await act(async () => ipc.emit("live-summary-changed", { view: revised }));
+    await act(async () => resolve(draft));
+    await act(async () => ipc.emit("live-summary-changed", { view: draft }));
+    await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, note_id: "other", version: 9 } }));
+    expect(editor.contains(document.activeElement)).toBe(true);
+    expect(selection.anchorNode).toBe(anchor);
+    expect(selection.isCollapsed).toBe(false);
+    expect(sheet().getByRole("status").textContent).not.toMatch(/revision/i);
+    expect(sheet().getByRole("status").textContent).not.toContain("Through");
+    expect(sheet().getByText("Monday").closest('[aria-live="polite"], [role="status"]')).toBeNull();
+    await act(async () => ipc.emit("live-summary-changed", { view: {
+      ...revised, version: 8, markdown: "Newer", revising: false, behind: false,
+    } }));
+    expect(sheet().getByText("Newer")).toBeTruthy();
+    expect(sheet().getByRole("status").textContent).toMatch(/gap/i);
+  });
+
+  test("Off starts with only the bar, enabling shows the wait and a collapsed sheet accepts updates", async () => {
+    const off = { ...draft, on: false, markdown: "", updated_at_ms: null };
+    const shown = vi.fn(() => off);
+    const ipc = setup({
+      live_summary: () => off,
+      live_summary_shown: shown,
+      set_live_summary_on: () => ({ ...off, on: true, version: 6, generation: 5 }),
+    });
+    start();
+    const toggle = await screen.findByRole("switch", { name: "Live Summary" });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(shown).not.toHaveBeenCalled();
+    expect(sheet().queryByRole("separator")).toBeNull();
+    const user = userEvent.setup();
+    toggle.focus();
+    await user.keyboard(" ");
+    expect(sheet().getByRole("status").textContent).toContain("Waiting for the first update");
+    expect(shown).toHaveBeenCalledWith({ noteId: rec.id, instance: 3, generation: 5 });
+    const collapse = sheet().getByRole("button", { name: "Live Summary" });
+    await user.click(collapse);
+    await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, generation: 5, version: 7 } }));
+    expect(sheet().queryByRole("heading")).toBeNull();
+    expect(sheet().queryByText(/Updated/)).toBeNull();
+    expect(sheet().queryByRole("button", { name: "Update now" })).toBeNull();
+    await user.click(collapse);
+    expect(sheet().getByText("Friday")).toBeTruthy();
+    expect(sheet().getByText(/Updated/)).toBeTruthy();
+    expect(sheet().getByRole("button", { name: "Update now" })).toBeTruthy();
+    expect(ipc.calls.filter(({ cmd }) => cmd === "set_live_summary_on")).toHaveLength(1);
+  });
+
+  test("manual refresh observes pause, pending update and Off, and keeps the draft readable", async () => {
+    const update = vi.fn(() => ({ ...draft, version: 6, updating: true, revising: true }));
+    const setOn = vi.fn(() => ({ ...draft, version: 7, on: false }));
+    const ipc = setup({ update_live_summary: update, set_live_summary_on: setOn });
+    const page = start();
+    await screen.findByText("Friday");
+    const button = sheet().getByRole("button", { name: "Update now" }) as HTMLButtonElement;
+    page.rerenderWith(recordingCapture("rec", {
+      status: { ...idle, recording: true, note_id: "rec", paused: true },
+    }), sessions);
+    expect(button.disabled).toBe(true);
+    expect(button.parentElement?.title).toMatch(/paused/);
+    page.rerenderWith(recordingCapture("rec"), sessions);
+    await act(async () => fireEvent.click(button));
+    expect(update).toHaveBeenCalledWith({ noteId: "rec", instance: 3 });
+    expect(button.textContent).toBe("Updating…");
+    expect(sheet().getAllByText(/Updating…/)).toHaveLength(1);
+    expect(sheet().getByRole("status").textContent).toContain("Updating live summary");
+    expect(sheet().getByRole("status").textContent).not.toContain("Awaiting revision");
+    expect(button.disabled).toBe(true);
+    await act(async () => fireEvent.click(sheet().getByRole("switch")));
+    expect(setOn).toHaveBeenCalledWith({ noteId: "rec", instance: 3, on: false });
+    await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6, markdown: "Late" } }));
+    expect(sheet().getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(button.disabled).toBe(true);
+    expect(sheet().queryByText("Off")).toBeNull();
+    expect(sheet().getByText("Friday")).toBeTruthy();
+  });
+
+  test("setup and persistent errors explain what prevents an update without blocking notes", async () => {
+    const shown = vi.fn(() => draft);
+    const ipc = setup({
+      live_summary: () => ({ ...draft, markdown: "", endpoint: null, unavailable: "Set up an AI provider" }),
+      live_summary_shown: shown,
+    });
+    start();
+    await screen.findByText(/Set up an AI provider/);
+    expect(shown).not.toHaveBeenCalled();
+    expect(sheet().queryByRole("button", { name: "Update now" })).toBeNull();
+    expect(screen.getByRole("textbox", { name: "My Notes" }).getAttribute("contenteditable")).toBe("true");
+    await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6, error: "Provider timed out" } }));
+    expect(sheet().getByRole("status").textContent).toContain("Provider timed out");
+    expect(sheet().getByText(/Updated/)).toBeTruthy();
+    expect(sheet().getByText("Friday")).toBeTruthy();
+  });
+
+  test("a new draft starts at the top and later updates never follow the bottom", async () => {
+    const ipc = setup({ live_summary: () => ({ ...draft, markdown: "", updated_at_ms: null }) });
+    start();
+    const box = await screen.findByRole("region", { name: "Live draft" });
+    Object.defineProperties(box, { scrollHeight: { get: () => box.textContent?.includes("New topic") ? 800 : 600 }, clientHeight: { value: 100 } });
+    await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6 } }));
+    expect(box.scrollTop).toBe(0);
+    expect(sheet().getByRole("status").textContent).toContain("Live summary updated");
+    box.scrollTop = 500;
+    fireEvent.scroll(box);
+    await act(async () => ipc.emit("live-summary-changed", { view: {
+      ...draft, version: 7, markdown: draft.markdown + "\n\nNew topic",
+    } }));
+    expect(box.scrollHeight).toBe(800);
+    expect(box.scrollTop).toBe(500);
+  });
+
+  test.each(["Done", "Pending"])("keeps the second section visible when the first bullet was %s", async (first) => {
+    const markdown = "## First\n\n- Pending\n\n## Second\n\n- Pending";
+    const ipc = setup({ live_summary: () => ({ ...draft, markdown: markdown.replace("Pending", first) }) });
+    start();
+    const box = await screen.findByRole("region", { name: "Live draft" });
+    const bullets = box.querySelectorAll("li");
+    bullets[1].getBoundingClientRect = () => new DOMRect(0, -5, 100, 22);
+    box.scrollTop = 400;
+    fireEvent.scroll(box);
+    const rect = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      if (this.tagName !== "LI") return new DOMRect();
+      return new DOMRect(0, this === box.querySelectorAll("li")[2] ? 30 : -200, 100, 22);
+    });
+    try {
+      await act(async () => ipc.emit("live-summary-changed", { view: {
+        ...draft, version: 6, markdown: "- Introduction\n\n" + markdown,
+      } }));
+      expect(box.scrollTop).toBe(435);
+    } finally {
+      rect.mockRestore();
+    }
+  });
+
+  test("dragging the divider collapses and reopens a retained draft while Off", async () => {
+    setup({ live_summary: () => ({ ...draft, on: false }) });
+    start();
+    await screen.findByText("Friday");
+    const handle = sheet().getByRole("separator");
+    const title = sheet().getByRole("button", { name: "Live Summary" });
+    const height = handle.getAttribute("aria-valuenow");
+    handle.setPointerCapture = vi.fn();
+    const drag = (from: number, to: number) => {
+      fireEvent.pointerDown(handle, { button: 0, clientY: from, pointerId: 1, isPrimary: true });
+      fireEvent.pointerMove(handle, { clientY: to, pointerId: 1, isPrimary: true });
+      fireEvent.pointerUp(handle, { clientY: to, pointerId: 1, isPrimary: true });
+    };
+    drag(50, 600);
+    expect(title.getAttribute("aria-expanded")).toBe("false");
+    expect(sheet().getByRole("status").textContent).toBe("");
+    expect(sheet().queryByRole("region", { name: "Live draft" })).toBeNull();
+    fireEvent.click(title);
+    expect(handle.getAttribute("aria-valuenow")).toBe(height);
+    fireEvent.click(title);
+    drag(500, 498);
+    expect(title.getAttribute("aria-expanded")).toBe("false");
+    drag(500, 490);
+    expect(title.getAttribute("aria-expanded")).toBe("true");
+    expect(sheet().getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(sheet().getByRole("region", { name: "Live draft" }).textContent).toContain("Friday");
+  });
+
+  test("a keyboard resize persists and new passages above the reader keep the same line in view", async () => {
+    const ipc = setup();
+    const page = start();
+    await screen.findByText("Friday");
+    const handle = sheet().getByRole("separator");
+    const height = Number(handle.getAttribute("aria-valuenow"));
+    fireEvent.keyDown(handle, { key: "ArrowUp" });
+    expect(Number(handle.getAttribute("aria-valuenow"))).toBe(height + 24);
+    const box = sheet().getByRole("region", { name: "Live draft" });
+    Object.defineProperties(box, { scrollHeight: { value: 600 }, clientHeight: { value: 100 } });
+    box.scrollTop = 120;
+    const line = sheet().getByText("Friday").closest("p")!;
+    let top = -6;
+    line.getBoundingClientRect = () => new DOMRect(0, top, 100, 22);
+    fireEvent.scroll(box);
+    top += 35;
+    await act(async () => ipc.emit("live-summary-changed", { view: {
+      ...draft, version: 6, markdown: "Opening\n\n" + draft.markdown,
+    } }));
+    expect(sheet().getByText("Friday").closest("p")).toBe(line);
+    expect(box.scrollTop).toBe(155);
+    page.unmount();
+    start();
+    await screen.findByText("Friday");
+    expect(Number(sheet().getByRole("separator").getAttribute("aria-valuenow"))).toBe(height + 24);
+    fireEvent.keyDown(sheet().getByRole("separator"), { key: "ArrowDown" });
+  });
+
+  test("Resume uses the new recording and a frozen draft stays alongside Retry", async () => {
+    const saved = entry("rec");
+    const failed = entry("rec", { state: "processing_failed", stage: "transcribe" });
+    const ipc = setup({
+      live_summary: () => ({ ...draft, recording: false, markdown: "" }),
+      session_detail: () => detail(failed, { failed_stage: "transcribe" }),
+    });
+    const page = renderPage({ id: rec.id, sessions: sessionsOf([saved]) });
+    await screen.findByText("We agreed the budget.");
+    page.rerenderWith(recordingCapture(rec.id), sessions);
+    const next = { ...draft, instance: 4, version: 8, markdown: "Monday", gap: true };
+    await act(async () => ipc.emit("live-summary-changed", { view: next }));
+    await act(async () => ipc.emit("live-summary-changed", { view: draft }));
+    expect(sheet().getByText("Monday")).toBeTruthy();
+    await act(async () => ipc.emit("live-summary-changed", { view: { ...next, recording: false, version: 9 } }));
+    await act(async () => page.rerenderWith(captureOf(), sessionsOf([failed])));
+    expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
+    expect(screen.getByText(/Gap in the transcript/)).toBeTruthy();
+    expect(screen.getByText("Monday")).toBeTruthy();
+    expect(screen.queryByText("We agreed the budget.")).toBeNull();
+    expect(screen.queryByText("Friday")).toBeNull();
+  });
+
+  test("Stop keeps a provisional draft with processing and recovery until success", async () => {
+    let current = rec;
+    let document = { ...doc, summary: { ...doc.summary!, stub: true, body: "Failed." } };
+    const ipc = setup({ session_detail: () => detail(current), session_document: () => document });
+    const page = start();
+    await screen.findByText("Friday");
+    current = { ...rec, state: "processing", waits_for: "summary_turn" };
+    await act(async () => page.rerenderWith(captureOf(), sessionsOf([current])));
+    expect(screen.getByText(/Provisional/)).toBeTruthy();
+    expect(screen.getByText("Waiting to summarize")).toBeTruthy();
+    expect(screen.getByText("Friday")).toBeTruthy();
+    current = entry("rec");
+    await act(async () => page.rerenderWith(captureOf(), sessionsOf([current])));
+    expect(screen.getByText("Failed.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Regenerate Summary" })).toBeTruthy();
+    expect(screen.getByText("Friday")).toBeTruthy();
+    document = { ...doc, summary: { ...doc.summary!, body: "Monday" } };
+    await act(async () => page.rerenderWith(captureOf(), { ...sessionsOf([current]), version: { rec: 1 } }));
+    await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, recording: false, version: 8, markdown: "" } }));
+    await act(async () => ipc.emit("live-summary-changed", { view: draft }));
+    expect(screen.getByText("Monday")).toBeTruthy();
+    expect(screen.queryByText(/Provisional/)).toBeNull();
+    expect(screen.queryByText("Friday")).toBeNull();
   });
 });
