@@ -3412,7 +3412,7 @@ mod tests {
         };
         let settings = settings_of(&manager);
         assert!(!settings.live_summary_enabled_for_type(None));
-        assert_eq!(settings.live_summary_refresh_minutes, 2);
+        assert_eq!(settings.live_summary_refresh_minutes, 5);
         assert_eq!(settings.live_summary_overlap_minutes, 15);
         assert_eq!(
             settings.live_summary_prompt_for_type(Some("Calls")).id,

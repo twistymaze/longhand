@@ -436,7 +436,8 @@ mod tests {
         assert!(!draft.due(now));
         draft.disclose(now);
         assert!(!draft.due(now));
-        assert!(draft.due(now + Duration::from_secs(120)));
+        assert!(!draft.due(now + Duration::from_secs(299)));
+        assert!(draft.due(now + Duration::from_secs(300)));
         assert!(draft.allowed(&s, &inputs));
         s.live_summary = false;
         assert!(!draft.allowed(&s, &inputs));

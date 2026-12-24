@@ -33,7 +33,7 @@ pub const SETTINGS_FILE: &str = "settings.json";
 /// version than the version in the file (R17).
 pub const SCHEMA_VERSION: u64 = 1;
 
-pub const DEFAULT_LIVE_SUMMARY_REFRESH_MINUTES: u32 = 2;
+pub const DEFAULT_LIVE_SUMMARY_REFRESH_MINUTES: u32 = 5;
 pub const DEFAULT_LIVE_SUMMARY_OVERLAP_MINUTES: u32 = 15;
 
 pub const KEY_SCHEMA_VERSION: &str = "schema_version";

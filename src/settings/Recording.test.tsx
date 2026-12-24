@@ -35,7 +35,7 @@ function settings(extra: Partial<Settings> = {}): Settings {
     microphone: null,
     apps: [],
     new_note_records: true,
-    live_summary: false, live_summary_refresh_minutes: 2, live_summary_overlap_minutes: 15,
+    live_summary: false, live_summary_refresh_minutes: 5, live_summary_overlap_minutes: 15,
     alert_sound: true,
     show_recording_widget: true,
     hide_from_dock: false,
@@ -602,7 +602,7 @@ test("Live Summary starts off and saves refresh and overlap independently", asyn
   const { user, mock } = await open();
   expect(screen.getByRole("switch", { name: "Live Summary" }).getAttribute("aria-checked")).toBe("false");
   const refresh = screen.getByLabelText("Refresh every, in minutes") as HTMLInputElement;
-  expect(refresh.value).toBe("2");
+  expect(refresh.value).toBe("5");
   await user.clear(refresh);
   await user.type(refresh, "3{Enter}");
   await user.click(screen.getByText("Advanced"));

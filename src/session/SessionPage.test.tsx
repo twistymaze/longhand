@@ -2738,7 +2738,7 @@ describe("Live Summary", () => {
     ...extra,
   });
 
-  test("a shortcut start waits for the window, then discloses each type's destination even collapsed", async () => {
+  test("a shortcut start waits for the window even when collapsed", async () => {
     let visible = false;
     const shown = vi.fn(() => draft);
     const ipc = setup({ "plugin:window|is_visible": () => visible, live_summary_shown: shown });
@@ -2752,12 +2752,12 @@ describe("Live Summary", () => {
     visible = true;
     await act(async () => window.dispatchEvent(new Event("focus")));
     expect(shown).toHaveBeenCalledWith({ noteId: "rec", instance: 3, generation: 4 });
-    expect(sheet().getByText(/localhost/).textContent).toMatch(/transcript.*My Notes.*Background.*2 minutes/i);
+    expect(sheet().queryByText(/Sends the transcript/)).toBeNull();
     await act(async () => ipc.emit("live-summary-changed", { view: {
       ...draft, generation: 6, version: 7, endpoint: { ...draft.endpoint!, host: "new.example" },
     } }));
     expect(shown).toHaveBeenLastCalledWith({ noteId: "rec", instance: 3, generation: 6 });
-    expect(sheet().getByText(/new.example/)).toBeTruthy();
+    expect(sheet().queryByText(/new.example/)).toBeNull();
     fireEvent.click(toggle);
   });
 
@@ -2784,7 +2784,7 @@ describe("Live Summary", () => {
     expect(selection.anchorNode).toBe(anchor);
     expect(selection.isCollapsed).toBe(false);
     expect(sheet().getByRole("status").textContent).toMatch(/revision/i);
-    expect(sheet().getByRole("status").textContent).toContain("1:33");
+    expect(sheet().getByRole("status").textContent).not.toContain("Through");
     expect(sheet().getByText("Monday").closest('[aria-live="polite"], [role="status"]')).toBeNull();
     await act(async () => ipc.emit("live-summary-changed", { view: {
       ...revised, version: 8, markdown: "Newer", revising: false, behind: false,
@@ -2837,6 +2837,7 @@ describe("Live Summary", () => {
     await act(async () => fireEvent.click(button));
     expect(update).toHaveBeenCalledWith({ noteId: "rec", instance: 3 });
     expect(button.textContent).toBe("Updating…");
+    expect(sheet().getAllByText(/Updating…/)).toHaveLength(1);
     expect(button.disabled).toBe(true);
     await act(async () => fireEvent.click(sheet().getByRole("switch")));
     expect(setOn).toHaveBeenCalledWith({ noteId: "rec", instance: 3, on: false });
@@ -2860,6 +2861,49 @@ describe("Live Summary", () => {
     await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6, error: "Provider timed out" } }));
     expect(sheet().getByRole("status").textContent).toMatch(/Updated .*Provider timed out/);
     expect(sheet().getByText("Friday")).toBeTruthy();
+  });
+
+  test("a new draft starts at the top and later updates never follow the bottom", async () => {
+    const ipc = setup({ live_summary: () => ({ ...draft, markdown: "", updated_at_ms: null }) });
+    start();
+    const box = await screen.findByRole("region", { name: "Live draft" });
+    Object.defineProperties(box, { scrollHeight: { value: 600 }, clientHeight: { value: 100 } });
+    await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6 } }));
+    expect(box.scrollTop).toBe(0);
+    box.scrollTop = 500;
+    fireEvent.scroll(box);
+    await act(async () => ipc.emit("live-summary-changed", { view: {
+      ...draft, version: 7, markdown: draft.markdown + "\n\nNew topic",
+    } }));
+    expect(box.scrollTop).toBe(500);
+  });
+
+  test("dragging the divider collapses and reopens a retained draft while Off", async () => {
+    setup({ live_summary: () => ({ ...draft, on: false }) });
+    start();
+    await screen.findByText("Friday");
+    const handle = sheet().getByRole("separator");
+    const title = sheet().getByRole("button", { name: "Live Summary" });
+    const height = handle.getAttribute("aria-valuenow");
+    handle.setPointerCapture = vi.fn();
+    const drag = (from: number, to: number) => {
+      fireEvent.pointerDown(handle, { button: 0, clientY: from, pointerId: 1, isPrimary: true });
+      fireEvent.pointerMove(handle, { clientY: to, pointerId: 1, isPrimary: true });
+      fireEvent.pointerUp(handle, { clientY: to, pointerId: 1, isPrimary: true });
+    };
+    drag(50, 600);
+    expect(title.getAttribute("aria-expanded")).toBe("false");
+    expect(sheet().getByRole("status").textContent).toBe("Off");
+    expect(sheet().queryByRole("region", { name: "Live draft" })).toBeNull();
+    fireEvent.click(title);
+    expect(handle.getAttribute("aria-valuenow")).toBe(height);
+    fireEvent.click(title);
+    drag(500, 498);
+    expect(title.getAttribute("aria-expanded")).toBe("false");
+    drag(500, 490);
+    expect(title.getAttribute("aria-expanded")).toBe("true");
+    expect(sheet().getByRole("switch").getAttribute("aria-checked")).toBe("false");
+    expect(sheet().getByRole("region", { name: "Live draft" }).textContent).toContain("Friday");
   });
 
   test("a keyboard resize persists and new passages above the reader keep the same line in view", async () => {

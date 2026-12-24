@@ -16,7 +16,7 @@ The shared settings are the settings that every computer with the same storage f
 | `schema_version` | A number | The version of the file. Do not change it. |
 | `active_summary_prompt` | A prompt id | The default prompt. `topic-summary`, `play-by-play`, or the `id` of a file in `.longhand/prompts/`. |
 | `live_summary` | `true` or `false` | Live Summary during recording. Off by default. |
-| `live_summary_refresh_minutes` | Positive whole minutes | Refresh every. Default 2. |
+| `live_summary_refresh_minutes` | Positive whole minutes | Refresh every. Default 5. |
 | `live_summary_overlap_minutes` | Whole minutes, 0 or more | Transcript overlap. Default 15. Each update includes all new speech and this much speech already summarized. |
 | `note_type_definitions` | A list of objects | Each type's name, final prompt and Live Summary choices. See `types.md`. |
 | `note_types` | A list of type names | The note types, in the order that Settings shows them. See `types.md`. |

@@ -350,7 +350,7 @@ function LiveSummary({ settings, onSettings }: Pick<PaneProps, "settings" | "onS
   const disabled = busy || readOnlyReason(settings) !== null;
   const overlap = settings.live_summary_overlap_minutes;
   return (
-    <Group footer="Each update sends transcript text, My Notes, Background and the current draft to your AI provider. After Stop, Longhand writes a new summary from the completed transcript.">
+    <Group footer="When speech changes, Live Summary sends transcript text, My Notes, Background and the current draft to your AI provider. Turning it on during a recording includes the conversation so far. After Stop, Longhand writes a new summary from the completed transcript.">
       <SettingSwitch
         label="Live Summary"
         detail={sharedDetail(settings, "Show a draft below My Notes during recording. You can change this for each type in Types and Tags.")}
