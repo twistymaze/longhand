@@ -3178,7 +3178,8 @@ mod tests {
         let (folder, _computer, manager) = with_types(&["Work"]);
         let mut older = file_of(folder.path());
         older["note_types"] = json!(["Work", "Calls"]);
-        older["note_type_prompts"] = json!({"Work":PLAY_BY_PLAY_ID,"Calls":PLAY_BY_PLAY_ID,"Pending":PLAY_BY_PLAY_ID});
+        older["note_type_prompts"] =
+            json!({"Work":PLAY_BY_PLAY_ID,"Calls":PLAY_BY_PLAY_ID,"Pending":PLAY_BY_PLAY_ID});
         std::fs::write(
             file::settings_path(folder.path()),
             serde_json::to_vec(&older).unwrap(),
@@ -3643,7 +3644,7 @@ mod tests {
     fn an_unfamiliar_row_keeps_readable_overrides_and_blocks_unresolved_types() {
         let (folder, _computer, manager) = with_types(&[]);
         let definitions = json!([
-            {"name":"General"}, {"name":"Work","live_summary":false},
+            {"name":"General","live_prompt_id":PLAY_BY_PLAY_ID}, {"name":"Work","live_summary":false},
             {"name":"Calls","live_summary":"future"},
             {"name":"Duplicate","live_summary":true}, {"name":"duplicate","live_summary":false}
         ]);
@@ -3660,6 +3661,10 @@ mod tests {
         manager.reread();
         let settings = settings_of(&manager);
         assert!(settings.live_summary_enabled_for_type(None));
+        assert_eq!(
+            settings.live_summary_prompt_for_type(None).id,
+            PLAY_BY_PLAY_ID
+        );
         let list = manager.note_types(&StorageFolders::default());
         for name in ["Work", "Calls", "Duplicate"] {
             assert!(!settings.live_summary_enabled_for_type(Some(name)));

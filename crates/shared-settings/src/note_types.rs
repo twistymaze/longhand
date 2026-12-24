@@ -132,17 +132,15 @@ impl SharedFields {
             || matches!(self.note_types, Field::Unknown(_))
     }
 
-    pub fn type_prompt_ids(&self) -> impl Iterator<Item = &String> {
+    pub fn type_prompt_ids(&self) -> impl Iterator<Item = String> {
         self.note_type_prompts
             .known()
             .into_iter()
-            .flat_map(|map| map.values())
+            .flat_map(|map| map.values().cloned())
             .chain(
-                self.note_type_definitions
-                    .known()
+                self.live_definitions()
                     .into_iter()
-                    .flatten()
-                    .filter_map(|d| d.live_prompt_id.as_ref()),
+                    .filter_map(|d| d.live_prompt_id),
             )
     }
 }

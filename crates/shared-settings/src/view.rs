@@ -328,8 +328,8 @@ pub(crate) fn load_after_join(root: &Path, cache: Option<&Cache>) -> Loaded {
     };
     let mut type_copies: Vec<Prompt> = type_prompts.values().filter_map(custom_prompt).collect();
     for id in file.fields.type_prompt_ids() {
-        if !type_copies.iter().any(|p| p.id == *id)
-            && let Some(copy) = kept(id)
+        if !type_copies.iter().any(|p| p.id == id)
+            && let Some(copy) = kept(&id)
         {
             type_copies.push(copy);
         }
@@ -391,10 +391,10 @@ fn missing_prompts(
         .active_summary_prompt
         .known()
         .into_iter()
+        .cloned()
         .chain(fields.type_prompt_ids())
         .filter(|id| summarize::prompts::built_in(id).is_none())
         .filter(|id| scan.is_missing(id) && cached_prompt(cache, id).is_some())
-        .cloned()
         .collect()
 }
 
@@ -552,8 +552,8 @@ fn type_prompts(
     fields
         .type_prompt_ids()
         .filter_map(|id| {
-            let prompt = resolve(id, scan, cache);
-            prompt.prompt().is_some().then(|| (id.clone(), prompt))
+            let prompt = resolve(&id, scan, cache);
+            prompt.prompt().is_some().then_some((id, prompt))
         })
         .collect()
 }
