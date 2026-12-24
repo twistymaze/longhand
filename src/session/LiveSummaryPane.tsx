@@ -13,6 +13,21 @@ const MIN_HEIGHT = 150;
 const MIN_NOTES_HEIGHT = 160;
 const KEY_STEP = 24;
 
+function* passages(box: HTMLElement) {
+  let heading = "";
+  const seen = new Map<string, number>();
+  for (const line of box.querySelectorAll("h3, p, li")) {
+    const text = line.textContent ?? "";
+    if (line.tagName === "H3") {
+      heading = text;
+      seen.clear();
+    }
+    const occurrence = seen.get(text) ?? 0;
+    seen.set(text, occurrence + 1);
+    yield { line, text, heading, occurrence };
+  }
+}
+
 function stored(key: string): string | null {
   try {
     return localStorage.getItem(key);
@@ -174,21 +189,17 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
   };
 
   // Keep the first visible passage in place, even at the end of a draft.
-  const place = useRef<{ text: string; occurrence: number; offset: number } | null>(null);
+  const place = useRef<{ text: string; heading: string; occurrence: number; offset: number } | null>(null);
   const remember = () => {
     const box = scroller.current;
     if (!box || !open) return;
     place.current = null;
     if (box.scrollTop <= 0) return;
     const top = box.getBoundingClientRect().top;
-    const seen = new Map<string, number>();
-    for (const line of box.querySelectorAll("h3, p, li")) {
-      const text = line.textContent ?? "";
-      const occurrence = seen.get(text) ?? 0;
-      seen.set(text, occurrence + 1);
+    for (const { line, text, heading, occurrence } of passages(box)) {
       const rect = line.getBoundingClientRect();
       if (rect.bottom > top) {
-        place.current = { text, occurrence, offset: rect.top - top };
+        place.current = { text, heading, occurrence, offset: rect.top - top };
         break;
       }
     }
@@ -198,9 +209,9 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
     if (!box || !open) return;
     const anchor = place.current;
     if (anchor) {
-      // Inserting a list can reuse the same element for a different occurrence.
-      const line = Array.from(box.querySelectorAll("h3, p, li"))
-        .filter((item) => item.textContent === anchor.text)[anchor.occurrence];
+      const matches = Array.from(passages(box)).filter((item) => item.text === anchor.text);
+      const match = matches.find((item) => item.heading === anchor.heading && item.occurrence === anchor.occurrence);
+      const line = match?.line ?? (matches.length === 1 ? matches[0].line : null);
       if (line) {
         box.scrollTop += line.getBoundingClientRect().top - box.getBoundingClientRect().top - anchor.offset;
       }
@@ -212,6 +223,13 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
   const status = compactOff ? "" : statusText(props, message);
   const warning = message || (on && view.error) || (!compactOff && view.gap);
   const reason = updateUnavailable(props);
+  const lastUpdate = useRef(view.updated_at_ms);
+  const [completed, setCompleted] = useState(false);
+  useEffect(() => {
+    if (view.updating || !view.on) setCompleted(false);
+    else if (view.updated_at_ms != null && view.updated_at_ms !== lastUpdate.current) setCompleted(true);
+    lastUpdate.current = view.updated_at_ms;
+  }, [view.updating, view.on, view.updated_at_ms]);
   return (
     <section
       ref={pane}
@@ -266,6 +284,7 @@ export const LiveSummaryPane = memo(function LiveSummaryPane(props: Props) {
         />
         <p role="status" title={status} className={`min-w-0 flex-1 wrap-anywhere text-[0.85rem] ${warning ? "text-caution" : "text-label-secondary"}`}>
           {status}
+          {completed && !view.updating && on && <span className="sr-only"> Live summary updated</span>}
           {view.updating && <span className="sr-only"> Updating live summary</span>}
         </p>
       </div>

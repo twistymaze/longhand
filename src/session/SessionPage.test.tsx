@@ -2877,6 +2877,7 @@ describe("Live Summary", () => {
     Object.defineProperties(box, { scrollHeight: { get: () => box.textContent?.includes("New topic") ? 800 : 600 }, clientHeight: { value: 100 } });
     await act(async () => ipc.emit("live-summary-changed", { view: { ...draft, version: 6 } }));
     expect(box.scrollTop).toBe(0);
+    expect(sheet().getByRole("status").textContent).toContain("Live summary updated");
     box.scrollTop = 500;
     fireEvent.scroll(box);
     await act(async () => ipc.emit("live-summary-changed", { view: {
@@ -2886,9 +2887,9 @@ describe("Live Summary", () => {
     expect(box.scrollTop).toBe(500);
   });
 
-  test("the second of two identical bullets stays visible when its list moves", async () => {
+  test.each(["Done", "Pending"])("keeps the second section visible when the first bullet was %s", async (first) => {
     const markdown = "## First\n\n- Pending\n\n## Second\n\n- Pending";
-    const ipc = setup({ live_summary: () => ({ ...draft, markdown }) });
+    const ipc = setup({ live_summary: () => ({ ...draft, markdown: markdown.replace("Pending", first) }) });
     start();
     const box = await screen.findByRole("region", { name: "Live draft" });
     const bullets = box.querySelectorAll("li");

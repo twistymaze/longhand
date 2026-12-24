@@ -287,17 +287,7 @@ fn poll(
                 return false;
             }
             d.observe(&rows);
-            if !d.due(now) {
-                return false;
-            }
-            if rows.is_empty() || (!d.view.behind && !d.manual) {
-                d.next = now + d.interval();
-                d.manual = false;
-                d.view.updating = false;
-                return false;
-            }
-            d.view.updating = true;
-            true
+            d.ready(now, &rows)
         })
         .ok_or(())?;
     if !ready || local_busy() {
@@ -340,6 +330,20 @@ fn poll(
 }
 
 impl Draft {
+    fn ready(&mut self, now: Instant, rows: &[Row]) -> bool {
+        if !self.due(now) {
+            return false;
+        }
+        if rows.is_empty() || (!self.view.behind && !self.manual) {
+            self.next = now + self.interval();
+            self.manual = false;
+            self.view.updating = false;
+            return false;
+        }
+        self.view.updating = true;
+        true
+    }
+
     fn allowed(&self, s: &settings::Settings, inputs: &Inputs) -> bool {
         self.disclosed
             && self.view.on
@@ -438,6 +442,22 @@ mod tests {
         let mut d = Draft::new("note", 1, 0);
         d.configure(&s, &inputs, true);
         (d, s, inputs)
+    }
+
+    #[test]
+    fn manual_update_before_speech_does_not_block_the_next_request() {
+        let (mut draft, mut s, inputs) = setup();
+        s.live_summary = true;
+        draft.configure(&s, &inputs, true);
+        let now = Instant::now();
+        draft.disclose(now);
+        draft.request_update();
+        assert!(draft.view.updating);
+        assert!(!draft.ready(now, &[]));
+        assert!(!draft.view.updating);
+        assert!(!draft.due(now));
+        draft.request_update();
+        assert!(draft.ready(now, &rows("Hello")));
     }
 
     #[test]
