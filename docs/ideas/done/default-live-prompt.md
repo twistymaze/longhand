@@ -17,3 +17,7 @@ Choose a shared live prompt in Recording. A note type can inherit it, follow its
 ## Why
 
 Users who want a common live format currently have to set it on each type.
+
+## Outcome
+
+Shipped in [#150](https://github.com/twistymaze/longhand/pull/150) with Longhand 1.5.1. Existing named choices stay in place. Other types follow the default live prompt in Recording, which starts at Same as final.
