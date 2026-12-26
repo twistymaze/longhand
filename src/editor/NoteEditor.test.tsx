@@ -53,13 +53,13 @@ describe("NoteEditor", () => {
     const { changes, user } = setup(overLimitSource);
     await user.keyboard(selectAll + "{Backspace}# Title");
     advance(SAVE_DEBOUNCE_MS);
-    expect(changes.at(-1)).toBe("# Title");
+    expect(changes[changes.length - 1]).toBe("# Title");
     await user.keyboard("{Control>}z{/Control}");
     advance(SAVE_DEBOUNCE_MS);
-    expect(changes.at(-1)).not.toBe("# Title");
+    expect(changes[changes.length - 1]).not.toBe("# Title");
     await user.keyboard("{Control>}y{/Control}");
     advance(SAVE_DEBOUNCE_MS);
-    expect(changes.at(-1)).toBe("# Title");
+    expect(changes[changes.length - 1]).toBe("# Title");
   });
 
   test("edits the source when reference links exceed the expansion limit", async () => {
