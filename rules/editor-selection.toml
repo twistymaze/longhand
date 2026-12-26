@@ -15,7 +15,7 @@ expect = "expected '- [x] task' to be '- [x] taskz'"
 
 [[negative]]
 apply = "rules/negatives/editor-selection-cancel.patch"
-run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'cancel IME true'"
+run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'cancel IME true|adds no undo'"
 expect = "other!"
 
 [[negative]]

@@ -127,6 +127,25 @@ describe("NoteEditor", () => {
     expect(changes[changes.length - 1]).toBe("- [x] taskz");
   });
 
+  test("cancelling composition adds no undo step between typing and a checkbox", async () => {
+    const undo = /Mac/.test(navigator.platform) ? "{Meta>}z{/Meta}" : "{Control>}z{/Control}";
+    const { changes, user, box } = setup("- [ ] task\n\nother");
+    await user.keyboard("z");
+    // Move the fake clock past the 500 ms history group.
+    advance(1000);
+    fireEvent.compositionStart(box);
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await act(async () => { await setImmediate(); });
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] task\n\notherz");
+    await user.keyboard(undo);
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [ ] task\n\notherz");
+    await user.keyboard(undo);
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [ ] task\n\nother");
+  });
+
   test("a task checkbox keeps composed text and the next character together", async () => {
     const { changes, user, box } = setup("- [ ] task\n\nother");
     const text = box.lastElementChild!.firstChild as Text;
