@@ -33,7 +33,7 @@ import {
 import { addNotesSend } from "../lib/notesSaves";
 import { json2md, type JSONContent, md2json } from "./markdown";
 import { TaskItemView } from "./node-views/task-item-view";
-import { buildInputRules, buildKeymap } from "./note/keymap";
+import { buildInputRules, buildKeymap, buildSourceKeymap } from "./note/keymap";
 import { schema } from "./note/schema";
 import { autolinkPlugin } from "./plugins/autolink";
 import { clearMarksOnEnterPlugin } from "./plugins/clear-marks-on-enter";
@@ -181,28 +181,34 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     const readOnlyGuard = new Plugin({
       filterTransaction: (tr) => editableRef.current || !tr.docChanged,
     });
+    const doc = createDoc(markdown);
+    const editingPlugins = doc.firstChild?.type === schema.nodes.markdownSource
+      ? [history(), buildSourceKeymap(markdown)]
+      : [
+          buildInputRules(),
+          buildKeymap(),
+          history(),
+          dropCursor(),
+          gapCursor(),
+          ...(placeholder === null
+            ? []
+            : [
+                placeholderPlugin(undefined, ({ doc, pos }) =>
+                  pos === 0 && doc.childCount === 1 ? placeholder : "",
+                ),
+              ]),
+          clearMarksOnEnterPlugin(),
+          autolinkPlugin(),
+          linkBoundaryGuardPlugin(),
+          linkOpenPlugin(() => editableRef.current),
+        ];
     return EditorState.create({
-      doc: createDoc(markdown),
+      doc,
       plugins: [
         reactKeys(),
         readOnlyGuard,
         docChangeListenerPlugin(schedule),
-        buildInputRules(),
-        buildKeymap(),
-        history(),
-        dropCursor(),
-        gapCursor(),
-        ...(placeholder === null
-          ? []
-          : [
-              placeholderPlugin(undefined, ({ doc, pos }) =>
-                pos === 0 && doc.childCount === 1 ? placeholder : "",
-              ),
-            ]),
-        clearMarksOnEnterPlugin(),
-        autolinkPlugin(),
-        linkBoundaryGuardPlugin(),
-        linkOpenPlugin(() => editableRef.current),
+        ...editingPlugins,
         clipboardPlugin(),
         editorEvents,
       ],
@@ -222,6 +228,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     };
   }, [flush]);
 
+  const canFormat = editable && defaultState.doc.firstChild?.type !== schema.nodes.markdownSource;
   return (
     <ProseMirror
       defaultState={defaultState}
@@ -241,8 +248,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       {autoFocus && <FocusAtEnd />}
       {/* The toolbar and the `/` menu change the text, so they do not show
           while the editor is not editable. */}
-      {editable && <FormatToolbar />}
-      {editable && <SlashCommandMenu />}
+      {canFormat && <FormatToolbar />}
+      {canFormat && <SlashCommandMenu />}
     </ProseMirror>
   );
 });

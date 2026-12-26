@@ -1,6 +1,6 @@
 import { Node as PMNode } from "prosemirror-model";
 
-import { getParser } from "./markdown/parser";
+import { getParser, ReferenceLimit } from "./markdown/parser";
 import { markdownSchema } from "./markdown/schema";
 import { getSerializer } from "./markdown/serializer";
 
@@ -26,12 +26,13 @@ export function md2json(markdown: string): JSONContent {
     }
     return json;
   } catch (error) {
-    console.error(error);
+    const overLimit = error instanceof ReferenceLimit;
+    if (!overLimit) console.error(error);
     return {
       type: "doc",
       content: [
         {
-          type: "paragraph",
+          type: overLimit ? "markdownSource" : "paragraph",
           content: [{ type: "text", text: markdown }],
         },
       ],
@@ -42,6 +43,7 @@ export function md2json(markdown: string): JSONContent {
 export function json2md(jsonContent: JSONContent): string {
   try {
     const doc = PMNode.fromJSON(markdownSchema, jsonContent);
+    if (doc.firstChild?.type === markdownSchema.nodes.markdownSource) return doc.textContent;
     return getSerializer().serialize(doc);
   } catch (error) {
     console.error(error);

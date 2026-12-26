@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { Node as PMNode } from "prosemirror-model";
+import { NodeSelection } from "prosemirror-state";
 
 import { json2md, type JSONContent, markdownSchema, md2json } from "./markdown";
 import { escapeText } from "./markdown/serializer";
@@ -37,6 +38,25 @@ const x = 1;
 **bold** *italic* ~~strike~~ ==highlight== [a link](https://example.com) ==**bold highlight**==`;
 
 describe("round trip", () => {
+  test("keeps reference links and their definition when expansion stops", () => {
+    const url = "https://example.org/" + "x".repeat(1000);
+    const source = "[a][r] ".repeat(100) + "\n\n[r]: " + url;
+    const saved = roundTrip(source);
+    expect(saved).toBe(source);
+    expect(roundTrip(saved)).toBe(source);
+    const doc = PMNode.fromJSON(noteSchema, md2json(saved));
+    expect(NodeSelection.isSelectable(doc.firstChild!)).toBe(false);
+  });
+
+  test("expands ordinary references as links", () => {
+    expect(roundTrip("[a][r] [r][] [r]\n\n[r]: /url").trim()).toBe("[a](/url) [r](/url) [r](/url)");
+  });
+
+  test("keeps huge repeated references compact, including title costs", () => {
+    const source = "[r] ".repeat(50000) + '\n\n[r]: /url "' + "x".repeat(50000) + '"';
+    expect(roundTrip(source)).toBe(source);
+  });
+
   test("keeps every supported block and mark unchanged, twice", () => {
     const once = roundTrip(FULL_DOCUMENT);
     expect(once).toBe(FULL_DOCUMENT);

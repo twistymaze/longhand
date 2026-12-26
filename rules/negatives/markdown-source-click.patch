@@ -1,0 +1,12 @@
+diff --git b/src/editor/markdown/schema.ts a/src/editor/markdown/schema.ts
+index a862f23d..b47b2d6b 100644
+--- b/src/editor/markdown/schema.ts
++++ a/src/editor/markdown/schema.ts
+@@ -10,7 +10,6 @@ export const sourceNodes: Record<string, NodeSpec> = {
+     content: "text*",
+     marks: "",
+     code: true,
+-    selectable: false,
+     toDOM: () => ["pre", { class: "whitespace-pre-wrap wrap-anywhere" }, 0],
+   },
+ };

@@ -13,3 +13,23 @@ expect = "keeps line-start syntax after leading spaces as text"
 apply = "rules/negatives/markdown-leading-emphasis.patch"
 run = "npm test -- src/editor/markdown.test.ts"
 expect = "keeps line-start syntax after spaces with emphasis as text"
+
+[[negative]]
+apply = "rules/negatives/markdown-reference-limit.patch"
+run = "npm test -- src/editor/markdown.test.ts -t 'keeps reference links'"
+expect = "keeps reference links and their definition when expansion stops"
+
+[[negative]]
+apply = "rules/negatives/markdown-source-crlf.patch"
+run = "npm test -- src/editor/NoteEditor.test.tsx -t 'keeps CRLF'"
+expect = "keeps CRLF on Enter in Markdown source"
+
+[[negative]]
+apply = "rules/negatives/markdown-source-selection.patch"
+run = "npm test -- src/editor/NoteEditor.test.tsx -t 'keeps reference definitions'"
+expect = "keeps reference definitions when pasting over the entire source"
+
+[[negative]]
+apply = "rules/negatives/markdown-source-click.patch"
+run = "npm test -- src/editor/markdown.test.ts -t 'keeps reference links'"
+expect = "keeps reference links and their definition when expansion stops"

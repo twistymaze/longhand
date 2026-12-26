@@ -1,0 +1,13 @@
+diff --git a/src/editor/note/keymap.ts b/src/editor/note/keymap.ts
+--- a/src/editor/note/keymap.ts
++++ b/src/editor/note/keymap.ts
+@@ -458,9 +458,4 @@
+ export function buildSourceKeymap(markdown: string) {
+-  const lineEnding = markdown.match(/\r\n?|\n/)?.[0] ?? "\n";
+   return keymap({
+     ...baseKeymap,
+-    Enter: (state, dispatch) => {
+-      dispatch?.(state.tr.insertText(lineEnding).scrollIntoView());
+-      return true;
+-    },
+     ...historyKeys(),

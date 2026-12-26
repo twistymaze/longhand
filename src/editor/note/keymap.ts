@@ -1,4 +1,5 @@
 import {
+  baseKeymap,
   chainCommands,
   createParagraphNear,
   deleteSelection,
@@ -445,13 +446,36 @@ const mac =
     ? /Mac|iP(hone|[oa]d)/.test(navigator.platform)
     : false;
 
-export function buildKeymap() {
+function historyKeys() {
   const keys: Record<string, Command> = {};
 
   keys["Mod-z"] = undo;
   keys["Mod-Shift-z"] = redo;
   if (!mac) keys["Mod-y"] = redo;
+  return keys;
+}
 
+export function buildSourceKeymap(markdown: string) {
+  const lineEnding = markdown.match(/\r\n?|\n/)?.[0] ?? "\n";
+  return keymap({
+    ...baseKeymap,
+    Enter: (state, dispatch) => {
+      dispatch?.(state.tr.insertText(lineEnding).scrollIntoView());
+      return true;
+    },
+    ...historyKeys(),
+    // Select the text inside the source block. Replacing the block
+    // itself would turn a plain-text paste into rich paragraphs.
+    "Mod-a": (state, dispatch) => {
+      const selection = TextSelection.create(state.doc, 1, state.doc.content.size - 1);
+      dispatch?.(state.tr.setSelection(selection));
+      return true;
+    },
+  });
+}
+
+export function buildKeymap() {
+  const keys = historyKeys();
   keys["Mod-b"] = toggleMark(schema.marks.bold);
   keys["Mod-i"] = toggleMark(schema.marks.italic);
 

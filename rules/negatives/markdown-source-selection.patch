@@ -1,0 +1,15 @@
+diff --git a/src/editor/note/keymap.ts b/src/editor/note/keymap.ts
+--- a/src/editor/note/keymap.ts
++++ b/src/editor/note/keymap.ts
+@@ -461,10 +461,6 @@
+     ...historyKeys(),
+     // Select the text inside the source block. Replacing the block
+     // itself would turn a plain-text paste into rich paragraphs.
+-    "Mod-a": (state, dispatch) => {
+-      const selection = TextSelection.create(state.doc, 1, state.doc.content.size - 1);
+-      dispatch?.(state.tr.setSelection(selection));
+-      return true;
+-    },
++    "Mod-a": selectAll,
+   });
+ }

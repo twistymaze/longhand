@@ -38,7 +38,47 @@ function advance(ms: number) {
   });
 }
 
+const overLimitSource = "[a][r] ".repeat(100) + "\n\n[r]: https://example.org/" + "x".repeat(1000);
+const selectAll = /Mac/.test(navigator.platform) ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}";
+
 describe("NoteEditor", () => {
+  test("keeps reference definitions when pasting over the entire source", async () => {
+    const { changes, user } = setup(overLimitSource);
+    await user.keyboard(selectAll);
+    await user.paste("Edited\n\n" + overLimitSource);
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes).toEqual(["Edited\n\n" + overLimitSource]);
+  });
+
+  test("keeps source text after deleting all, typing, undo and redo", async () => {
+    const { changes, user } = setup(overLimitSource);
+    await user.keyboard(selectAll + "{Backspace}# Title");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("# Title");
+    await user.keyboard("{Control>}z{/Control}");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).not.toBe("# Title");
+    await user.keyboard("{Control>}y{/Control}");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("# Title");
+  });
+
+  test("keeps CRLF on Enter in Markdown source", async () => {
+    const source = overLimitSource.replace(/\n/g, "\r\n");
+    const { changes, user } = setup(source);
+    await user.keyboard("{Enter}Edited");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes).toEqual([source + "\r\nEdited"]);
+  });
+
+  test("edits the source when reference links exceed the expansion limit", async () => {
+    const { changes, user, box } = setup(overLimitSource);
+    expect(box.textContent).toBe(overLimitSource);
+    await user.keyboard("{Enter}{Enter}Edited");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes).toEqual([overLimitSource + "\n\nEdited"]);
+  });
+
   test("shows the markdown as formatted text", () => {
     const { box } = setup("# Plan\n\n- **first**", false);
     expect(box.querySelector("h1")?.textContent).toBe("Plan");
@@ -196,8 +236,6 @@ describe("NoteEditor", () => {
 
 // The Settings form of the editor (KTD7). My Notes passes none of these props.
 describe("NoteEditor in Settings", () => {
-  const selectAll = /Mac/.test(navigator.platform) ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}";
-
   function field(props: Partial<NoteEditorProps> = {}) {
     const changes: string[] = [];
     const all: NoteEditorProps = {
@@ -313,7 +351,6 @@ describe("NoteEditor in Settings", () => {
 // WebKit adds the page's text colour to HTML that the page writes, so the
 // editor's copy goes through src/lib/clipboard.ts with no styles.
 describe("NoteEditor copy and cut", () => {
-  const selectAll = /Mac/.test(navigator.platform) ? "{Meta>}a{/Meta}" : "{Control>}a{/Control}";
   const userAgent = navigator.userAgent;
   const setPlatform = (value: string) => Object.defineProperty(navigator, "userAgent", { value, configurable: true });
   afterEach(() => {
@@ -329,6 +366,15 @@ describe("NoteEditor copy and cut", () => {
     });
     return { event, data };
   }
+
+  test("copies Markdown source with its line breaks", async () => {
+    setPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/130.0");
+    const { box, user } = setup(overLimitSource);
+    await user.keyboard(selectAll);
+    const { event, data } = clipboardEvent("copy");
+    act(() => void box.dispatchEvent(event));
+    expect(data.get("text/html")).toBe("<pre>" + overLimitSource + "</pre>");
+  });
 
   test("a copy writes the selection's structure with no class or style", async () => {
     setPlatform("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Edg/130.0");

@@ -278,6 +278,25 @@ function countLines(src: string): number {
   return newlines + (src.endsWith("\n") ? 0 : 1);
 }
 
+export class ReferenceLimit extends Error {}
+
+// markdown-it 14.3.4 consumes definitions even when its expansion limit
+// leaves a reference as text.
+function guardReferences(md: MarkdownIt) {
+  md.core.ruler.before("inline", "guard_references", ({ env }) => {
+    if (!env.references) return;
+    env.references = new Proxy(env.references, {
+      get(references, label) {
+        const ref = references[label];
+        if (ref && ref.href.length + ref.title.length > env.referenceBudget) {
+          throw new ReferenceLimit();
+        }
+        return ref;
+      },
+    });
+  });
+}
+
 let _parser: MarkdownParser | null = null;
 
 export function getParser(): MarkdownParser {
@@ -288,6 +307,7 @@ export function getParser(): MarkdownParser {
   // The schema has no inline code and no image, and `<url>` text stays text.
   // Without these rules the characters stay as the user typed them.
   md.disable(["backticks", "image", "autolink"]);
+  md.use(guardReferences);
 
   md.use(strikethroughPlugin);
   md.use(highlightPlugin);
