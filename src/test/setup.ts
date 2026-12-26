@@ -3,7 +3,7 @@
 // tests can render React. Pure-function tests do not use the DOM and run as
 // before.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { setTimeout as queueTask } from "node:timers";
+import { setImmediate } from "node:timers";
 import { afterEach, vi } from "vitest";
 
 GlobalRegistrator.register();
@@ -14,13 +14,14 @@ GlobalRegistrator.register();
 const dispatch = document.dispatchEvent.bind(document);
 let selectionChangePending = false;
 document.dispatchEvent = (event) => {
-  if (event.type !== "selectionchange") return dispatch(event);
+  // happy-dom calls dispatchEvent again for each phase of the same event.
+  if (event.type !== "selectionchange" || event.eventPhase !== Event.NONE) return dispatch(event);
   if (!selectionChangePending) {
     selectionChangePending = true;
-    queueTask(() => {
+    setImmediate(() => {
       selectionChangePending = false;
       dispatch(event);
-    }, 0);
+    });
   }
   return true;
 };

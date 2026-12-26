@@ -21,12 +21,13 @@ async function typeAtCursor(box: HTMLElement, text: string) {
   await user.keyboard(text);
 }
 
-/// Type text into the editor, then blur it, so the editor sends the document.
+/// Send the blur event to flush the save without moving focus or the cursor.
 async function typeAndSend(box: HTMLElement, text: string) {
   await typeAtCursor(box, text);
   act(() => {
     fireEvent.blur(box);
   });
+  expect(document.activeElement).toBe(box);
 }
 
 const saved = (fingerprint: string) => ({ kind: "saved", fingerprint });

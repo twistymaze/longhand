@@ -2,6 +2,7 @@ import {
   type NodeViewComponentProps,
   useEditorEventCallback,
   useIsNodeSelected,
+  useStopEvent,
 } from "@handlewithcare/react-prosemirror";
 import type { NodeSpec } from "prosemirror-model";
 import { forwardRef, type ReactNode } from "react";
@@ -62,6 +63,12 @@ export const TaskItemView = forwardRef<
   const { node, getPos } = nodeProps;
   const checked = node.attrs.checked === true;
   const isSelected = useIsNodeSelected();
+
+  // ProseMirror handles mousedown before React's checkbox handler. Keep
+  // the text selection in place while the user checks a task.
+  useStopEvent((_view, event) =>
+    event.type === "mousedown" && event.target instanceof HTMLInputElement,
+  );
 
   const handleToggle = useEditorEventCallback((view) => {
     if (!view) return;

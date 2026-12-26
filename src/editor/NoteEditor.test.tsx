@@ -117,6 +117,14 @@ describe("NoteEditor", () => {
     expect((box.querySelector("input[type=checkbox]") as HTMLInputElement).checked).toBe(true);
   });
 
+  test("a task checkbox keeps the cursor in the other paragraph", async () => {
+    const { changes, user, box } = setup("- [ ] task\n\nother");
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await user.keyboard("!");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] task\n\nother!");
+  });
+
   test("typed markdown becomes a heading", async () => {
     const { changes, user, box } = setup("");
     await user.type(box, "## Actions");

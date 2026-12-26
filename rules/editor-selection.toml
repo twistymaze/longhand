@@ -1,12 +1,22 @@
 family = "editor-selection"
-rule = "Queue selection changes and support the ProseMirror line boundary probe in the test DOM."
+rule = "Keep the cursor in place on checkbox clicks and test selection changes with queued events and a line boundary probe."
 state = "enforced"
-enforced_by = "npx vitest run src/session/SessionPage.test.tsx src/settings/Prompts.test.tsx"
+enforced_by = "npx vitest run src/test/smoke.test.tsx src/editor/NoteEditor.test.tsx src/settings/Prompts.test.tsx"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-checkbox.patch"
+run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'task checkbox keeps'"
+expect = "a task checkbox keeps the cursor in the other paragraph"
 
 [[negative]]
 apply = "rules/negatives/editor-selection-sync.patch"
-run = "npx vitest run src/session/SessionPage.test.tsx -t 'My Notes keeps the cursor'"
-expect = "Maximum call stack size exceeded"
+run = "npx vitest run src/test/smoke.test.tsx -t 'selectionchange reports'"
+expect = "expected [ 1, 2 ] to deeply equal []"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-drop.patch"
+run = "npx vitest run src/test/smoke.test.tsx -t 'selectionchange reports'"
+expect = "expected [] to deeply equal [ 2 ]"
 
 [[negative]]
 apply = "rules/negatives/editor-selection-modify.patch"

@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { describe, expect, test } from "vitest";
 import { useEffect, useState } from "react";
 import { act, render, screen } from "@testing-library/react";
@@ -29,6 +30,28 @@ function Counter() {
 }
 
 describe("DOM test environment", () => {
+  test("selectionchange reports the latest cursor once per task", async () => {
+    const text = document.body.appendChild(document.createTextNode("abc"));
+    const selection = document.getSelection()!;
+    const offsets: number[] = [];
+    const record = () => offsets.push(selection.focusOffset);
+    document.addEventListener("selectionchange", record);
+    try {
+      selection.collapse(text, 1);
+      selection.collapse(text, 2);
+      expect(offsets).toEqual([]);
+      await setImmediate();
+      expect(offsets).toEqual([2]);
+      selection.collapse(text, 3);
+      await setImmediate();
+      expect(offsets).toEqual([2, 3]);
+    } finally {
+      document.removeEventListener("selectionchange", record);
+      selection.removeAllRanges();
+      text.remove();
+    }
+  });
+
   test("renders a component and finds its text", () => {
     render(<Pane title="General">body</Pane>);
     expect(screen.getByRole("heading", { name: "General" })).toBeTruthy();
