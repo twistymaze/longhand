@@ -6,12 +6,17 @@ enforced_by = "npx vitest run src/test/smoke.test.tsx src/editor/NoteEditor.test
 [[negative]]
 apply = "rules/negatives/editor-selection-checkbox.patch"
 run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'task checkbox keeps'"
-expect = "a task checkbox keeps a mid-paragraph cursor after selectionchange"
+expect = "a task checkbox keeps the mid-word cursor (cancel IME false)"
 
 [[negative]]
 apply = "rules/negatives/editor-selection-composition.patch"
 run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'finish composition'"
 expect = "expected '- [x] task' to be '- [x] taskz'"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-cancel.patch"
+run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'cancel IME true'"
+expect = "other!"
 
 [[negative]]
 apply = "rules/negatives/editor-selection-sync.patch"

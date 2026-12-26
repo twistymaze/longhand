@@ -127,10 +127,30 @@ describe("NoteEditor", () => {
     expect(changes[changes.length - 1]).toBe("- [x] taskz");
   });
 
-  test("a task checkbox keeps a mid-paragraph cursor after selectionchange", async () => {
+  test("a task checkbox keeps composed text and the next character together", async () => {
+    const { changes, user, box } = setup("- [ ] task\n\nother");
+    const text = box.lastElementChild!.firstChild as Text;
+    document.getSelection()!.collapse(text, 2);
+    await act(async () => { await setImmediate(); });
+    fireEvent.compositionStart(box);
+    await act(async () => {
+      text.insertData(2, "文");
+      document.getSelection()!.collapse(text, 3);
+      fireEvent.input(box, { inputType: "insertCompositionText", data: "文", isComposing: true });
+      await setImmediate();
+    });
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await act(async () => { await setImmediate(); });
+    await user.keyboard("z");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] task\n\not文zher");
+  });
+
+  test.each([false, true])("a task checkbox keeps the mid-word cursor (cancel IME %s)", async (cancelIME) => {
     const { changes, user, box } = setup("- [ ] task\n\nother");
     document.getSelection()!.collapse(box.lastElementChild!.firstChild!, 2);
     await act(async () => { await setImmediate(); });
+    if (cancelIME) fireEvent.compositionStart(box);
     await user.click(box.querySelector("input[type=checkbox]")!);
     await act(async () => { await setImmediate(); });
     await user.keyboard("!");
