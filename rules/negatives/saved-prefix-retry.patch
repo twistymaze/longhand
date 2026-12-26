@@ -1,0 +1,12 @@
+diff --git a/crates/pipeline/src/recognition/saved_prefix.rs b/crates/pipeline/src/recognition/saved_prefix.rs
+index 2e43e02..fadfd48 100644
+--- a/crates/pipeline/src/recognition/saved_prefix.rs
++++ b/crates/pipeline/src/recognition/saved_prefix.rs
+@@ -603,7 +603,6 @@ mod tests {
+                     .collect::<Vec<_>>()
+             };
+             let prefix = case.read().unwrap().unwrap();
+-            retain(&case.store, "s", &prefix).unwrap();
+             #[cfg(windows)]
+             {
+                 use std::os::windows::fs::OpenOptionsExt;
