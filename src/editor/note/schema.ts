@@ -1,12 +1,13 @@
 import { type MarkSpec, type NodeSpec, Schema } from "prosemirror-model";
 
+import { sourceNodes } from "../markdown/schema";
 import { taskItemNodeSpec, taskListNodeSpec } from "../node-views/task-item-view";
 
 // The editor schema. Node and mark names, attributes and mark order match
 // `markdown/schema.ts`, so that a document moves between the two through JSON.
 // See PROVENANCE.md.
 const nodes: Record<string, NodeSpec> = {
-  doc: { content: "block+" },
+  ...sourceNodes,
 
   paragraph: {
     content: "inline*",

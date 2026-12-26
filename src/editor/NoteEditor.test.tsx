@@ -38,6 +38,15 @@ function advance(ms: number) {
 }
 
 describe("NoteEditor", () => {
+  test("edits the source when reference links exceed the expansion limit", async () => {
+    const source = "[a][r] ".repeat(100) + "\n\n[r]: https://example.org/" + "x".repeat(1000);
+    const { changes, user, box } = setup(source);
+    expect(box.textContent).toBe(source);
+    await user.keyboard("{Enter}{Enter}Edited");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes).toEqual([source + "\n\nEdited"]);
+  });
+
   test("shows the markdown as formatted text", () => {
     const { box } = setup("# Plan\n\n- **first**", false);
     expect(box.querySelector("h1")?.textContent).toBe("Plan");

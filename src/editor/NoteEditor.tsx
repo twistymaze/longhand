@@ -16,7 +16,9 @@ import {
 } from "@handlewithcare/react-prosemirror";
 import { dropCursor } from "prosemirror-dropcursor";
 import { gapCursor } from "prosemirror-gapcursor";
-import { history } from "prosemirror-history";
+import { baseKeymap } from "prosemirror-commands";
+import { history, redo, undo } from "prosemirror-history";
+import { keymap } from "prosemirror-keymap";
 import { Node as PMNode } from "prosemirror-model";
 import { EditorState, Plugin, Selection } from "prosemirror-state";
 import {
@@ -164,28 +166,34 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     const readOnlyGuard = new Plugin({
       filterTransaction: (tr) => editableRef.current || !tr.docChanged,
     });
+    const doc = createDoc(markdown);
+    const editingPlugins = doc.firstChild?.type === schema.nodes.markdownSource
+      ? [history(), keymap({ ...baseKeymap, "Mod-z": undo, "Shift-Mod-z": redo })]
+      : [
+          buildInputRules(),
+          buildKeymap(),
+          history(),
+          dropCursor(),
+          gapCursor(),
+          ...(placeholder === null
+            ? []
+            : [
+                placeholderPlugin(undefined, ({ doc, pos }) =>
+                  pos === 0 && doc.childCount === 1 ? placeholder : "",
+                ),
+              ]),
+          clearMarksOnEnterPlugin(),
+          autolinkPlugin(),
+          linkBoundaryGuardPlugin(),
+          linkOpenPlugin(() => editableRef.current),
+        ];
     return EditorState.create({
-      doc: createDoc(markdown),
+      doc,
       plugins: [
         reactKeys(),
         readOnlyGuard,
         docChangeListenerPlugin(schedule),
-        buildInputRules(),
-        buildKeymap(),
-        history(),
-        dropCursor(),
-        gapCursor(),
-        ...(placeholder === null
-          ? []
-          : [
-              placeholderPlugin(undefined, ({ doc, pos }) =>
-                pos === 0 && doc.childCount === 1 ? placeholder : "",
-              ),
-            ]),
-        clearMarksOnEnterPlugin(),
-        autolinkPlugin(),
-        linkBoundaryGuardPlugin(),
-        linkOpenPlugin(() => editableRef.current),
+        ...editingPlugins,
         clipboardPlugin(),
         flushOnBlur,
       ],
@@ -205,6 +213,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     };
   }, [flush]);
 
+  const canFormat = editable && defaultState.doc.firstChild?.type !== schema.nodes.markdownSource;
   return (
     <ProseMirror
       defaultState={defaultState}
@@ -224,8 +233,8 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       {autoFocus && <FocusAtEnd />}
       {/* The toolbar and the `/` menu change the text, so they do not show
           while the editor is not editable. */}
-      {editable && <FormatToolbar />}
-      {editable && <SlashCommandMenu />}
+      {canFormat && <FormatToolbar />}
+      {canFormat && <SlashCommandMenu />}
     </ProseMirror>
   );
 });

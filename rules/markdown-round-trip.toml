@@ -13,3 +13,8 @@ expect = "keeps line-start syntax after leading spaces as text"
 apply = "rules/negatives/markdown-leading-emphasis.patch"
 run = "npm test -- src/editor/markdown.test.ts"
 expect = "keeps line-start syntax after spaces with emphasis as text"
+
+[[negative]]
+apply = "rules/negatives/markdown-reference-limit.patch"
+run = "npm test -- src/editor/markdown.test.ts -t 'keeps reference links'"
+expect = "keeps reference links and their definition when expansion stops"

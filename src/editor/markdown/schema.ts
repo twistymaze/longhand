@@ -4,8 +4,18 @@ import { type MarkSpec, type NodeSpec, Schema } from "prosemirror-model";
 // and mark names of `note/schema.ts`, so that a document moves between the two
 // through JSON. See PROVENANCE.md.
 
+export const sourceNodes: Record<string, NodeSpec> = {
+  doc: { content: "block+ | markdownSource" },
+  markdownSource: {
+    content: "text*",
+    marks: "",
+    code: true,
+    toDOM: () => ["div", 0],
+  },
+};
+
 const nodes: Record<string, NodeSpec> = {
-  doc: { content: "block+" },
+  ...sourceNodes,
 
   paragraph: {
     content: "inline*",
