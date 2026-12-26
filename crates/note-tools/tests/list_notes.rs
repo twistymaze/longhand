@@ -5,7 +5,7 @@ mod common;
 use std::fs;
 
 use chrono::Local;
-use common::{BUDGET, DESIGN, QUICK, copy_note, storage};
+use common::{DESIGN, QUICK, copy_note, storage};
 use note_tools::list_notes::{ListNotesInput, MatchPart, NoteItem};
 use note_tools::storage::ProblemFolderKind;
 use note_tools::{ErrorKind, ListNotes, NoteTools, Tool};
@@ -298,7 +298,7 @@ fn a_settings_folder_that_is_a_link_is_refused() {
 fn a_linked_note_definition_in_a_subfolder_of_a_note_folder_is_not_read() {
     let dir = storage();
     let outside = tempfile::tempdir().unwrap();
-    let away = copy_note(dir.path(), BUDGET, "away", Some("note-outside"));
+    let away = copy_note(dir.path(), common::BUDGET, "away", Some("note-outside"));
     fs::rename(&away, outside.path().join("away")).unwrap();
     // The host's own definition gives no note, so the scan reads it as a
     // type folder and reaches its subfolder.
@@ -324,7 +324,7 @@ fn a_linked_note_definition_in_a_subfolder_of_a_note_folder_is_not_read() {
 fn a_note_folder_that_links_outside_the_storage_folder_is_not_read() {
     let dir = storage();
     let outside = tempfile::tempdir().unwrap();
-    let away = copy_note(dir.path(), BUDGET, "away", Some("note-outside"));
+    let away = copy_note(dir.path(), common::BUDGET, "away", Some("note-outside"));
     fs::rename(&away, outside.path().join("away")).unwrap();
     std::os::unix::fs::symlink(
         outside.path().join("away"),

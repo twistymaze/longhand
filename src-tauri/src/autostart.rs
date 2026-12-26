@@ -10,7 +10,15 @@ pub const LOGIN_ARGUMENT: &str = "--longhand-login";
 pub enum LoginItemStatus {
     Disabled,
     Enabled,
+    #[cfg_attr(
+        windows,
+        expect(dead_code, reason = "Shared binding for macOS login items")
+    )]
     ApprovalRequired,
+    #[cfg_attr(
+        windows,
+        expect(dead_code, reason = "Shared binding for macOS login items")
+    )]
     Unavailable,
 }
 
@@ -45,13 +53,10 @@ pub fn launch_reason() -> LaunchReason {
 }
 
 pub fn background_request(args: &[String]) -> bool {
-    if has_login_argument(args) {
-        return true;
-    }
     #[cfg(target_os = "macos")]
-    return macos::current_event_is_login();
+    return has_login_argument(args) || macos::current_event_is_login();
     #[cfg(not(target_os = "macos"))]
-    false
+    has_login_argument(args)
 }
 
 pub fn status(app: &AppHandle) -> Result<LoginItemStatus, String> {
