@@ -1,0 +1,26 @@
+diff --git b/src/editor/NoteEditor.tsx a/src/editor/NoteEditor.tsx
+index 971fbe51..578691a6 100644
+--- b/src/editor/NoteEditor.tsx
++++ a/src/editor/NoteEditor.tsx
+@@ -13,3 +13,2 @@ import {
+   reactKeys,
+-  reactKeysPluginKey,
+   useEditorEffect,
+@@ -22,3 +21,2 @@ import { Node as PMNode } from "prosemirror-model";
+ import { EditorState, Plugin, Selection } from "prosemirror-state";
+-import { ReplaceStep } from "prosemirror-transform";
+ import {
+@@ -152,13 +150,2 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
+     const editorEvents = new Plugin({
+-      // On IME cancellation the adapter can replace a frozen paragraph
+-      // with identical content. That maps the cursor to the paragraph end
+-      // and adds an undo step. Let the separate unfreeze transaction run.
+-      filterTransaction(tr, state) {
+-        const frozen = reactKeysPluginKey.getState(state)?.freezeFrom;
+-        if (frozen == null || tr.steps.length !== 1 || tr.selectionSet || !tr.isGeneric) return true;
+-        const step = tr.steps[0];
+-        if (!(step instanceof ReplaceStep) || step.from !== frozen + 1) return true;
+-        if (step.to - step.from !== state.doc.nodeAt(frozen)?.content.size) return true;
+-        return !tr.doc.eq(state.doc);
+-      },
+       props: {

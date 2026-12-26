@@ -1,0 +1,19 @@
+--- a/src/test/setup.ts
++++ b/src/test/setup.ts
+@@ -26,16 +26,4 @@
+ };
+
+-// happy-dom has no visual lines. Leave the cursor in place when ProseMirror
+-// probes a line boundary so it falls back to the requested DOM position.
+-if (!("modify" in Selection.prototype)) {
+-  Object.defineProperty(Selection.prototype, "modify", {
+-    value(action: string, direction: string, unit: string) {
+-      if (action !== "move" || unit !== "lineboundary") {
+-        throw new Error(`Unsupported Selection.modify: ${action} ${direction} ${unit}`);
+-      }
+-    },
+-  });
+-}
+-
+ // happy-dom has no InputEvent.getTargetRanges. The editor (react-prosemirror)
+ // reads it on each `beforeinput`; an empty list means "at the selection",

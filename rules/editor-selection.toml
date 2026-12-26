@@ -1,0 +1,34 @@
+family = "editor-selection"
+rule = "Let checkbox clicks finish composition and keep the cursor in place. Test selection changes with queued events and a line boundary probe."
+state = "enforced"
+enforced_by = "npx vitest run src/test/smoke.test.tsx src/editor/NoteEditor.test.tsx src/settings/Prompts.test.tsx"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-checkbox.patch"
+run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'task checkbox keeps'"
+expect = "a task checkbox keeps the mid-word cursor (cancel IME false)"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-composition.patch"
+run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'finish composition'"
+expect = "expected '- [x] task' to be '- [x] taskz'"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-cancel.patch"
+run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'cancel IME true|adds no undo'"
+expect = "other!"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-sync.patch"
+run = "npx vitest run src/test/smoke.test.tsx -t 'selectionchange reports'"
+expect = "expected [ 1, 2 ] to deeply equal []"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-drop.patch"
+run = "npx vitest run src/test/smoke.test.tsx -t 'selectionchange reports'"
+expect = "expected [] to deeply equal [ 2 ]"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-modify.patch"
+run = "npx vitest run src/settings/Prompts.test.tsx -t 'typing saves the text one second'"
+expect = "domSel.modify is not a function"

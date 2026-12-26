@@ -1,0 +1,13 @@
+diff --git b/src/editor/NoteEditor.tsx a/src/editor/NoteEditor.tsx
+index 578691a6..a8212d86 100644
+--- b/src/editor/NoteEditor.tsx
++++ a/src/editor/NoteEditor.tsx
+@@ -164,8 +164,4 @@
+       props: {
+         handleDOMEvents: {
+-          // The React view finishes IME composition before state plugins run.
+-          // Stop ProseMirror's default cursor move only after that step.
+-          mousedown: (_view, event) =>
+-            event.target instanceof HTMLInputElement && event.target.type === "checkbox",
+           blur: () => {
+             flush();

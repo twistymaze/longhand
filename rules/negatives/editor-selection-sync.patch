@@ -1,0 +1,9 @@
+--- a/src/test/setup.ts
++++ b/src/test/setup.ts
+@@ -16,5 +16,5 @@
+ document.dispatchEvent = (event) => {
+   // happy-dom calls dispatchEvent again for each phase of the same event.
+-  if (event.type !== "selectionchange" || event.eventPhase !== Event.NONE) return dispatch(event);
++  return dispatch(event);
+   if (!selectionChangePending) {
+     selectionChangePending = true;

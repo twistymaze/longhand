@@ -1,0 +1,34 @@
+diff --git b/src/editor/NoteEditor.tsx a/src/editor/NoteEditor.tsx
+index 578691a6..a8212d86 100644
+--- b/src/editor/NoteEditor.tsx
++++ a/src/editor/NoteEditor.tsx
+@@ -164,8 +164,4 @@
+       props: {
+         handleDOMEvents: {
+-          // The React view finishes IME composition before state plugins run.
+-          // Stop ProseMirror's default cursor move only after that step.
+-          mousedown: (_view, event) =>
+-            event.target instanceof HTMLInputElement && event.target.type === "checkbox",
+           blur: () => {
+             flush();
+diff --git b/src/editor/node-views/task-item-view.tsx a/src/editor/node-views/task-item-view.tsx
+index 64cd7192..af82fd04 100644
+--- b/src/editor/node-views/task-item-view.tsx
++++ a/src/editor/node-views/task-item-view.tsx
+@@ -3,4 +3,5 @@ import {
+   useEditorEventCallback,
+   useIsNodeSelected,
++  useStopEvent,
+ } from "@handlewithcare/react-prosemirror";
+ import type { NodeSpec } from "prosemirror-model";
+@@ -64,4 +65,10 @@ export const TaskItemView = forwardRef<
+   const isSelected = useIsNodeSelected();
+
++  // ProseMirror handles mousedown before React's checkbox handler. Keep
++  // the text selection in place while the user checks a task.
++  useStopEvent((_view, event) =>
++    event.type === "mousedown" && event.target instanceof HTMLInputElement,
++  );
++
+   const handleToggle = useEditorEventCallback((view) => {
+     if (!view) return;

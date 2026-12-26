@@ -11,6 +11,7 @@ import {
   ProseMirror,
   ProseMirrorDoc,
   reactKeys,
+  reactKeysPluginKey,
   useEditorEffect,
   type NodeViewComponentProps,
 } from "@handlewithcare/react-prosemirror";
@@ -19,6 +20,7 @@ import { gapCursor } from "prosemirror-gapcursor";
 import { history } from "prosemirror-history";
 import { Node as PMNode } from "prosemirror-model";
 import { EditorState, Plugin, Selection } from "prosemirror-state";
+import { ReplaceStep } from "prosemirror-transform";
 import {
   type ComponentType,
   forwardRef,
@@ -147,9 +149,24 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       p.debounce = setTimeout(flush, SAVE_DEBOUNCE_MS);
       p.maxWait ??= setTimeout(flush, SAVE_MAX_WAIT_MS);
     };
-    const flushOnBlur = new Plugin({
+    const editorEvents = new Plugin({
+      // On IME cancellation the adapter can replace a frozen paragraph
+      // with identical content. That maps the cursor to the paragraph end
+      // and adds an undo step. Let the separate unfreeze transaction run.
+      filterTransaction(tr, state) {
+        const frozen = reactKeysPluginKey.getState(state)?.freezeFrom;
+        if (frozen == null || tr.steps.length !== 1 || tr.selectionSet || !tr.isGeneric) return true;
+        const step = tr.steps[0];
+        if (!(step instanceof ReplaceStep) || step.from !== frozen + 1) return true;
+        if (step.to - step.from !== state.doc.nodeAt(frozen)?.content.size) return true;
+        return !tr.doc.eq(state.doc);
+      },
       props: {
         handleDOMEvents: {
+          // The React view finishes IME composition before state plugins run.
+          // Stop ProseMirror's default cursor move only after that step.
+          mousedown: (_view, event) =>
+            event.target instanceof HTMLInputElement && event.target.type === "checkbox",
           blur: () => {
             flush();
             onBlurRef.current?.();
@@ -187,7 +204,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
         linkBoundaryGuardPlugin(),
         linkOpenPlugin(() => editableRef.current),
         clipboardPlugin(),
-        flushOnBlur,
+        editorEvents,
       ],
     });
     // The editor reads `markdown`, `placeholder` and `immediate` at mount

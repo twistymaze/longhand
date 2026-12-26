@@ -3,9 +3,40 @@
 // tests can render React. Pure-function tests do not use the DOM and run as
 // before.
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { setImmediate } from "node:timers";
 import { afterEach, vi } from "vitest";
 
 GlobalRegistrator.register();
+
+// happy-dom fires selectionchange inside Selection updates. That re-enters
+// ProseMirror before it has finished writing the selection. Browsers queue
+// one event per document, even when the selection changes several times.
+const dispatch = document.dispatchEvent.bind(document);
+let selectionChangePending = false;
+document.dispatchEvent = (event) => {
+  // happy-dom calls dispatchEvent again for each phase of the same event.
+  if (event.type !== "selectionchange" || event.eventPhase !== Event.NONE) return dispatch(event);
+  if (!selectionChangePending) {
+    selectionChangePending = true;
+    setImmediate(() => {
+      selectionChangePending = false;
+      dispatch(event);
+    });
+  }
+  return true;
+};
+
+// happy-dom has no visual lines. Leave the cursor in place when ProseMirror
+// probes a line boundary so it falls back to the requested DOM position.
+if (!("modify" in Selection.prototype)) {
+  Object.defineProperty(Selection.prototype, "modify", {
+    value(action: string, direction: string, unit: string) {
+      if (action !== "move" || unit !== "lineboundary") {
+        throw new Error(`Unsupported Selection.modify: ${action} ${direction} ${unit}`);
+      }
+    },
+  });
+}
 
 // happy-dom has no InputEvent.getTargetRanges. The editor (react-prosemirror)
 // reads it on each `beforeinput`; an empty list means "at the selection",

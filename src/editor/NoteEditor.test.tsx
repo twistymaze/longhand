@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -50,8 +51,9 @@ describe("NoteEditor", () => {
   });
 
   test("sends the document once after typing stops", async () => {
-    const { changes, user, box } = setup("hello");
-    await user.type(box, " world");
+    const { changes, user } = setup("hello");
+    // Type at the autofocus cursor. user.type would click at (0, 0) first.
+    await user.keyboard(" world");
 
     // The fake clock can fire a timer up to a millisecond early, so the test
     // checks well before and at the debounce time.
@@ -65,7 +67,7 @@ describe("NoteEditor", () => {
 
   test("sends a pending change on blur, and only once", async () => {
     const { changes, user, box } = setup("hello");
-    await user.type(box, "!");
+    await user.keyboard("!");
     act(() => {
       fireEvent.blur(box);
     });
@@ -84,11 +86,11 @@ describe("NoteEditor", () => {
   });
 
   test("sends at least once each second during continuous typing", async () => {
-    const { changes, user, box } = setup("");
+    const { changes, user } = setup("");
     // 3 s of typing, one key each 100 ms, with no pause as long as the
     // debounce.
     for (let i = 0; i < 30; i++) {
-      await user.type(box, "a");
+      await user.keyboard("a");
       advance(100);
     }
     expect(changes.length).toBeGreaterThanOrEqual(2);
@@ -98,8 +100,8 @@ describe("NoteEditor", () => {
   });
 
   test("sends a pending change on unmount", async () => {
-    const { changes, user, box, view } = setup("hello");
-    await user.type(box, "!");
+    const { changes, user, view } = setup("hello");
+    await user.keyboard("!");
     view.unmount();
     expect(changes).toEqual(["hello!"]);
   });
@@ -114,6 +116,73 @@ describe("NoteEditor", () => {
     advance(SAVE_DEBOUNCE_MS);
     expect(changes).toEqual(["- [x] send notes"]);
     expect((box.querySelector("input[type=checkbox]") as HTMLInputElement).checked).toBe(true);
+  });
+
+  test("a task checkbox lets the editor finish composition before toggling", async () => {
+    const { changes, user, box } = setup("- [ ] task");
+    fireEvent.compositionStart(box);
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await user.keyboard("z");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] taskz");
+  });
+
+  test("cancelling composition adds no undo step between typing and a checkbox", async () => {
+    const undo = /Mac/.test(navigator.platform) ? "{Meta>}z{/Meta}" : "{Control>}z{/Control}";
+    const { changes, user, box } = setup("- [ ] task\n\nother");
+    await user.keyboard("z");
+    // Move the fake clock past the 500 ms history group.
+    advance(1000);
+    fireEvent.compositionStart(box);
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await act(async () => { await setImmediate(); });
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] task\n\notherz");
+    await user.keyboard(undo);
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [ ] task\n\notherz");
+    await user.keyboard(undo);
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [ ] task\n\nother");
+  });
+
+  test("a task checkbox keeps composed text and the next character together", async () => {
+    const { changes, user, box } = setup("- [ ] task\n\nother");
+    const text = box.lastElementChild!.firstChild as Text;
+    document.getSelection()!.collapse(text, 2);
+    await act(async () => { await setImmediate(); });
+    fireEvent.compositionStart(box);
+    await act(async () => {
+      text.insertData(2, "文");
+      document.getSelection()!.collapse(text, 3);
+      fireEvent.input(box, { inputType: "insertCompositionText", data: "文", isComposing: true });
+      await setImmediate();
+    });
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await act(async () => { await setImmediate(); });
+    await user.keyboard("z");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] task\n\not文zher");
+  });
+
+  test.each([false, true])("a task checkbox keeps the mid-word cursor (cancel IME %s)", async (cancelIME) => {
+    const { changes, user, box } = setup("- [ ] task\n\nother");
+    document.getSelection()!.collapse(box.lastElementChild!.firstChild!, 2);
+    await act(async () => { await setImmediate(); });
+    if (cancelIME) fireEvent.compositionStart(box);
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await act(async () => { await setImmediate(); });
+    await user.keyboard("!");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] task\n\not!her");
+  });
+
+  test("a task checkbox keeps the cursor in the other paragraph", async () => {
+    const { changes, user, box } = setup("- [ ] task\n\nother");
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await user.keyboard("!");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] task\n\nother!");
   });
 
   test("typed markdown becomes a heading", async () => {
@@ -143,7 +212,7 @@ describe("NoteEditor in Settings", () => {
 
   test("with immediate, one typed character calls onChange at once", async () => {
     const { changes, user } = field({ immediate: true, autoFocus: true });
-    await user.type(screen.getByRole("textbox"), "!");
+    await user.keyboard("!");
     // No timer moved: the change came without a delay.
     expect(changes).toEqual(["hello!"]);
     advance(5000);

@@ -14,12 +14,20 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-/// Type text into the editor, then blur it, so the editor sends the document.
+/// Click once. A second click at (0, 0) would move the cursor to the start.
+async function typeAtCursor(box: HTMLElement, text: string) {
+  const user = userEvent.setup();
+  if (document.activeElement !== box) await user.click(box);
+  await user.keyboard(text);
+}
+
+/// Send the blur event to flush the save without moving focus or the cursor.
 async function typeAndSend(box: HTMLElement, text: string) {
-  await userEvent.setup().type(box, text);
+  await typeAtCursor(box, text);
   act(() => {
     fireEvent.blur(box);
   });
+  expect(document.activeElement).toBe(box);
 }
 
 const saved = (fingerprint: string) => ({ kind: "saved", fingerprint });
@@ -124,7 +132,7 @@ describe("NotesTab", () => {
     const view = render(<NotesTab noteId="a" autoFocus={false} />);
     const box = await screen.findByRole("textbox", { name: "My Notes" });
     await typeAndSend(box, "1");
-    await userEvent.setup().type(box, "2");
+    await typeAtCursor(box, "2");
     // The editor sends its pending document when it closes.
     view.unmount();
     await act(async () => first.resolve(saved("f1")));
@@ -237,7 +245,7 @@ describe("NotesTab", () => {
     expect(await screen.findByText("Notes from the other computer")).toBeTruthy();
     expect(saves(tauri)).toEqual([
       { noteId: "s", markdown: "1Old notes", loadedFingerprint: "f0" },
-      { noteId: "s", markdown: "1Old notes23", loadedFingerprint: "f0" },
+      { noteId: "s", markdown: "123Old notes", loadedFingerprint: "f0" },
     ]);
     expect(drafts).toBe(2);
     expect(conflicts).toEqual(["notes (Longhand conflict 1).md", "notes (Longhand conflict 2).md"]);
@@ -262,7 +270,7 @@ describe("NotesTab", () => {
     await act(async () => {});
     expect(saves(tauri)).toEqual([
       { noteId: "s", markdown: "1Old notes", loadedFingerprint: "f0" },
-      { noteId: "s", markdown: "1Old notes2", loadedFingerprint: "f0" },
+      { noteId: "s", markdown: "12Old notes", loadedFingerprint: "f0" },
     ]);
   });
 
@@ -376,14 +384,14 @@ describe("NotesTab", () => {
     const box = await screen.findByRole("textbox", { name: "My Notes" });
     await typeAndSend(box, "1");
     // The user types on while the first save runs, then leaves the note.
-    await userEvent.setup().type(box, "2");
+    await typeAtCursor(box, "2");
     let left = false;
     const leave = notesSaved("s").then(() => (left = true));
     await act(async () => {});
     // The running save conflicts: the waiting edit is held.
     await act(async () => first.resolve({ kind: "conflict", draft: "/n/Planning/notes (Longhand conflict).md" }));
     await waitFor(() => expect(saves(tauri)).toHaveLength(2));
-    expect(saves(tauri)[1]).toEqual({ noteId: "s", markdown: "1Old notes2", loadedFingerprint: "f0" });
+    expect(saves(tauri)[1]).toEqual({ noteId: "s", markdown: "12Old notes", loadedFingerprint: "f0" });
     expect(left).toBe(false);
     await act(async () => later.resolve({ kind: "conflict", draft: "/n/Planning/notes (Longhand conflict 2).md" }));
     await leave;
@@ -411,7 +419,7 @@ describe("NotesTab", () => {
     await act(async () => {});
     await typeAndSend(box, "2");
     await waitFor(() => expect(saves(tauri)).toHaveLength(2));
-    expect(saves(tauri)[1]).toEqual({ noteId: "s", markdown: "1Old notes2", loadedFingerprint: "f0" });
+    expect(saves(tauri)[1]).toEqual({ noteId: "s", markdown: "12Old notes", loadedFingerprint: "f0" });
   });
 
   test("a leave of the note sends an edit that waits after a conflict, and waits for it", async () => {
@@ -430,11 +438,11 @@ describe("NotesTab", () => {
     // The user types on: the edit waits in the tab, and the editor still
     // holds the last key.
     await typeAndSend(box, "2");
-    await userEvent.setup().type(box, "3");
+    await typeAtCursor(box, "3");
     let left = false;
     const leave = notesSaved("s").then(() => (left = true));
     await waitFor(() => expect(saves(tauri)).toHaveLength(2));
-    expect(saves(tauri)[1]).toEqual({ noteId: "s", markdown: "1Old notes23", loadedFingerprint: "f0" });
+    expect(saves(tauri)[1]).toEqual({ noteId: "s", markdown: "123Old notes", loadedFingerprint: "f0" });
     await act(async () => {});
     expect(left).toBe(false);
     await act(async () => later.resolve({ kind: "conflict", draft: "/n/Planning/notes (Longhand conflict 2).md" }));
