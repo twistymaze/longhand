@@ -16,9 +16,7 @@ import {
 } from "@handlewithcare/react-prosemirror";
 import { dropCursor } from "prosemirror-dropcursor";
 import { gapCursor } from "prosemirror-gapcursor";
-import { baseKeymap } from "prosemirror-commands";
-import { history, redo, undo } from "prosemirror-history";
-import { keymap } from "prosemirror-keymap";
+import { history } from "prosemirror-history";
 import { Node as PMNode } from "prosemirror-model";
 import { EditorState, Plugin, Selection } from "prosemirror-state";
 import {
@@ -33,7 +31,7 @@ import {
 import { addNotesSend } from "../lib/notesSaves";
 import { json2md, type JSONContent, md2json } from "./markdown";
 import { TaskItemView } from "./node-views/task-item-view";
-import { buildInputRules, buildKeymap } from "./note/keymap";
+import { buildInputRules, buildKeymap, buildSourceKeymap } from "./note/keymap";
 import { schema } from "./note/schema";
 import { autolinkPlugin } from "./plugins/autolink";
 import { clearMarksOnEnterPlugin } from "./plugins/clear-marks-on-enter";
@@ -168,7 +166,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     });
     const doc = createDoc(markdown);
     const editingPlugins = doc.firstChild?.type === schema.nodes.markdownSource
-      ? [history(), keymap({ ...baseKeymap, "Mod-z": undo, "Shift-Mod-z": redo })]
+      ? [history(), buildSourceKeymap()]
       : [
           buildInputRules(),
           buildKeymap(),
