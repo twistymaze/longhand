@@ -1419,7 +1419,7 @@ DEALINGS IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-notify 9.0.0
+notify 9.0.1
 
 Creative Commons CC0 1.0 Universal
 
@@ -2367,7 +2367,7 @@ bit-vec 0.10.2
     Copyright (c) 2023 The Rust Project Developers
 bitflags 2.13.2
     Copyright (c) 2014 The Rust Project Developers
-block-buffer 0.12.2
+block-buffer 0.12.3
     Copyright (c) 2018-2025 The RustCrypto Project Developers
 brotli 9.1.5
     Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -2505,7 +2505,7 @@ glob 0.3.4
     Copyright (c) 2014 The Rust Project Developers
 global-hotkey 0.8.0
     Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
-hashbrown 0.17.1
+hashbrown 0.17.2
     Copyright (c) 2016 Amanieu d'Antras
 heck 0.5.0
     Copyright (c) 2015 The Rust Project Developers
@@ -2522,13 +2522,13 @@ http-body-util 0.1.5
     Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
 httparse 1.10.1
     Copyright (c) 2015-2025 Sean McArthur
-httpdate 1.0.3
+httpdate 1.0.4
     Copyright (c) 2016 Pyfisch
 hybrid-array 0.4.16
     Copyright (c) 2022-2026 The RustCrypto Project Developers
 hyper 1.13.1
     Copyright (c) 2014-2026 Sean McArthur
-hyper-rustls 0.27.10
+hyper-rustls 0.27.11
 hyper-tls 0.6.0
     Copyright (c) 2017 Sean McArthur
 hyper-util 0.1.21
@@ -2661,7 +2661,7 @@ proc-macro2 1.0.107
 quick-xml 0.42.0
     Copyright (c) 2016 Johann Tuffe
 quote 1.0.47
-rand 0.10.4
+rand 0.10.5
     Copyright (c) 2014 The Rust Project Developers
     Copyright 2018 Developers of the Rand project
 rand_core 0.10.1
@@ -2697,7 +2697,7 @@ rubato 5.1.1
     Copyright (c) 2020 Henrik Enquist
 rusqlite 0.43.0
     Copyright (c) 2014 The rusqlite developers
-rustc-hash 2.1.4
+rustc-hash 2.1.5
 rustfft 6.4.1
     Copyright (c) 2015 The RustFFT Developers
 rustls 0.23.49
@@ -2748,7 +2748,7 @@ simd-adler32 0.3.10
 siphasher 1.0.5
 slab 0.4.12
     Copyright (c) 2019 Carl Lerche
-smallvec 1.16.6
+smallvec 1.16.7
     Copyright (c) 2018 The Servo Project Developers
 socket2 0.6.7
     Copyright (c) 2014 Alex Crichton
@@ -2852,7 +2852,7 @@ tower-layer 0.3.3
     Copyright (c) 2019 Tower Contributors
 tower-service 0.3.3
     Copyright (c) 2019 Tower Contributors
-tracing 0.1.44
+tracing 0.1.45
     Copyright (c) 2019 Tokio Contributors
 tracing-attributes 0.1.32
     Copyright (c) 2019 Tokio Contributors
@@ -2928,6 +2928,7 @@ windows-core 0.62.2
 windows-future 0.3.2
 windows-implement 0.60.2
 windows-interface 0.59.3
+windows-link 0.101.0
 windows-link 0.2.1
 windows-native-keyring-store 1.1.0
     Copyright (c) 2016 keyring Developers
@@ -2935,6 +2936,7 @@ windows-numerics 0.3.1
 windows-registry 0.6.1
 windows-result 0.4.1
 windows-strings 0.5.1
+windows-sys 0.101.0
 windows-sys 0.59.0
 windows-sys 0.60.2
 windows-sys 0.61.2
@@ -3550,11 +3552,11 @@ IN THE SOFTWARE.
 
 ------------------------------------------------------------------------
 
-@floating-ui/core 1.8.0
+@floating-ui/core 1.8.1
     Copyright (c) 2021-present Floating UI contributors
-@floating-ui/dom 1.8.0
+@floating-ui/dom 1.8.1
     Copyright (c) 2021-present Floating UI contributors
-@floating-ui/utils 0.2.12
+@floating-ui/utils 0.2.13
     Copyright (c) 2021-present Floating UI contributors
 @handlewithcare/react-prosemirror 3.4.1
     Copyright (c) 2026 Handle with Care Collective
@@ -3562,7 +3564,7 @@ IN THE SOFTWARE.
     Copyright (c) 2017 - Present Tauri Apps Contributors
 classnames 2.5.1
     Copyright (c) 2018 Jed Watson
-linkify-it 5.0.3
+linkify-it 5.0.4
     Copyright (c) 2015 Vitaly Puzrin.
 markdown-it 14.3.3
     Copyright (c) 2014 Vitaly Puzrin, Alex Kocharin.
@@ -3573,7 +3575,7 @@ prosemirror-gapcursor 1.4.1
 prosemirror-history 1.5.3
 prosemirror-inputrules 1.7.0
 prosemirror-keymap 1.2.3
-prosemirror-markdown 1.14.1
+prosemirror-markdown 1.14.3
 prosemirror-model 1.25.13
 prosemirror-schema-list 1.6.1
 prosemirror-state 1.4.4
