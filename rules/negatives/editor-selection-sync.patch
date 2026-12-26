@@ -1,0 +1,24 @@
+--- a/src/test/setup.ts
++++ b/src/test/setup.ts
+@@ -9,21 +9,4 @@
+ GlobalRegistrator.register();
+
+-// happy-dom fires selectionchange inside Selection updates. That re-enters
+-// ProseMirror before it has finished writing the selection. Browsers queue
+-// one event per document, even when the selection changes several times.
+-const dispatch = document.dispatchEvent.bind(document);
+-let selectionChangePending = false;
+-document.dispatchEvent = (event) => {
+-  if (event.type !== "selectionchange") return dispatch(event);
+-  if (!selectionChangePending) {
+-    selectionChangePending = true;
+-    queueTask(() => {
+-      selectionChangePending = false;
+-      dispatch(event);
+-    }, 0);
+-  }
+-  return true;
+-};
+-
+ // happy-dom has no visual lines. Leave the cursor in place when ProseMirror
+ // probes a line boundary so it falls back to the requested DOM position.

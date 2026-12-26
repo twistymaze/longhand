@@ -1,0 +1,14 @@
+family = "editor-selection"
+rule = "Queue selection changes and support the ProseMirror line boundary probe in the test DOM."
+state = "enforced"
+enforced_by = "npx vitest run src/session/SessionPage.test.tsx src/settings/Prompts.test.tsx"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-sync.patch"
+run = "npx vitest run src/session/SessionPage.test.tsx -t 'My Notes keeps the cursor'"
+expect = "Maximum call stack size exceeded"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-modify.patch"
+run = "npx vitest run src/settings/Prompts.test.tsx -t 'typing saves the text one second'"
+expect = "domSel.modify is not a function"

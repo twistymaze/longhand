@@ -50,8 +50,9 @@ describe("NoteEditor", () => {
   });
 
   test("sends the document once after typing stops", async () => {
-    const { changes, user, box } = setup("hello");
-    await user.type(box, " world");
+    const { changes, user } = setup("hello");
+    // Type at the autofocus cursor. user.type would click at (0, 0) first.
+    await user.keyboard(" world");
 
     // The fake clock can fire a timer up to a millisecond early, so the test
     // checks well before and at the debounce time.
@@ -65,7 +66,7 @@ describe("NoteEditor", () => {
 
   test("sends a pending change on blur, and only once", async () => {
     const { changes, user, box } = setup("hello");
-    await user.type(box, "!");
+    await user.keyboard("!");
     act(() => {
       fireEvent.blur(box);
     });
@@ -84,11 +85,11 @@ describe("NoteEditor", () => {
   });
 
   test("sends at least once each second during continuous typing", async () => {
-    const { changes, user, box } = setup("");
+    const { changes, user } = setup("");
     // 3 s of typing, one key each 100 ms, with no pause as long as the
     // debounce.
     for (let i = 0; i < 30; i++) {
-      await user.type(box, "a");
+      await user.keyboard("a");
       advance(100);
     }
     expect(changes.length).toBeGreaterThanOrEqual(2);
@@ -98,8 +99,8 @@ describe("NoteEditor", () => {
   });
 
   test("sends a pending change on unmount", async () => {
-    const { changes, user, box, view } = setup("hello");
-    await user.type(box, "!");
+    const { changes, user, view } = setup("hello");
+    await user.keyboard("!");
     view.unmount();
     expect(changes).toEqual(["hello!"]);
   });
@@ -143,7 +144,7 @@ describe("NoteEditor in Settings", () => {
 
   test("with immediate, one typed character calls onChange at once", async () => {
     const { changes, user } = field({ immediate: true, autoFocus: true });
-    await user.type(screen.getByRole("textbox"), "!");
+    await user.keyboard("!");
     // No timer moved: the change came without a delay.
     expect(changes).toEqual(["hello!"]);
     advance(5000);
