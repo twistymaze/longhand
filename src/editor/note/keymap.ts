@@ -455,9 +455,14 @@ function historyKeys() {
   return keys;
 }
 
-export function buildSourceKeymap() {
+export function buildSourceKeymap(markdown: string) {
+  const lineEnding = markdown.match(/\r\n?|\n/)?.[0] ?? "\n";
   return keymap({
     ...baseKeymap,
+    Enter: (state, dispatch) => {
+      dispatch?.(state.tr.insertText(lineEnding).scrollIntoView());
+      return true;
+    },
     ...historyKeys(),
     // Select the text inside the source block. Replacing the block
     // itself would turn a plain-text paste into rich paragraphs.

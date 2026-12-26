@@ -62,6 +62,14 @@ describe("NoteEditor", () => {
     expect(changes[changes.length - 1]).toBe("# Title");
   });
 
+  test("keeps CRLF on Enter in Markdown source", async () => {
+    const source = overLimitSource.replace(/\n/g, "\r\n");
+    const { changes, user } = setup(source);
+    await user.keyboard("{Enter}Edited");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes).toEqual([source + "\r\nEdited"]);
+  });
+
   test("edits the source when reference links exceed the expansion limit", async () => {
     const { changes, user, box } = setup(overLimitSource);
     expect(box.textContent).toBe(overLimitSource);

@@ -166,7 +166,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
     });
     const doc = createDoc(markdown);
     const editingPlugins = doc.firstChild?.type === schema.nodes.markdownSource
-      ? [history(), buildSourceKeymap()]
+      ? [history(), buildSourceKeymap(markdown)]
       : [
           buildInputRules(),
           buildKeymap(),
