@@ -1,12 +1,17 @@
 family = "editor-selection"
-rule = "Keep the cursor in place on checkbox clicks and test selection changes with queued events and a line boundary probe."
+rule = "Let checkbox clicks finish composition and keep the cursor in place. Test selection changes with queued events and a line boundary probe."
 state = "enforced"
 enforced_by = "npx vitest run src/test/smoke.test.tsx src/editor/NoteEditor.test.tsx src/settings/Prompts.test.tsx"
 
 [[negative]]
 apply = "rules/negatives/editor-selection-checkbox.patch"
 run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'task checkbox keeps'"
-expect = "a task checkbox keeps the cursor in the other paragraph"
+expect = "a task checkbox keeps a mid-paragraph cursor after selectionchange"
+
+[[negative]]
+apply = "rules/negatives/editor-selection-composition.patch"
+run = "npx vitest run src/editor/NoteEditor.test.tsx -t 'finish composition'"
+expect = "expected '- [x] task' to be '- [x] taskz'"
 
 [[negative]]
 apply = "rules/negatives/editor-selection-sync.patch"

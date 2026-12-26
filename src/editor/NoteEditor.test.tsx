@@ -1,3 +1,4 @@
+import { setImmediate } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -115,6 +116,26 @@ describe("NoteEditor", () => {
     advance(SAVE_DEBOUNCE_MS);
     expect(changes).toEqual(["- [x] send notes"]);
     expect((box.querySelector("input[type=checkbox]") as HTMLInputElement).checked).toBe(true);
+  });
+
+  test("a task checkbox lets the editor finish composition before toggling", async () => {
+    const { changes, user, box } = setup("- [ ] task");
+    fireEvent.compositionStart(box);
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await user.keyboard("z");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] taskz");
+  });
+
+  test("a task checkbox keeps a mid-paragraph cursor after selectionchange", async () => {
+    const { changes, user, box } = setup("- [ ] task\n\nother");
+    document.getSelection()!.collapse(box.lastElementChild!.firstChild!, 2);
+    await act(async () => { await setImmediate(); });
+    await user.click(box.querySelector("input[type=checkbox]")!);
+    await act(async () => { await setImmediate(); });
+    await user.keyboard("!");
+    advance(SAVE_DEBOUNCE_MS);
+    expect(changes[changes.length - 1]).toBe("- [x] task\n\not!her");
   });
 
   test("a task checkbox keeps the cursor in the other paragraph", async () => {

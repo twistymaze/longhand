@@ -147,9 +147,13 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
       p.debounce = setTimeout(flush, SAVE_DEBOUNCE_MS);
       p.maxWait ??= setTimeout(flush, SAVE_MAX_WAIT_MS);
     };
-    const flushOnBlur = new Plugin({
+    const editorEvents = new Plugin({
       props: {
         handleDOMEvents: {
+          // The React view finishes IME composition before state plugins run.
+          // Stop ProseMirror's default cursor move only after that step.
+          mousedown: (_view, event) =>
+            event.target instanceof HTMLInputElement && event.target.type === "checkbox",
           blur: () => {
             flush();
             onBlurRef.current?.();
@@ -187,7 +191,7 @@ export const NoteEditor = forwardRef<NoteEditorHandle, NoteEditorProps>(function
         linkBoundaryGuardPlugin(),
         linkOpenPlugin(() => editableRef.current),
         clipboardPlugin(),
-        flushOnBlur,
+        editorEvents,
       ],
     });
     // The editor reads `markdown`, `placeholder` and `immediate` at mount
