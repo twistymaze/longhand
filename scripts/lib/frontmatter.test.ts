@@ -19,7 +19,7 @@ test("the frontmatter of every file in docs/ideas reads, and each value is a str
   const files = ideaFiles(ideasDir);
   assert.ok(files.length > 0);
   for (const file of files) {
-    const match = /^---\n([\s\S]*?)\n---\n?/.exec(readFileSync(file, "utf8"));
+    const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(readFileSync(file, "utf8"));
     assert.ok(match, file);
     const meta = parseFrontmatter(match[1]);
     assert.equal(typeof meta.title, "string", file);

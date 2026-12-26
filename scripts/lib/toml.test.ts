@@ -15,7 +15,7 @@ test("the repository's Cargo.lock gives version 4 and every package", () => {
   const text = readFileSync(join(root, "Cargo.lock"), "utf8");
   const lock = parseToml(text) as Lock;
   assert.equal(lock.version, 4);
-  const headers = text.split("\n").filter((line) => line === "[[package]]").length;
+  const headers = text.split(/\r?\n/).filter((line) => line === "[[package]]").length;
   assert.equal(lock.package.length, headers);
   for (const p of lock.package) {
     assert.equal(typeof p.name, "string");

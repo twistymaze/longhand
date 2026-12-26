@@ -23,6 +23,10 @@ use specta::Type;
 /// A drag of promised files over the main window.
 #[derive(Serialize, Clone, Debug, PartialEq, Eq, Type, tauri_specta::Event)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+#[cfg_attr(
+    windows,
+    expect(dead_code, reason = "Shared event binding, emitted only on macOS")
+)]
 pub enum PromisedFiles {
     /// A drag with promised files and no file URLs entered the window.
     Over,

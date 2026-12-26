@@ -5,7 +5,7 @@ mod common;
 use std::fs;
 
 use chrono::DateTime;
-use common::{BUDGET, QUICK, copy_note, long_transcript, storage};
+use common::{BUDGET, copy_note, long_transcript, storage};
 use note_tools::get_note::{GetNoteInput, GetNoteOutput, TranscriptRequest};
 use note_tools::storage::PartState;
 use note_tools::{ErrorKind, GetNote, Tool};
@@ -268,7 +268,7 @@ fn a_part_that_links_outside_the_storage_folder_is_not_read() {
     fs::write(&secret, "- [00:00:01] Speaker 1: a secret outside.\n").unwrap();
     let note = copy_note(
         dir.path(),
-        QUICK,
+        common::QUICK,
         "2026-10-12 0900 Linked parts",
         Some("note-linked"),
     );

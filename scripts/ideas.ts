@@ -9,7 +9,7 @@
 //   node scripts/ideas.ts check                          find frontmatter errors and broken links
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, normalize, relative, resolve } from "node:path";
+import { dirname, join, normalize, relative, resolve, sep } from "node:path";
 import { MAX_OUTPUT_BYTES } from "./lib/spawn.ts";
 import { parseFrontmatter } from "./lib/frontmatter.ts";
 
@@ -25,7 +25,7 @@ type Idea = { slug: string; folder: Folder; path: string; meta: Record<string, u
 function readIdea(folder: Folder, file: string): Idea {
   const path = join(ideasDir, folder, file);
   const text = readFileSync(path, "utf8");
-  const match = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
+  const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);
   const meta: Record<string, unknown> = match ? parseFrontmatter(match[1]) : {};
   return { slug: file.replace(/\.md$/, ""), folder, path, meta, body: match ? match[2] : text };
 }
@@ -62,11 +62,16 @@ function linkingFiles(): string[] {
 const linkPattern = /(\]\()([^)\s#]+?\.md)(#[^)]*)?\)/g;
 const rootPathPattern = /(?<![\w/.])docs\/ideas\/[\w/-]+\.md/g;
 
+// Markdown links and GitHub annotations use forward slashes on every platform.
+function documentPath(from: string, to: string): string {
+  return relative(from, to).split(sep).join("/");
+}
+
 // A pattern for the path of the folder `abs` from the root, as text in a
 // document. A dot after the path that starts a file extension is part of
 // another name, for example `<slug>-screenshots.png`.
 function rootPathOf(abs: string): RegExp {
-  const path = relative(root, abs).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const path = documentPath(root, abs).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(?<![\\w/.])${path}(?![\\w-]|\\.\\w)`, "g");
 }
 
@@ -79,9 +84,9 @@ function rewriteLinks(text: string, fileNow: string, fileBefore: string, from: s
     let abs = normalize(resolve(dirname(fileBefore), target));
     if (abs === from) abs = to;
     else if (fileNow === fileBefore) return whole;
-    return `${open}${relative(dirname(fileNow), abs)}${anchor ?? ""})`;
+    return `${open}${documentPath(dirname(fileNow), abs)}${anchor ?? ""})`;
   });
-  return text.replace(rootPathPattern, (p) => (join(root, p) === from ? relative(root, to) : p));
+  return text.replace(rootPathPattern, (p) => (join(root, p) === from ? documentPath(root, to) : p));
 }
 
 function move(slug: string, folder: string) {
@@ -94,7 +99,7 @@ function move(slug: string, folder: string) {
   // so git mv does not move them.
   const shotsFrom = join(dirname(idea.path), `${slug}-screenshots`);
   const shotsTo = join(dirname(to), `${slug}-screenshots`);
-  if (existsSync(shotsTo)) fail(`${relative(root, shotsTo)} is already there. Move or remove it first.`);
+  if (existsSync(shotsTo)) fail(`${documentPath(root, shotsTo)} is already there. Move or remove it first.`);
   const shots = existsSync(shotsFrom);
   const shotsPath = rootPathOf(shotsFrom);
   const git = spawnSync("git", ["mv", idea.path, to], { cwd: root, encoding: "utf8" });
@@ -105,7 +110,7 @@ function move(slug: string, folder: string) {
     const before = file === to ? idea.path : file;
     const text = readFileSync(file, "utf8");
     let next = rewriteLinks(text, file, before, idea.path, to);
-    if (shots) next = next.replace(shotsPath, relative(root, shotsTo));
+    if (shots) next = next.replace(shotsPath, documentPath(root, shotsTo));
     if (next !== text) {
       writeFileSync(file, next);
       changed++;
@@ -113,7 +118,7 @@ function move(slug: string, folder: string) {
   }
   console.log(`Moved ${slug}${shots ? ` and ${slug}-screenshots/` : ""} to ${folder}/. Changed links in ${changed} file(s).`);
   if (folder === "parked" && !/^## Why parked/m.test(readFileSync(to, "utf8")))
-    console.log(`Add a "## Why parked" section to ${relative(root, to)}.`);
+    console.log(`Add a "## Why parked" section to ${documentPath(root, to)}.`);
 }
 
 // In CI the check reports a shipped idea as a warning: the idea moves in a
@@ -177,7 +182,7 @@ function shippedButOpen(ideas: Idea[]): string[] {
     if (!topic) continue;
     const branch = [`worktree-${topic}`, `codex/${topic}`].find((b) => branches.has(b));
     if (!branch) continue;
-    const where = relative(root, i.path);
+    const where = documentPath(root, i.path);
     const text = `branch ${branch} of its plan merged; move it with "node scripts/ideas.ts move ${i.slug} done" and write the PR in its file`;
     if (inCi) console.log(`::warning file=${where}::${text}`);
     else errors.push(`${where}: ${text}`);
@@ -190,7 +195,7 @@ function check(): number {
   const slugs = new Set<string>();
   const errors: string[] = [];
   for (const i of ideas) {
-    const where = relative(root, i.path);
+    const where = documentPath(root, i.path);
     if (slugs.has(i.slug)) errors.push(`${where}: another folder has the same slug`);
     slugs.add(i.slug);
     for (const key of required) if (!i.meta[key]) errors.push(`${where}: no "${key}" in the frontmatter`);
@@ -201,7 +206,7 @@ function check(): number {
   }
   for (const i of ideas)
     for (const r of (i.meta.related as string[] | undefined) ?? [])
-      if (!slugs.has(r)) errors.push(`${relative(root, i.path)}: related idea "${r}" does not exist`);
+      if (!slugs.has(r)) errors.push(`${documentPath(root, i.path)}: related idea "${r}" does not exist`);
   errors.push(...shippedButOpen(ideas));
   for (const name of readdirSync(ideasDir))
     if (name.endsWith(".md") && name !== "README.md") errors.push(`docs/ideas/${name}: put the idea in a folder (${folders.join(", ")})`);
@@ -210,10 +215,10 @@ function check(): number {
     for (const m of text.matchAll(linkPattern)) {
       const abs = resolve(dirname(file), m[2]);
       if (!m[2].includes("://") && abs.startsWith(ideasDir) && !existsSync(abs))
-        errors.push(`${relative(root, file)}: broken link to ${m[2]}`);
+        errors.push(`${documentPath(root, file)}: broken link to ${m[2]}`);
     }
     for (const m of text.matchAll(rootPathPattern))
-      if (!existsSync(join(root, m[0]))) errors.push(`${relative(root, file)}: broken path ${m[0]}`);
+      if (!existsSync(join(root, m[0]))) errors.push(`${documentPath(root, file)}: broken path ${m[0]}`);
   }
   for (const e of errors) console.error(e);
   console.log(errors.length ? `${errors.length} problem(s).` : `${ideas.length} ideas, no problems.`);

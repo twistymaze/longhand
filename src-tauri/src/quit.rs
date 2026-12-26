@@ -70,6 +70,7 @@ impl Quit {
     }
 
     /// True when a quit started.
+    #[cfg(any(target_os = "macos", test))]
     fn started(&self) -> bool {
         self.state().started
     }

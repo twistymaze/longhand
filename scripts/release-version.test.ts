@@ -209,10 +209,10 @@ test("the CLI prints due and version and writes the notes file", () => {
 
 test("the CLI fails with a clear message when git-cliff is missing", () => {
   const repo = repository(["feat: start", "tag:v1.0.3", "fix: keep the timer visible"]);
-  const result = spawnSync(process.execPath, [SCRIPT, join(repo, "notes.md")], {
+  const preload = new URL("./cli-preload.ts", import.meta.url).href;
+  const result = spawnSync(process.execPath, ["--import", preload, SCRIPT, join(repo, "notes.md")], {
     cwd: repo,
     encoding: "utf8",
-    env: { ...process.env, PATH: "/usr/bin:/bin" },
   });
   assert.notEqual(result.status, 0);
   assert.ok(result.stderr.includes("git-cliff"));

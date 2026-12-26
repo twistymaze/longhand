@@ -10,6 +10,11 @@ lessons = [
 ]
 
 [[negative]]
+apply = "rules/negatives/test-timing-crlf.patch"
+run = "node --test scripts/check-timing.test.ts"
+expect = "missing elapsed limit in CRLF source"
+
+[[negative]]
 apply = "rules/negatives/test-timing-rust-elapsed.patch"
 run = "node scripts/check-timing.ts"
 expect = "short time limit in a test"

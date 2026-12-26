@@ -19,7 +19,7 @@ afterEach(() => {
 
 // The missing_input() function of a file, as shell text.
 function missingInput(file: string): string {
-  const text = readFileSync(join(ROOT, file), "utf8");
+  const text = readFileSync(join(ROOT, file), "utf8").replaceAll("\r\n", "\n");
   const start = text.indexOf("missing_input() {");
   assert.ok(start >= 0, `${file} has no missing_input() function`);
   // The function ends at the first line that holds only "}".
