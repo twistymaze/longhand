@@ -1,0 +1,9 @@
+family = "saved-prefix-retry"
+rule = "Keep the saved prefix proof across an unchanged retry and reject each parent edit after reuse."
+state = "enforced"
+enforced_by = "cargo test -p pipeline --lib saved_prefix_rechecks_parent_after_reuse_and_allows_retry"
+
+[[negative]]
+apply = "rules/negatives/saved-prefix-retry.patch"
+run = "cargo test -p pipeline --lib saved_prefix_rechecks_parent_after_reuse_and_allows_retry"
+expect = "expected a parent change error for longhand.json"

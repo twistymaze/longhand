@@ -583,24 +583,53 @@ mod tests {
 
     #[test]
     fn saved_prefix_rechecks_parent_after_reuse_and_allows_retry() {
-        for filename in [
+        let parents = [
             session_core::note_record::NOTE_RECORD_FILE,
-            "transcript.md",
+            crate::join::TRANSCRIPT_FILE,
             "audio/0.opus",
             ARTIFACT_FILE,
-        ] {
+        ];
+        for filename in parents {
             let case = Case::new();
+            // A Windows sharing violation gives the same error as an edit.
+            // Shared readers allow the edit and prevent exclusive opens
+            // through both checks.
+            #[cfg(windows)]
+            let _readers = {
+                let processing = crate::proc_file(&case.segments[0].audio_file);
+                parents
+                    .into_iter()
+                    .chain([session_core::note_folder::SESSION_FILE, &processing])
+                    .map(|name| std::fs::File::open(case.temp.path().join(name)).unwrap())
+                    .collect::<Vec<_>>()
+            };
             let prefix = case.read().unwrap().unwrap();
             retain(&case.store, "s", &prefix).unwrap();
-            assert!(case.read().unwrap().is_some(), "unchanged retry must work");
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                let exclusive = std::fs::File::options()
+                    .read(true)
+                    .share_mode(0)
+                    .open(case.temp.path().join(filename));
+                assert_eq!(
+                    exclusive.unwrap_err().raw_os_error(),
+                    Some(32),
+                    "{filename}"
+                );
+            }
+            assert!(
+                case.read().unwrap().is_some(),
+                "unchanged retry before editing {filename}"
+            );
             std::fs::write(
                 case.temp.path().join(filename),
                 b"changed during processing",
             )
             .unwrap();
             assert!(
-                case.read().is_err(),
-                "publication accepted changed {filename}"
+                matches!(case.read(), Err(StageError::Failed(message)) if message.contains("changed during Resume")),
+                "expected a parent change error for {filename}"
             );
         }
     }
