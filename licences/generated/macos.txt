@@ -5,7 +5,7 @@ Rust crates
 ------------------------------------------------------------------------
 
 moxcms 0.8.2
-pxfm 0.2.1
+pxfm 0.2.2
 
                                  Apache License
                            Version 2.0, January 2004
@@ -2371,7 +2371,7 @@ bitflags 2.13.2
 block-buffer 0.12.3
     Copyright (c) 2018-2025 The RustCrypto Project Developers
 block2 0.6.2
-brotli 9.1.5
+brotli 9.1.6
     Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
 brotli-decompressor 6.4.2
 byteorder 1.5.1
@@ -2419,7 +2419,7 @@ crossbeam-utils 0.8.23
     Copyright (c) 2019 The Crossbeam Project Developers
 crypto-common 0.2.2
     Copyright (c) 2021-2026 RustCrypto Developers
-ctor 1.0.14
+ctor 1.0.15
 darling 0.20.11
     Copyright (c) 2017 Ted Driggs
 darling 0.24.1
@@ -2462,7 +2462,7 @@ embed_plist 1.2.2
     Copyright (c) 2020 Nikolai Vazquez
 equivalent 1.0.3
     Copyright (c) 2016--2023
-erased-serde 0.4.11
+erased-serde 0.4.12
 errno 0.3.15
     Copyright (c) 2014 Chris Wong
 extended 0.1.0
@@ -2630,7 +2630,7 @@ miniz_oxide 0.9.1
     Copyright 2013-2014 RAD Game Tools and Valve Software
 mio 1.2.6
     Copyright (c) 2014 Carl Lerche and other MIO contributors
-muda 0.22.2
+muda 0.22.3
     Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
 native-tls 0.2.18
     Copyright (c) 2016 The rust-native-tls Developers
@@ -2843,7 +2843,7 @@ system-configuration 0.7.0
     Copyright (c) 2024 Mullvad VPN AB
 system-configuration-sys 0.6.0
     Copyright (c) 2024 Mullvad VPN AB
-tar 0.4.46
+tar 0.4.47
     Copyright (c) The tar-rs Project Contributors
 tauri 2.13.1
     Copyright (c) 2017 - Present Tauri Apps Contributors
@@ -3088,7 +3088,7 @@ https://datatracker.ietf.org/ipr/1526/
 alloc-no-stdlib 3.0.0
     Copyright (c) 2016 Dropbox, Inc. All rights reserved.
 alloc-stdlib 0.3.0
-brotli 9.1.5
+brotli 9.1.6
     Copyright (c) 2016 Dropbox, Inc. All rights reserved.
 sha1_smol 1.0.1
 subtle 2.6.1
