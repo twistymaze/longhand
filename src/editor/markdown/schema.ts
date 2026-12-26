@@ -10,6 +10,7 @@ export const sourceNodes: Record<string, NodeSpec> = {
     content: "text*",
     marks: "",
     code: true,
+    selectable: false,
     toDOM: () => ["pre", { class: "whitespace-pre-wrap wrap-anywhere" }, 0],
   },
 };

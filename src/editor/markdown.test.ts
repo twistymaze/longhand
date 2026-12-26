@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { Node as PMNode } from "prosemirror-model";
+import { NodeSelection } from "prosemirror-state";
 
 import { json2md, type JSONContent, markdownSchema, md2json } from "./markdown";
 import { escapeText } from "./markdown/serializer";
@@ -43,6 +44,8 @@ describe("round trip", () => {
     const saved = roundTrip(source);
     expect(saved).toBe(source);
     expect(roundTrip(saved)).toBe(source);
+    const doc = PMNode.fromJSON(noteSchema, md2json(saved));
+    expect(NodeSelection.isSelectable(doc.firstChild!)).toBe(false);
   });
 
   test("expands ordinary references as links", () => {
