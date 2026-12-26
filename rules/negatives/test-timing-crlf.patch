@@ -1,0 +1,10 @@
+diff --git a/scripts/check-timing.ts b/scripts/check-timing.ts
+--- a/scripts/check-timing.ts
++++ b/scripts/check-timing.ts
+@@ -161,4 +161,4 @@ type Frame = { loop: boolean; test: boolean };
+ function scanRust(file: string, text: string, wholeFileIsTest: boolean): Hit[] {
+-  const lines = text.split(/\r?\n/);
+-  const code = stripRust(text).split(/\r?\n/);
++  const lines = text.split("\n");
++  const code = stripRust(text).split("\n");
+   const consts = new Map<string, number>();

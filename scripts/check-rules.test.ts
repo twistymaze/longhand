@@ -55,6 +55,7 @@ function repo(rules: Record<string, string> = {}): string {
   dirs.push(root);
   cpSync(SCRIPT, join(root, "scripts/check-rules.ts"));
   cpSync(LIB, join(root, "scripts/lib"), { recursive: true });
+  write(root, ".gitattributes", "src/a.txt text eol=lf\n");
   write(root, "src/a.txt", A);
   write(root, "check.mjs", CHECK);
   write(root, "docs/lesson.md", "# Lesson\n");

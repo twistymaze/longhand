@@ -1,26 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join } from "node:path";
+import { dirname, join } from "node:path";
 import { afterEach, test } from "node:test";
-
-// Each test runs a copy of the script in a new git repository, so the script's
-// root is that repository. A fake `gh` is first on PATH in every test, so no
-// test reaches the network or depends on where the real `gh` is.
 
 const SCRIPT = join(import.meta.dirname, "ideas.ts");
 // The script imports helpers from this folder, so each copy of the script gets a copy of it.
 const LIB = join(import.meta.dirname, "lib");
 
-// The first `name` on PATH that exists.
-function which(name: string): string {
-  for (const dir of (process.env.PATH ?? "").split(delimiter)) {
-    const path = join(dir, name);
-    if (dir && existsSync(path)) return path;
-  }
-  throw new Error(`${name} is not on PATH`);
-}
 const dirs: string[] = [];
 
 afterEach(() => {
@@ -63,50 +51,36 @@ function repo(files: Record<string, string>): string {
   return root;
 }
 
-// A fake `gh`: it records its arguments, then lists the branches whose base is
-// the `--base` it was given, fails, exits 127, or prints text that is not JSON.
-// In "absent" mode, PATH has only `git`, so that no `gh` is found at all.
-function fakeGh(root: string, gh: Gh): string {
-  if (gh.mode === "absent") {
-    const bin = join(root, ".nogh");
-    mkdirSync(bin, { recursive: true });
-    if (!existsSync(join(bin, "git"))) symlinkSync(which("git"),join(bin, "git"));
-    return bin;
-  }
-  const bin = join(root, ".bin");
-  mkdirSync(bin, { recursive: true });
-  const script =
-    gh.mode === "exit127"
-      ? `echo "gh: command not found" >&2; exit 127`
-      : gh.mode === "fail"
-        ? `echo "HTTP 401: Bad credentials" >&2; exit 1`
-        : gh.mode === "notJson"
-          ? `echo "not json"`
-          : `printf '%s\\n' "$*" >> "${join(root, ".gh-args")}"
-base=""; prev=""
-for a in "$@"; do [ "$prev" = "--base" ] && base="$a"; prev="$a"; done
-cat <<'JSON' | ${process.execPath} -e 'const b=process.argv[1]; const all=JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(JSON.stringify(all.filter(p=>!b||p.base===b).map(p=>({headRefName:p.headRefName}))))' "$base"
-${JSON.stringify(gh.branches)}
-JSON`;
-  writeFileSync(join(bin, "gh"), `#!/bin/sh\n${script}\n`);
-  chmodSync(join(bin, "gh"), 0o755);
-  return bin;
-}
-
 function run(root: string, args: string[], gh: Gh, ci = false) {
-  const bin = fakeGh(root, gh);
-  const path = gh.mode === "absent" ? bin : `${bin}:${process.env.PATH}`;
-  const env: Record<string, string> = { ...process.env, PATH: path } as Record<string, string>;
+  write(root, ".gh.json", JSON.stringify(gh));
+  const env = { ...process.env };
   delete env.CI;
   delete env.GITHUB_ACTIONS;
   if (ci) env.CI = "true";
-  const r = spawnSync(process.execPath, [join(root, "scripts/ideas.ts"), ...args], { cwd: root, env, encoding: "utf8" });
+  const preload = new URL("./cli-preload.ts", import.meta.url).href;
+  const r = spawnSync(process.execPath, ["--import", preload, join(root, "scripts/ideas.ts"), ...args], {
+    cwd: root,
+    env,
+    encoding: "utf8",
+  });
   return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
 const noPrs: Gh = { mode: "list", branches: [] };
 
 // ---------------------------------------------------------------- move
+
+test("move updates Markdown links to an idea with CRLF frontmatter", () => {
+  const root = repo({
+    "docs/ideas/next/x.md": idea("x").replaceAll("\n", "\r\n"),
+    "docs/notes.md": "[Idea](ideas/next/x.md#x) in docs/ideas/next/x.md\n",
+  });
+  const result = run(root, ["move", "x", "done"], noPrs);
+  assert.equal(result.exitCode, 0, result.stderr);
+  assert.equal(readFileSync(join(root, "docs/notes.md"), "utf8"), "[Idea](ideas/done/x.md#x) in docs/ideas/done/x.md\n");
+  const check = run(root, ["check"], noPrs);
+  assert.equal(check.exitCode, 0, check.stderr);
+});
 
 test("move takes the screenshots folder of the idea with it", () => {
   const root = repo({

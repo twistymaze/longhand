@@ -159,8 +159,8 @@ function durationMs(expr: string, consts: Map<string, number>): number | undefin
 type Frame = { loop: boolean; test: boolean };
 
 function scanRust(file: string, text: string, wholeFileIsTest: boolean): Hit[] {
-  const lines = text.split("\n");
-  const code = stripRust(text).split("\n");
+  const lines = text.split(/\r?\n/);
+  const code = stripRust(text).split(/\r?\n/);
   const consts = new Map<string, number>();
   for (const line of code) {
     const m = /\bconst\s+([A-Za-z_]\w*)\s*:\s*(?:std::time::)?Duration\s*=\s*(.+?);/.exec(line);

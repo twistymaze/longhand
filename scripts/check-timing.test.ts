@@ -50,6 +50,15 @@ test("the listed hits pass", () => {
   assert.equal(r.status, 0, r.out);
 });
 
+test("a CRLF checkout still reports short Rust time limits", () => {
+  const root = tree();
+  const source = rustTest("    let start = Instant::now();\n    assert!(start.elapsed() < Duration::from_secs(2));");
+  write(root, "crates/demo/tests/t.rs", source.replaceAll("\n", "\r\n"));
+  const result = check(root);
+  assert.ok(result.out.includes("crates/demo/tests/t.rs:6: " + HIT), "missing elapsed limit in CRLF source\n" + result.out);
+  assert.equal(result.status, 1, result.out);
+});
+
 test("an elapsed() upper bound under 60 s fails, and one of 60 s passes", () => {
   const root = tree();
   write(root, "crates/demo/tests/t.rs", rustTest("    let start = Instant::now();\n    assert!(start.elapsed() < Duration::from_secs(2));"));
